@@ -16,7 +16,8 @@
     "test:watch": "rstest watch",
     "test:browser": "rstest run -c rstest.browser.config.ts",
     "test:e2e": "playwright test",
-    "qa:table-widths": "bun run src/test/table-width-audit.ts"
+    "qa:table-widths": "bun run src/test/table-width-audit.ts",
+    "qa:screenshots": "playwright test -c playwright.capture.config.ts"
   },
   "dependencies": {
     "@ant-design/icons": "^6.3.2",

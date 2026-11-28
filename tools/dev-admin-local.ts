@@ -1,4 +1,6 @@
-import { resolve } from "node:path";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 
 import { hashPassword, verifyPassword } from "../apps/api/src/iam/passwords";
 
@@ -92,7 +94,9 @@ export function createLocalMigrationCommand(): string[] {
   ];
 }
 
-export function createLocalAdminSeedCommand(sql: string): string[] {
+// The seed is several statements. Passing them as one `--command` argument loses everything after
+// the first line break on Windows, so the statements are always executed from a file.
+export function createLocalAdminSeedCommand(sqlFilePath: string): string[] {
   return [
     "bun",
     "x",
@@ -103,9 +107,26 @@ export function createLocalAdminSeedCommand(sql: string): string[] {
     "--local",
     "--config",
     "wrangler.local.jsonc",
-    "--command",
-    sql,
+    "--file",
+    sqlFilePath,
   ];
+}
+
+async function seedLocalAdministrator(credentials: LocalAdminCredentials): Promise<void> {
+  const directory = await mkdtemp(join(tmpdir(), "shoppp-local-admin-"));
+  const sqlFilePath = join(directory, "seed.sql");
+  try {
+    await writeFile(sqlFilePath, await buildLocalAdminSeedSql(credentials), { mode: 0o600 });
+    await runSetup(
+      createLocalAdminSeedCommand(sqlFilePath),
+      "Local administrator initialization failed.",
+    );
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+  if (!(await localAdminCredentialsMatch(credentials, await readLocalAdminCredential()))) {
+    throw new Error("Local administrator initialization did not store the configured password.");
+  }
 }
 
 export function createLocalAdminCredentialQueryCommand(): string[] {
@@ -253,10 +274,7 @@ export async function runLocalAdminDevelopment(
   if (await localAdminCredentialsMatch(credentials, await readLocalAdminCredential())) {
     console.log(`Local administrator reused: ${credentials.email}`);
   } else {
-    await runSetup(
-      createLocalAdminSeedCommand(await buildLocalAdminSeedSql(credentials)),
-      "Local administrator initialization failed.",
-    );
+    await seedLocalAdministrator(credentials);
     console.log(`Local administrator initialized: ${credentials.email}`);
   }
 

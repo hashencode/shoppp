@@ -5,8 +5,8 @@ date: 2026-08-13
 topic: shoppp-product-master-plan
 execution: knowledge-work
 plan_role: product-master
-current_plan: 2026-08-12-003-refactor-development-candidate-readiness-plan.md
-current_unit: REL-Pre-DC
+current_plan: 2026-11-27-2307-refactor-admin-conformance-and-theme-editor-rebuild-plan.md
+current_unit: ADM-C-A2
 ---
 
 # Shoppp Product Master Plan
@@ -32,7 +32,7 @@ Shoppp is one cross-border DTC commerce product.
 | Alias | Product area | Current authority |
 | --- | --- | --- |
 | `COM` | Commerce, catalog, cart, checkout, orders, fulfillment, providers, and recovery | [Cross-Border DTC Commerce Platform](2026-07-30-001-feat-cross-border-dtc-commerce-platform-plan.md) |
-| `THEME` | Versioned theme manifests, configuration, preview, and template isolation | [Versioned Storefront Theme Platform](2026-07-30-002-feat-versioned-storefront-theme-platform-plan.md) |
+| `THEME` | Versioned theme manifests, configuration, preview, and template isolation | [Versioned Storefront Theme Platform](2026-07-30-002-feat-versioned-storefront-theme-platform-plan.md); editor authoring by [THEME-E2](2026-11-27-2307-refactor-admin-conformance-and-theme-editor-rebuild-plan.md) |
 | `IAM` | Admin authentication, users, roles, authorization, and environment isolation | [Multi-User Admin Access](2026-08-04-001-feat-multi-user-admin-access-plan.md) |
 | `AI` | Reviewable AI assistance in product editing | [AI-Assisted Product Form](2026-08-04-002-feat-ai-assisted-product-form-plan.md), currently deferred |
 | `FS` | `fashion-store` product template | [Fashion Store Functional Integration](2026-08-11-001-feat-fashion-store-functional-integration-plan.md) and its named successors |
@@ -45,11 +45,11 @@ template-specific repair does not change product membership or candidate scope b
 
 ## Current execution pointer
 
-- **Active product plan:** [REL readiness](2026-08-12-003-refactor-development-candidate-readiness-plan.md) — knowledge-work；THEME-E1 本地实施完成后接回。
-- **Current unit:** REL-Pre-DC — 重新核对实现资格与候选身份。
-- **Next action:** 将已完成的 THEME-E1 纳入 capability/identity reconciliation，核对最新 package、Experience 和环境证据后再判断是否可冻结 Candidate。
-- **Blockers:** 沿用 REL 的 Pre-DC 资格判断；候选未冻结，DC/PG 未开始，本次没有远程部署。
-- **Tail ownership:** THEME-E1 已完成并冻结其本地实施正文；REL 拥有 Pre-DC、Candidate、DC/PG 与真实环境交付，原受保护发布流程继续拥有上线回执。
+- **Active product plan:** [后台规范对齐与主题编辑器重做](2026-11-27-2307-refactor-admin-conformance-and-theme-editor-rebuild-plan.md) — code；含 ADM-C（后台规范同步与页面重做）与 THEME-E2（主题编辑器重做）。
+- **Current unit:** ADM-C A2 — 规则文档同步。
+- **Next action:** 以模板固定来源的 `docs/ai/` 覆盖本地同名文件并建立本地规则文件，然后进入 A3 共享代码同步。
+- **Blockers:** 无。REL 的 Pre-DC / Candidate / DC / PG 按用户 2026-11-27 决定暂停，候选未冻结。
+- **Tail ownership:** 当前计划拥有本地实现与本地验证；完成后回交 REL，由 REL 继续拥有候选资格、DC/PG 与真实环境交付。
 
 The active child plan is authoritative if this summary and its execution checkpoint temporarily
 disagree. Repair this pointer in the same documentation change; do not copy the child plan's full
@@ -58,8 +58,9 @@ checkpoint here.
 ## Product-level sequence
 
 1. THEME-E1 已完成 Shopify 式可视化装修编辑器本地实现与验证，复用既有正式发布合同。
-2. REL 完成 Pre-DC capability/identity reconciliation。
-3. 仅由 REL 选择和冻结不可变候选，再按具名人工与生产权限执行 DC/PG。
+2. ADM-C 将后台规范与 `codex-admin-quick-start` 对齐并按固定版式重做页面；THEME-E2 替代 THEME-E1 的编辑器外壳与交互。
+3. REL（暂停中）在上述完成后接回，完成 Pre-DC capability/identity reconciliation。
+4. 仅由 REL 选择和冻结不可变候选，再按具名人工与生产权限执行 DC/PG。
 
 No candidate is currently frozen. DC and PG have not begun.
 

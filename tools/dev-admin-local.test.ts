@@ -112,13 +112,18 @@ describe("local admin development", () => {
       LOCAL_ADMIN_PASSWORD: "local-password-123",
     });
     const sql = await buildLocalAdminSeedSql(credentials, "2026-09-20T00:00:00.000Z");
-    const command = createLocalAdminSeedCommand(sql);
+    const command = createLocalAdminSeedCommand("/tmp/shoppp-local-admin/seed.sql");
 
     expect(sql).toContain("identity-local-admin");
     expect(sql).toContain("admin_password_credentials");
     expect(sql).not.toContain(credentials.password);
     expect(command).toContain("--local");
     expect(command).not.toContain("--remote");
+    // Multi-statement SQL must never travel as a command-line argument: Windows drops every
+    // statement after the first line break, leaving the administrator without a password.
+    expect(command).toContain("--file");
+    expect(command).not.toContain("--command");
+    expect(command.some((argument) => argument.includes("\n"))).toBe(false);
   });
 
   test("reuses an unchanged local administrator without rotating its session", async () => {
@@ -154,7 +159,7 @@ describe("local admin development", () => {
     ) as { scripts: { dev: string } };
 
     expect(packageJson.scripts.dev).toBe(
-      "bun --env-file=../../.env.development --env-file=../../.env.development.local ../../tools/dev-admin-local.ts",
+      "bun ../../tools/build-storefront-editor.ts && bun --env-file=../../.env.development --env-file=../../.env.development.local ../../tools/dev-admin-local.ts",
     );
 
     const directory = await mkdtemp(join(tmpdir(), "shoppp-admin-env-"));
