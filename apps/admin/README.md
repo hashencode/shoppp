@@ -87,4 +87,5 @@ export const BusinessUploadFormItem = <TValues extends object>({
 - Business routing map: `docs/ai/business-map.yaml`
 - Component catalog: `docs/ai/component-catalog.yaml`
 - Page recipes: `docs/ai/page-recipes.yaml`
-- Rules: `docs/ai/ai-rules.md`
+- Rules: `docs/ai/development-rules.md`
+- Shoppp additions: `docs/ai/shoppp-local-rules.md`

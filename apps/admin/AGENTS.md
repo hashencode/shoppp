@@ -6,27 +6,36 @@ Shoppp applications or packages.
 
 ## Mandatory Read Order
 
-Before implementing a new or standard admin page, read:
+Before implementing a new or standard admin page, read the same sequence as
+`codex-admin-quick-start`:
 
-1. `docs/ai/README.md`
-2. `docs/ai/ai-rules.md`
+1. `docs/ai/development-rules.md`
+2. `docs/ai/business-map.yaml`
 3. `docs/ai/page-recipes.yaml`
 4. `docs/ai/component-catalog.yaml`
 5. `docs/testing-standards.md`
+6. `src/routes/routes.config.ts`
+7. `src/infrastructure/auth/permissions.ts`
+
+Then read `docs/ai/shoppp-local-rules.md`: the Shoppp-only rules (i18n, input necessity, feedback,
+column layout), the listed differences from the template, the merchant glossary, the seven page
+layouts, and the custom-page exception list. Files in `docs/ai/` other than `business-map.yaml`,
+`shared-capability-sync.md`, `card-layout-adoption.md` and `shoppp-local-rules.md` are verbatim
+template copies; put Shoppp changes in `shoppp-local-rules.md`, never in those copies.
 
 For legacy-page migration, follow the read order in
 `docs/ai/legacy-page-migration-workflow.md` instead.
 
 ## Unified form contract
 
-Container and form structure are separate decisions under `docs/ai/ai-rules.md` §3.1. All right
+Container and form structure are separate decisions under `docs/ai/development-rules.md` §3.1. All right
 Drawers use 720px; read `docs/ai/drawer-form-layout-rules.md` before form layout work. Keep local
 locale, permissions, API payloads and security recovery. Shared adoption evidence is recorded in
 `docs/ai/form-standard-adoption.md`; capability adoption does not complete business-page migration.
 
 ## Page placement
 
-- Follow `docs/ai/ai-rules.md` section 6 for page placement and dependencies: templates are reference examples; business modules belong in their business directories.
+- Follow `docs/ai/development-rules.md` section 6 for page placement and dependencies: templates are reference examples; business modules belong in their business directories.
 
 ## Proportional Verification
 
@@ -62,7 +71,8 @@ Independent top-level entries must not repeat the page title in a breadcrumb. Ke
 - Use the existing feedback hierarchy: lightweight results use `message`; persistent or
   decision-relevant state is visible in `Alert`, `Result`, field help, or page content. Choose
   confirmation components by the ordinary-row and high-risk/security rules in
-  [AI rules](docs/ai/ai-rules.md#3-engineering-constraints). Do not mirror the same outcome into a
+  [development rules](docs/ai/development-rules.md#3-engineering-constraints) and the security
+  Modal exception in `docs/ai/shoppp-local-rules.md` §6. Do not mirror the same outcome into a
   second screen-reader-only channel.
 - Preserve explicit, local focus corrections for validation summaries, conflict recovery, or
   removed triggers when their workflow requires them. Do not turn those exceptions into a generic

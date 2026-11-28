@@ -9,7 +9,7 @@ usageRules:
   - 只有已有源码、文档、接口或可审查行为证据时才填写事实字段。
   - 未知值使用 null；未执行验证使用 not-run 或 blocked，不得从页面状态推断通过。
   - 每个条目至少明确目标页面、recipe、参考页面和证据。
-  - 本文件不替代 ai-rules、page-recipes、迁移工作流和测试标准。
+  - 本文件不替代 development-rules.md、page-recipes、迁移工作流和测试标准。
 
 entrySchema:
   sourceProject: 旧页或迁移合同来源，未知填 null
@@ -56,7 +56,7 @@ template:
     actions: []
   referencePages: []
   primaryDocs:
-    - docs/ai/ai-rules.md
+    - docs/ai/development-rules.md
     - docs/ai/page-recipes.yaml
     - docs/ai/legacy-page-migration-workflow.md
   specialChecks: []

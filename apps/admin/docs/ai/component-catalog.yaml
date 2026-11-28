@@ -1,6 +1,6 @@
 version: 1
-updatedAt: '2026-10-15'
-project: shoppp-admin
+updatedAt: '2026-09-16'
+project: codex-admin-quick-start
 
 pageModules:
   - module: 筛选区
@@ -51,6 +51,7 @@ componentCatalog:
       - 渲染筛选条件并提交过滤参数
       - 内置 text、number、select、remote-select 与日期类标准字段
       - 字段变化只更新表单值，仍由“查询”动作触发列表请求
+      - 依赖选项加载时展示 loading，失败时提供可聚焦重试入口并隔离过期请求
     useWhen:
       - 页面目标是“列表查询”
       - 需要 name/status/date 等过滤项
@@ -70,6 +71,28 @@ componentCatalog:
     avoidWhen:
       - 表单页面
       - 详情页
+
+  - name: DraggableTable
+    source: src/shared/components/draggable-table.tsx
+    type: sortable-table
+    sharedCapability:
+      capabilityId: draggable-table-handle
+      sourceProject: gmxgy-admin-new
+      localStatus: verified
+      evidence:
+        - src/shared/components/draggable-table.test.ts
+        - src/shared/components/draggable-table.ui.test.tsx
+    responsibilities:
+      - 只通过独立手柄激活表格行拖拽排序
+      - 支持按调用方配置拖拽列标题和数值宽度，默认保持无标题和 48px
+      - 保持行内输入、选择、按钮和文本选择的原生交互
+      - 使用稳定 rowKey 重排数据并通过 onSort 返回结果
+    useWhen:
+      - 表格需要通过拖拽调整行顺序
+      - 表格行内同时存在可编辑或可点击控件
+    avoidWhen:
+      - 树节点、看板或 CMS 编排使用不同的拖拽状态机
+      - 业务仅需要上移和下移按钮
 
   - name: StandardModalRules
     source: src/shared/template-kit/standard-modal-rules.ts
@@ -114,11 +137,19 @@ componentCatalog:
   - name: ListRowActions
     source: src/shared/components/list-row-actions.tsx
     type: list-row-actions
+    sharedCapability:
+      capabilityId: bounded-row-action-layout
+      sourceProject: combined
+      localStatus: verified
+      evidence:
+        - src/shared/components/list-row-actions.test.tsx
+        - src/shared/components/list-row-actions.browser.test.tsx
+        - src/shared/template-kit/list/resolve-action-column-layout.test.ts
+        - src/test/table-width-audit.test.ts
     responsibilities:
       - 渲染表格行操作
-      - 普通行危险动作通过 confirm 渲染 Popconfirm，并直接展示所有可见操作项
-      - 先过滤不可见动作，再按页面声明的正文宽度预算渲染稳定单行或连续双行；分隔线只存在于行内
-      - recent-auth、operation ID、冲突恢复和不可撤销页面流程保留现有安全 Modal
+      - 通过 confirm 配置统一行内 Popconfirm，并直接展示所有可见操作项
+      - 根据静态 layout 结果渲染不超过 280px 的单行或连续双行操作，并保持动作顺序与行内分隔
       - 为站内根相对链接补齐可选应用部署前缀
     useWhen:
       - 表格行需要查看、编辑、删除等文本动作
@@ -194,6 +225,8 @@ componentCatalog:
       localStatus: verified
       evidence:
         - src/shared/components/file-preview.test.tsx
+        - src/shared/components/file-preview-pdf-load-error.test.tsx
+        - src/shared/components/pdf-preview-fallback.test.ts
         - src/shared/components/file-preview.browser.test.tsx
         - src/shared/components/file-preview-pdf-compat.browser.test.tsx
         - src/shared/components/video-player.test.tsx
@@ -201,9 +234,10 @@ componentCatalog:
     responsibilities:
       - 按 MIME、文件名和 URL 后缀统一识别图片、PDF、HLS/MP4 视频和未知文件
       - 统一弹窗、加载/失败反馈、播放器销毁和显式下载动作
-      - PDF.js 的文档、页面、动态加载或渲染失败后按 session 降级到 credentialed native blob iframe，再失败时保留下载恢复
+      - PDF 按 PDF.js、浏览器原生预览、下载三级恢复，并按 source/session 隔离迟到事件
+      - 原生 PDF 使用可中止 fetch、Blob URL 对称清理和先监听后赋值的 iframe；iframe load 不被宣称为已成功绘制
       - PDF worker 独立产出、视频播放器在打开时按需加载；下载复用 shared download 合同，仅在传输失败时打开安全原文件地址
-      - PDF 主线程与 Worker 使用同版本 legacy 构建，中文 CMap 随应用静态资源部署并遵循 app base
+      - PDF 主线程与 Worker 使用同版本 legacy 构建，中文 CMap 跟随应用 base 发布；正常预览不依赖浏览器内置 PDF 查看器
     useWhen:
       - 业务页面、上传字段或资源列表需要统一预览并下载文件
     avoidWhen:
@@ -214,43 +248,43 @@ componentCatalog:
     type: shared-ui
     sharedCapability: upload-presentation
     responsibilities:
-      - 内部复用按钮、卡片、拖拽区、列表与字段反馈，不持有值和请求
+      - 统一按钮、卡片、拖拽区、文件列表、约束说明与字段错误展示
+      - UploadTrigger 复用触发节点；不维护文件值、请求、压缩与预览
     useWhen:
-      - UploadFormItem 与 FilePicker 内部复用
+      - UploadFormItem 和 FilePicker 内部复用
     avoidWhen:
-      - 业务页面直接消费；使用 UploadFormItem 或 FilePicker
+      - 业务页面直接消费；应使用 UploadFormItem 或 FilePicker
 
   - name: FilePicker
     source: src/shared/components/file-picker.tsx
-    type: file-selection
+    type: form-field
     sharedCapability: file-picker
     responsibilities:
-      - 本地受控 File[] 保留原始文件引用，整批检查格式、空文件、数量和大小，仅一次回调且不发请求
-      - 原生 nativeUploadProps 通道完整透传 action、customRequest、事件、列表和目录语义，不注入本地校验或 fileList/maxCount
-      - 通过内部 UploadPresentation/UploadTrigger 统一按钮和拖拽展示、长文件名、主题及字段内错误关联
-      - 默认触发文案及持久校验反馈按当前 locale 渲染；切换语言不清理文件或重放回调
-      - children 未提供时使用默认触发器，显式 null 保留隐藏语义，原有按钮状态由调用方持有
+      - 受控 File[] 本地选择回传原始引用；整批类型、非空、大小与数量检查，错误就地显示一次
+      - 同步选择和移除准入保留业务锁；onInvalid 由宿主决定是否清空旧值；不上传、不压缩、不生成 URL
+      - nativeUploadProps 与本地值和校验配置互斥；完整透传原生列表、action/customRequest、directory/multiple 及同批回调
+      - children 未提供时使用默认触发器，显式 null 隐藏；保留自定义按钮的 link、primary、loading 和 disabled
     useWhen:
-      - 先选本地文件、提交时由业务执行导入或上传
-      - 既有原生 Upload 流程需要统一展示并保留 UploadProps 和原触发按钮
+      - 业务先取得本地文件，再由宿主提交
+      - 既有原生 UploadProps 入口统一展示；目录和视频 SDK 状态机仍由业务持有
     avoidWhen:
-      - 上传成功立即写回 URL 的附件字段，使用 UploadFormItem
-      - 富文本内部上传或 SDK 自有选择器不经过 Ant Design Upload
+      - 上传后需要把 URL 写回表单；使用 UploadFormItem
+      - 接管业务权限、覆盖确认、请求、结果判定或恢复
 
   - name: UploadFormItem
     source: src/shared/components/upload-form-item.tsx
     type: form-field
     sharedCapability: upload-concurrency
     responsibilities:
-      - URL 附件字段复用内部 UploadPresentation/UploadTrigger 展示；本地 File[] 或原生 UploadProps 使用 FilePicker
-      - 渲染表单字段型上传控件
+      - 渲染表单字段型上传控件，内部复用 UploadPresentation 和纯文件检查
       - 根据 accept 自动选择卡片或按钮展示，并允许显式覆盖
       - JPEG、PNG、WebP 默认压缩，GIF 绕过；压缩后统一文件 MIME、扩展名和大小校验
       - 统一上传文件列表、FilePreview 预览、删除、大小限制与 readonly 禁用
       - 通过业务 adapter 注入 uploadFile，避免在通用组件中硬编码接口路径
-      - 组合调用方 beforeUpload 校验，失败或压缩后超限时不发起请求；就地反馈随当前 locale 渲染
+      - 组合调用方 beforeUpload 校验，失败或压缩后超限时不发起请求；自身校验错误就地展示并关联字段
       - 通过 tooltip 渲染上传说明，保持上传卡片与提示文本的固定间距和样式
       - 原子合并并发上传结果，忽略已删除文件的迟到响应和被父级值替换的上传任务
+      - 单文件替换开始时清空旧值，失败后恢复最近一次稳定文件，连续替换不恢复中间态
     useWhen:
       - 表单字段需要上传文件并把 URL 写回表单值
       - 上传成功结果是 string 或 string[] 类型的文件地址
@@ -265,12 +299,11 @@ componentCatalog:
     type: list-toolbar-action
     sharedCapability: download-infrastructure
     responsibilities:
-      - 统一标准列表工具栏里的 Excel 导出、Excel 批量导入和导入模板下载 UI
+      - 统一标准列表工具栏里的 Excel 导出、Excel 批量导入和导入模板下载 UI；导入选择区使用 FilePicker 原生通道
       - 固化导入/导出按钮和下载模板按钮的视觉语义：模板下载使用 link 按钮、无 icon，并紧跟导入按钮右侧
       - 对导出和模板下载的异步 onClick 自动显示按钮 loading；页面仅在需要外部联动时显式传 loading
       - 异步动作进行中同步阻止重复触发
-      - 只把 Dragger 文件选择展示交给 FilePicker 原生通道；本地按钮、runAction 和 Modal 生命周期保持原 owner
-      - 不承载接口路径、权限判断、业务参数或成功提示
+      - 只承载按钮、导入弹窗和 Upload.Dragger 展示，不承载接口路径、权限判断、业务参数或成功提示
     useWhen:
       - 标准列表页需要导出当前查询结果
       - 标准列表页需要 Excel 批量导入，并在导入成功后刷新列表
@@ -335,41 +368,49 @@ componentCatalog:
     responsibilities:
       - 渲染基础表单的底部固定提交/重置操作条
     useWhen:
-      - add/modify 表单需要固定底部操作区
+      - 已选择独立页的 add/modify 表单需要固定底部操作区
     avoidWhen:
       - readonly 模式
       - 页面已有复杂业务提交状态机
-
-  - name: CrudFormDrawerRecipe
-    source: src/shared/template-kit/recipes/crud-form-drawer-recipe.tsx
-    type: form-recipe
-    sharedCapability: crud-form-drawer
-    responsibilities:
-      - 右侧720px字段壳、有效差异关闭确认、同步提交锁与退出动画
-      - 同级模块沿轻分区组织，不嵌装饰性 Card；普通字段单列，关联组合按 drawer-form-layout-rules.md 判断
-      - 普通保存立即退出、本地语言成功Modal、一次父内容读取；读取失败由父内容恢复
-      - readonly硬阻断普通写；附加业务结果由页面保有owner
-    useWhen:
-      - 按 ai-rules.md 第3.1节选定普通单对象维护Drawer
-    avoidWhen:
-      - 轻量一步Modal或必须独立访问和大工作空间
-      - 凭据、重新认证、结果未知等专用流程不可直接套普通结果
 
   - name: BasicCrudFormRecipe
     source: src/shared/template-kit/recipes/basic-crud-form-recipe.tsx
     type: form-recipe
     sharedCapability: form-recipes
     responsibilities:
-      - 已选独立页的 add/modify/readonly 基础表单壳与底部提交区
+      - 统一 add/modify/readonly 基础表单壳与底部提交区
       - 支持单 Card 和多 Card 分区，并为每个分区应用共享内容宽度与对齐规则
       - 标准 submit 校验失败时滚动到首个错误字段
-      - 查看与编辑复用相同表单结构和控件，readonly 仅改变可编辑状态及动作；原只读系统字段保留表单样式。后置状态区无编辑 name，仅独立只读摘要且同组至少三项独立信息可用单列 Descriptions，宽度／对齐遵守 page-guardrail-recipes.md
     useWhen:
-      - 新增、编辑、查看能够复用同一字段结构
+      - 已按 development-rules.md 第 3.1 节选择独立页，新增、编辑、查看复用同一字段结构
       - 表单可按稳定业务分组拆成一个或多个 Card
     avoidWhen:
       - 明确需要 2-5 个阶段的分步流程，应使用 StepFormRecipe
       - 复杂矩阵、拖拽编排或跨模块状态机
+
+  - name: CrudFormDrawerRecipe
+    source: src/shared/template-kit/recipes/crud-form-drawer-recipe.tsx
+    type: form-recipe
+    sharedCapability: crud-form-drawer
+    responsibilities:
+      - 720px 右 Drawer 三态字段壳、dirty 关闭与同步普通提交锁
+      - actionBusy/nestedModalOpen、最新回调、退出动画清理
+      - 普通成功立即关闭和一次 onSaved，业务结果由 complete 承接原反馈
+    useWhen:
+      - 已按 development-rules.md 第 3.1 节选择普通单对象维护 Drawer
+    avoidWhen:
+      - 轻量一步 Modal 直接组合 Modal + Form，不造通用 recipe
+      - 凭据等专用提交/结果流程可保有业务 owner，执行适用合同
+
+  - name: FormSubmitActions
+    source: src/shared/components/form-submit-toolbar.tsx
+    type: form-actions
+    responsibilities:
+      - 局部重置/保存动作，不含固定页级工具条
+    useWhen:
+      - Drawer 编辑 footer 或局部表单操作区
+    avoidWhen:
+      - 普通 Modal 默认仅一个主提交且不默认重置
 
   - name: validateFieldsWithScroll
     source: src/shared/template-kit/form/form-validation-scroll.ts
@@ -425,8 +466,15 @@ componentCatalog:
   - name: TemplateFormStateGate
     source: src/shared/template-kit/form/template-form-state-gate.tsx
     type: form-state-gate
+    sharedCapability:
+      capabilityId: form-permission-denied-source-path
+      sourceProject: gmxgy-admin-new
+      localStatus: verified
+      evidence:
+        - src/shared/template-kit/form/template-form-state-gate.test.tsx
     responsibilities:
       - 根据模式与请求状态控制表单渲染和兜底态
+      - 在 403 跳转中保留调用方提供的完整来源路径
     useWhen:
       - 表单有 add/modify/readonly 三态
     avoidWhen:
@@ -447,6 +495,7 @@ componentCatalog:
     type: auth-guard
     responsibilities:
       - 基于 PermissionKey 控制可见性
+      - 只承载前端体验守卫，不替代后端授权校验
     useWhen:
       - 新增页面或按钮涉及权限控制
     avoidWhen:
@@ -484,12 +533,11 @@ componentCatalog:
       - 独立登录页或纯公共页面
 
 crossCuttingRules:
-  - 共享资源／媒体／链接字段组保留名称、原生分组与错误关联，普通标题不切开外边框；外层标签与内部标题只保留一个可见 owner
-  - templates 页面仅供参考；业务目录与示例目录的放置及依赖边界遵守 docs/ai/ai-rules.md 第 6 节
   - 先复用 template-kit 再考虑新造轮子
+  - templates 页面仅供参考；业务目录与示例目录的放置及依赖边界遵守 docs/ai/development-rules.md 第 6 节
   - 列表页优先走 useTemplateListController + TemplateListContent 组合
   - 标准查询列表页分页必须复用 useStandardPagination，禁止散装分页状态实现
-  - 表单先按 ai-rules.md 第3.1节选容器；Drawer/独立页复用模式合同，轻量Modal仅实际模式
-  - 权限必须走 PermissionKey，不允许硬编码角色分支
+  - 表单页优先走 form-route-contract + TemplateFormStateGate 组合
+  - 权限消费必须走 PermissionKey，不允许硬编码角色分支；具体权限键与角色映射由业务权威提供，脚手架内置矩阵仅用于模板演示
   - 页面设计先拆模块（筛选区/内容区/反馈区/权限区），再映射组件
   - 静态 OSS 模板/文件链接若使用前端 blob 下载工具包装下载，必须把原始静态链接作为 fallbackUrl；后端同源 blob 下载接口不适用此规则

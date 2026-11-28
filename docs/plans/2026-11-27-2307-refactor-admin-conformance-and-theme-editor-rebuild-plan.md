@@ -73,9 +73,19 @@ plan_role: product-successor (THEME-E2) + bounded admin refactor (ADM-C)
   - Alert 与反馈用法（原 4.3）、单双列布局（原 4.4）
   - 本计划新增的商家术语表、设置页版式、自定义页例外清单
 - `business-map.yaml` 保留 Shoppp 的业务映射，不覆盖。
-- 历史验收记录（`form-equivalence-acceptance-*`、`form-test-environment-*`、`form-consumer-unification.md`、`form-standard-adoption.md`、`card-layout-adoption.md`）移到 `docs/progress/admin-history/`，不再放在规则目录里。
+- 历史验收记录（`form-equivalence-acceptance-*`、`form-test-environment-*`、`form-consumer-unification.md`）移到 `docs/progress/admin-history/`，不再放在规则目录里。
 - `apps/admin/AGENTS.md` 的必读顺序改成和模板一致，并在末尾加一行指向 `shoppp-local-rules.md`。
 - 完成标准：`diff -r` 模板与本地 `docs/ai/`，差异只剩 `business-map.yaml` 和 `shoppp-local-rules.md`。
+
+**执行修正（2026-11-28）**：模板 `f2a9698` 的 `shared-capability-sync.md` 把 Shoppp 的 `apps/admin/docs/ai/shared-capability-sync.md` 与 `card-layout-adoption.md` 列为下游记录来源，所以这两份是 Shoppp 自己的采用记录，保留在原位，只把其中的现行规则指针改为 `development-rules.md`，历史证据行不改。`form-standard-adoption.md` 在模板中已存在，采用模板副本，不移入历史目录。完成标准相应改为：差异只剩 `business-map.yaml`、`shared-capability-sync.md`、`card-layout-adoption.md` 与 `shoppp-local-rules.md`。
+
+**A2 结果（2026-11-28）**：
+- 17 个文件以模板 `f2a9698` 覆盖，新增 `development-rules.md` 与 `downstream-capability-audit.md`；`docs/testing-standards.md`、`DESIGN.md` 与模板逐字一致。`diff -rq --strip-trailing-cr` 结果只剩上述四个文件。
+- `ai-rules.md` 已删除。原 §4.1–4.4 原样移入 `shoppp-local-rules.md` 第 2–5 节，只改章节号和交叉引用；“备注（选填）”两处按术语表改为普通保存不显示备注。原文件中对模板共享条款的 Shoppp 改写，保留有业务原因的 6 条，列入第 6 节差异表（安全 Modal、日期拆分、成功提示语言、国际化与安全合同、Drawer 分组、信息只展示一次）；其余改写（空态措辞、可访问性段落等）以模板为准，可访问性仍由仓库根 `AGENTS.md` 约束。术语表、七种版式、设置页版式和自定义页例外清单写入第 7–9 节。
+- `AGENTS.md`、`README.md`、`shared-capability-sync.md` 的指针已改。`UPSTREAM.md` 与 `tools/admin-template-manifest.json` 的固定来源仍是 `fdd1935d`，按 A3 一并重新固定。
+- 历史文件内指向源码测试的相对链接已按新位置修正，其中 `theme-editor-page.test.tsx` 已不存在，保留为历史记录。为保持历史文件逐字不变，根 `.prettierignore` 增加 `docs/progress/admin-history`。
+- 模板副本中指向模板仓库自身 `docs/README.md`、`docs/api/README.md` 和其他后台仓库的链接在 Shoppp 内不可解析，未改模板副本，在 `shoppp-local-rules.md` 第 1 节说明。
+- 验证（L0，纯文档）：模板差异对比、改动文档的相对链接检查、根 Prettier 对 `docs/progress` 检查。根 `format:check` 另有 `docs/progress/worktree-convergence.md` 的格式问题，来自既有提交，与本单元无关，未处理。
 
 ### A3 共享代码同步
 
@@ -375,8 +385,8 @@ B 与 C 互不依赖。如果更急于看到编辑器的变化，可以在 B1 �
 ## Execution Checkpoint
 
 - 状态：已激活（2026-11-27）。
-- 当前单元：A2 规则文档同步。
-- 下一具体动作：以模板 `f2a9698` 的 `docs/ai/` 覆盖本地同名文件，建立 `shoppp-local-rules.md`。
+- 当前单元：A3 共享代码同步。
+- 下一具体动作：对模板 `f2a9698` 的 `src/shared/` 与 `src/pages/templates/` 逐文件做差异统计，先加入 6 个缺失文件，再按 A3 分类表处理差异块。
 - 阻塞：无。
 - A1 补充（2026-11-28）：演示数据脚本 `bun tools/seed-local-demo-store.ts` 已完成并在本机跑通、重复运行无副作用；带数据的 28 页截图在 `.artifacts/admin-pages/demo-data/light/`。
 - A1 结果：本地管理员初始化改为从 SQL 文件执行并在写入后校验；编辑器包构建前自动补 `nuxt prepare`；新增 `bun run --cwd apps/admin qa:screenshots`，已在本机产出 27 页基线截图。验证：`tools/dev-admin-local.test.ts` 10/10，工具类型检查与 ESLint 通过。
@@ -384,7 +394,8 @@ B 与 C 互不依赖。如果更急于看到编辑器的变化，可以在 B1 �
 | 单元 | 状态 |
 | --- | --- |
 | A1 | 完成 |
-| A2 | 下一个 |
-| A3–A4 | 未开始 |
+| A2 | 完成 |
+| A3 | 下一个 |
+| A4 | 未开始 |
 | B0–B6 | 未开始 |
 | C0–C7 | 未开始 |

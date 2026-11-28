@@ -4,9 +4,9 @@
 
 ## 1. Core Rule
 
-操作列宽度必须在开发阶段按“同一时刻可见的按钮集合”计算并固化。每个动作声明固定 `contentWidth`，页面枚举可达组合；禁止依赖运行时测量撑开列宽。
+操作列布局必须在开发阶段按全部可达有序动作组合静态计算。禁止依赖运行时测量撑开列宽或决定换行。
 
-所有可见动作直接展示；不得用“更多”聚合规避宽度合同。
+所有可见动作直接展示。单行最终宽度不超过 `280px` 时保持单行；超过时按原顺序选择稳定的连续双行切分。最佳双行仍超过 `280px` 属于不支持，必须由静态审计阻断。
 
 ## 2. Calculation
 
@@ -15,37 +15,40 @@
 - 每个中文字符按 `14px`
 - 2 字按钮按 `28px`
 - 4 字按钮按 `56px`
-- 相邻按钮分隔占位按 `17px`
-- 额外余量默认 `16px`
-- 最终列宽上限 `280px`
+- 相邻按钮的 `Divider` 占位按 `17px`
+- `middle/small` 密度列内余量为 `16px`，`large` 为 `32px`
+- 支持的操作列宽度上限为 `280px`
 
 公式：
 
 ```text
-sum(contentWidth) + 17 * (visibleButtonCount - 1) + densityPadding
+sum(contentWidth) + 17 * (visibleActionCount - 1) + densityPadding
 ```
 
 示例：
 
-- `查看` 正文：`28`
-- `编辑 + 删除` 正文：`28 * 2 + 17 = 73`
-- `查看 + 编辑 + 删除` 正文：`28 * 3 + 17 * 2 = 118`
-- 最终列宽由正文预算加当前表格密度 padding 求得；单行超过上限时按原顺序选择最均衡的连续双行切点
+- `查看`（middle）：`28 + 16 = 44`
+- `编辑 + 删除`（middle）：`28 * 2 + 17 + 16 = 89`
+- `查看 + 编辑 + 删除`（middle）：`28 * 3 + 17 * 2 + 16 = 134`
+- `查看权限 + 编辑 + 删除`（large）：`56 + 28 + 28 + 17 * 2 + 32 = 178`
+
+双行计算只在相邻动作之间尝试切分，选择“较宽一行”最小的方案；若并列，选择更早的切分点。每一行只计算行内 `Divider`，两行边界不保留分隔符。
 
 ## 3. Code Requirements
 
-- 常量建议拆为 `ACTION_CONTENT_WIDTHS` 与 `ACTION_COMBINATIONS`
-- 使用 `resolveActionColumnLayout` 生成 `columnWidth`、`layoutMode` 与 `maxRowContentWidth`
+- 为每个动作声明稳定 key 和 `contentWidth`，并列出全部可达有序组合
+- 页面通过 `resolveActionColumnLayout` 同时取得 `mode`、`maxRowContentWidth`、`columnWidth` 和 unsupported 结果
+- `ListRowActions` 与表格列必须消费同一份 layout 结果，避免 mode、行预算、列宽和 `scroll.x` 漂移
 - 互斥动作只计算同一分支可同时出现的一组
 - 权限放开时可能同时出现的动作必须纳入计算
-- 所有可见操作项默认直出，不再用“更多”菜单压缩操作列宽度
-- 双行必须保持动作顺序；隐藏动作在布局前过滤，行尾不渲染分隔线
+- 所有可见操作项默认直出，不得用“更多”、裁剪或重排伪装合规
+- 动态文案、动态 key 或 custom render 无法可靠声明宽度时，必须补人工/Browser Mode 复核
 
 ## 4. Recipe Helper
 
-recipe 暴露 `resolveActionColumnLayout(contentWidths, combinations, options?)`，用于按表格密度和 280px 上限求解稳定布局。
+标准 recipe 暴露 `resolveActionColumnLayout(reachableContentWidthCombinations)`，并按当前 density 返回完整 layout。旧的 `resolveActionColumnWidth` 仅为非标准调用保留兼容出口，不得用于新的标准列表页。
 
-旧的 `resolveActionColumnWidth(baseWidth, maxWidth?)` 只保留为渐进迁移兼容入口。新页面必须声明正文宽度和可达组合，不要把宽度计算责任推给运行时。
+业务页必须提供静态可达组合；recipe 负责加上 density 余量并同步更新最终列宽与 `scroll.x`，不读取 DOM 测量结果。
 
 ## 5. Audit Workflow
 
@@ -60,8 +63,8 @@ bun run qa:table-widths
 - 缺少 `width` 的高置信列定义
 - 缺少 `scroll.x` 的 `Table`
 - 已知列宽总和大于当前 `scroll.x` 的表格
-- 已采用组合合同但动作缺少 `contentWidth`，或布局预算未传给 `ListRowActions`
 - 使用动态列或无法解析宽度的人工复核项
+- 标准列表仍使用旧 width resolver、动作 key/宽度/组合不完整或最佳双行超过 `280px`
 
 静态审计只负责发现问题，不自动修复代码。模板仓库只沉淀通用检查口径；具体业务项目仍应结合真实接口数据和页面视觉复核固化最终列宽。
 
