@@ -300,9 +300,8 @@ export const CatalogFormPage = () => {
   const { parsedMode, modeView, isReadonly, permissionDenied } = useFormModeAccess({
     searchParams,
     role,
-    permissions,
-    readPermission: 'catalog.read',
-    writePermission: 'catalog.write',
+    grantedPermissions: permissions,
+    permissions: { read: 'catalog.read', write: 'catalog.write' },
   })
 
   const preparePayload = async (payload: ProductDraftPayload) => {

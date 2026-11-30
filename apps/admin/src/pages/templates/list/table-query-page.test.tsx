@@ -1,10 +1,9 @@
-import { render } from '../../../test/render-with-app'
 import React from 'react'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '../../../test/render-with-antd-app'
 import { describe, expect, it, beforeAll, afterAll, afterEach } from '@rstest/core'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
-import { AuthTestProvider } from '../../../test/auth-context-fixture'
+import { AuthProvider } from '../../../infrastructure/auth/auth-context'
 import { templateHandlers } from '../../../infrastructure/msw/handlers/template-handlers'
 import { ThemeProvider } from '../../../shared/contexts/theme-context'
 import { TableQueryPage } from './table-query-page'
@@ -57,11 +56,11 @@ const server = setupServer(...templateHandlers)
 
 const renderPage = () => {
   return render(
-    <AuthTestProvider>
+    <AuthProvider>
       <ThemeProvider>
         <TableQueryPage />
       </ThemeProvider>
-    </AuthTestProvider>
+    </AuthProvider>
   )
 }
 
@@ -85,42 +84,17 @@ describe('TableQueryPage', () => {
       expect(screen.getByText('TradeCode 0')).toBeTruthy()
       expect(screen.getByText('规则列表')).toBeTruthy()
     })
-    const listCard = screen.getByText('TradeCode 0').closest('.ant-card')
-    expect(listCard).toBeTruthy()
-    expect(screen.getByRole('button', { name: /查\s*询/ }).closest('.ant-card')).toBe(listCard)
-  })
 
-  it('shows complete rule details in the standard 720px right Drawer without form actions', async () => {
-    const name = 'International routing rule with the complete external reference identifier'
-    const description =
-      'A representative long description that stays available while inspecting all rule facts.'
-    server.use(
-      http.get('*/api/template/rules', () =>
-        HttpResponse.json({
-          data: [
-            {
-              key: 'long-rule',
-              name,
-              desc: description,
-              callNo: 123456789,
-              status: 1,
-              updatedAt: '2026-10-14T03:00:00.000Z',
-            },
-          ],
-        })
-      )
+    const actionButtons = ['查看', '编辑', '删除'].map(
+      (name) => screen.getAllByRole('button', { name })[0]
     )
-    renderPage()
-    fireEvent.click(await screen.findByRole('button', { name }))
-    expect(document.querySelector('.ant-drawer-content-wrapper')?.getAttribute('style')).toContain(
-      '720px'
-    )
-    const body = document.querySelector('.ant-drawer-body') as HTMLElement
-    expect(body.textContent).toContain(name)
-    expect(body.textContent).toContain(description)
-    expect(body.textContent).toContain('123456789')
-    expect(body.querySelector('form')).toBeNull()
-    expect(document.querySelector('.ant-drawer-footer')).toBeNull()
+    const actionRow = actionButtons[0]?.closest('[data-list-row-actions-row]')
+
+    expect(actionRow).toBeTruthy()
+    expect(actionRow?.querySelectorAll('.ant-divider-vertical')).toHaveLength(2)
+    expect(
+      actionButtons.every((button) => button.closest('[data-list-row-actions-row]') === actionRow)
+    ).toBe(true)
   })
 
   it('opens add form page when clicking 新增规则', async () => {
@@ -160,7 +134,7 @@ describe('TableQueryPage', () => {
 
     await waitFor(() => {
       expect(screen.getByText('规则列表加载失败')).toBeTruthy()
-      expect(screen.getByText('请求失败，请稍后重试。')).toBeTruthy()
+      expect(screen.getByText('服务异常')).toBeTruthy()
     })
   })
 

@@ -105,6 +105,34 @@ const LocaleSwitch = () => {
 }
 
 describe('CrudFormDrawerRecipe', () => {
+  it('keeps a cancelled business confirmation open without failure, success or refresh', async () => {
+    let attempts = 0
+    let refreshes = 0
+    let closes = 0
+    renderDrawer({
+      initialValues: { name: '现有记录' },
+      onSubmit: async () => {
+        attempts += 1
+        return { cancelled: true }
+      },
+      onSaved: async () => {
+        refreshes += 1
+      },
+      onClose: () => {
+        closes += 1
+      },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }))
+    await waitFor(() => expect(attempts).toBe(1))
+    expect(document.querySelector('.ant-alert-error')).toBeNull()
+    expect((screen.getByLabelText('名称') as HTMLInputElement).value).toBe('现有记录')
+    expect(screen.queryByText('记录创建成功')).toBeNull()
+    expect([refreshes, closes]).toEqual([0, 0])
+    fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }))
+    await waitFor(() => expect(attempts).toBe(2))
+    expect([refreshes, closes]).toEqual([0, 0])
+  })
+
   it('keeps the draft and translates an open discard confirmation when locale changes', async () => {
     renderInLocale(<><LocaleSwitch /><Harness /></>, 'en-US')
     fireEvent.change(screen.getByLabelText('名称'), { target: { value: 'unchanged draft' } })

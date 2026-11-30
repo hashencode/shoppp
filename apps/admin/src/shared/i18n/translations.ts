@@ -1971,6 +1971,8 @@ export const zhCNMessages: Record<string, string> = {
   'Only partial data is available': '当前仅返回部分数据',
   'Check your network connection and try again.': '请检查网络连接后重试。',
   Reload: '重新加载',
+  'Loading options…': '正在加载选项…',
+  'Options could not be loaded': '选项加载失败',
   'No data matches the current filters': '当前筛选条件下没有数据',
   'Reset the filters and search again.': '尝试重置筛选条件后重新查询。',
   'Reset filters': '重置筛选',

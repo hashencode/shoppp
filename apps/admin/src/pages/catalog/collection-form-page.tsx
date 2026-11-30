@@ -86,9 +86,8 @@ export const CollectionFormPage = ({ drawer }: { drawer?: DrawerContext } = {}) 
   const { parsedMode, modeView, isReadonly, permissionDenied } = useFormModeAccess({
     searchParams,
     role,
-    permissions,
-    readPermission: 'catalog.read',
-    writePermission: 'catalog.write',
+    grantedPermissions: permissions,
+    permissions: { read: 'catalog.read', write: 'catalog.write' },
   })
   const id = parsedMode.ok ? parsedMode.resourceKey : undefined
   const returnTo = searchParams.get('returnTo')

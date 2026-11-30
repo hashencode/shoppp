@@ -78,11 +78,10 @@ export const ContentEditorPage = ({ kind }: { kind: ContentKind }) => {
   const [form] = Form.useForm<Values>()
   const statusFieldId = useId()
   const { parsedMode, modeView, isReadonly, permissionDenied } = useFormModeAccess({
-    permissions,
-    readPermission: 'content.read',
+    grantedPermissions: permissions,
+    permissions: { read: 'content.read', write: 'content.write' },
     role,
     searchParams,
-    writePermission: 'content.write',
   })
   const id = parsedMode.ok ? parsedMode.resourceKey : undefined
   const [detail, setDetail] = useState<Record | null>(null)

@@ -1,4 +1,4 @@
-import { App, Col, DatePicker, Form, Input, InputNumber, Radio, Row, Select, Tooltip, theme } from 'antd'
+import { App, DatePicker, Form, Input, InputNumber, Radio, Select, Tooltip, theme } from 'antd'
 import type { RadioChangeEvent } from 'antd'
 import dayjs, { type Dayjs } from 'dayjs'
 import React, { useEffect, useMemo } from 'react'
@@ -9,9 +9,9 @@ import {
   LIST_REFRESH_CHANNEL,
   LIST_REFRESH_EVENT,
 } from '../../../shared/constants/list-refresh-channel'
+import type { FormPermissionContract } from '../../../shared/template-kit/contracts/page-permission-contract'
 import {
   BasicCrudFormRecipe,
-  buildDateOrderRule,
   useTemplateFormController,
   type BasicCrudFormSpec,
 } from '../../../shared/template-kit/form'
@@ -21,13 +21,22 @@ import {
   useListRefreshChannel,
 } from '../../../shared/template-kit/hooks'
 import { createForm, fetchFormDetail, type FormEntity, type FormPayload, updateForm } from './api'
+import { normalizeDateTimeRange } from '../../../shared/utils/date-time-range'
 
+const { RangePicker } = DatePicker
 void React
+
+const BASIC_FORM_DATE_TIME_RANGE_MAX_MS = 365 * 24 * 60 * 60_000
+
+const BASIC_FORM_PERMISSIONS = {
+  // Shoppp: example pages use real catalog permission keys; the template's form.* keys do not exist here.
+  read: 'catalog.read',
+  write: 'catalog.write',
+} satisfies FormPermissionContract
 
 type BasicFormValues = {
   title: string
-  startDate: Dayjs
-  endDate: Dayjs
+  dateRange: [Dayjs, Dayjs]
   goal: string
   standard: string
   client?: string
@@ -39,14 +48,12 @@ type BasicFormValues = {
 
 const buildDefaultValues = (): Partial<BasicFormValues> => ({
   publicType: '1',
-  startDate: dayjs().startOf('month'),
-  endDate: dayjs().endOf('month'),
+  dateRange: [dayjs().startOf('month'), dayjs().endOf('month')],
 })
 
 const toFormValues = (entity: FormEntity): BasicFormValues => ({
   title: entity.title,
-  startDate: dayjs(entity.dateRangeStart),
-  endDate: dayjs(entity.dateRangeEnd),
+  dateRange: [dayjs(entity.dateRangeStart), dayjs(entity.dateRangeEnd)],
   goal: entity.goal,
   standard: entity.standard,
   client: entity.client,
@@ -56,24 +63,32 @@ const toFormValues = (entity: FormEntity): BasicFormValues => ({
   publicUsers: entity.publicUsers,
 })
 
-const toFormPayload = (values: BasicFormValues): FormPayload => ({
-  title: values.title,
-  dateRangeStart: values.startDate.toISOString(),
-  dateRangeEnd: values.endDate.toISOString(),
-  goal: values.goal,
-  standard: values.standard,
-  client: values.client,
-  invites: values.invites,
-  weight: values.weight,
-  publicType: values.publicType,
-  publicUsers: values.publicUsers,
-})
+const toFormPayload = (values: BasicFormValues): FormPayload => {
+  const normalizedRange = normalizeDateTimeRange(
+    values.dateRange.map((item) => item.toDate()) as [Date, Date],
+    BASIC_FORM_DATE_TIME_RANGE_MAX_MS
+  )
+  if (!normalizedRange) throw new Error('起止日期无效。')
+
+  return {
+    title: values.title,
+    dateRangeStart: normalizedRange.from,
+    dateRangeEnd: normalizedRange.to,
+    goal: values.goal,
+    standard: values.standard,
+    client: values.client,
+    invites: values.invites,
+    weight: values.weight,
+    publicType: values.publicType,
+    publicUsers: values.publicUsers,
+  }
+}
 
 export const BasicFormPage = () => {
   const { message } = App.useApp()
   const [form] = Form.useForm<BasicFormValues>()
   const [searchParams] = useSearchParams()
-  const { role, permissions } = useAuth()
+  const { role } = useAuth()
   const publicType = Form.useWatch('publicType', form) ?? '1'
   const defaultValues = useMemo(() => buildDefaultValues(), [])
   const { token } = theme.useToken()
@@ -84,9 +99,7 @@ export const BasicFormPage = () => {
   const { parsedMode, modeView, isReadonly, permissionDenied } = useFormModeAccess({
     searchParams,
     role,
-    permissions,
-    readPermission: 'catalog.read',
-    writePermission: 'catalog.write',
+    permissions: BASIC_FORM_PERMISSIONS,
   })
   const {
     detailLoading,
@@ -127,7 +140,6 @@ export const BasicFormPage = () => {
       initialValues: defaultValues,
       title: '基础表单',
       stateCopy: {
-        submitBlockedMessage: '查看模式不允许提交。',
         submitSuccessMessage: isAddMode ? '创建成功' : '保存成功',
       },
       onBackToList: () => goBackOrCloseWindow('/template/list/table'),
@@ -137,7 +149,6 @@ export const BasicFormPage = () => {
       onResetAll: resetFormValues,
       onSubmit: async (values) => {
         if (isReadonly) {
-          message.warning('查看模式不允许提交。')
           return
         }
 
@@ -155,34 +166,24 @@ export const BasicFormPage = () => {
             <Input placeholder="给目标起个名字" />
           </Form.Item>
 
-          <Row gutter={16}>
-            <Col xs={24} md={12}>
-              <Form.Item
-                label="开始日期"
-                name="startDate"
-                dependencies={['endDate']}
-                rules={[
-                  { required: true, message: '请选择开始日期' },
-                  buildDateOrderRule('startDate', 'endDate'),
-                ]}
-              >
-                <DatePicker className="w-full" />
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={12}>
-              <Form.Item
-                label="结束日期"
-                name="endDate"
-                dependencies={['startDate']}
-                rules={[
-                  { required: true, message: '请选择结束日期' },
-                  buildDateOrderRule('startDate', 'endDate'),
-                ]}
-              >
-                <DatePicker className="w-full" />
-              </Form.Item>
-            </Col>
-          </Row>
+          <Form.Item
+            label="起止日期"
+            name="dateRange"
+            rules={[
+              { required: true, message: '请选择起止日期' },
+              {
+                validator: (_, value: [Dayjs, Dayjs] | undefined) =>
+                  normalizeDateTimeRange(
+                    value?.map((item) => item?.toDate()) as [Date, Date] | undefined,
+                    BASIC_FORM_DATE_TIME_RANGE_MAX_MS
+                  )
+                    ? Promise.resolve()
+                    : Promise.reject(new Error('起止日期必须有效、不能相同且最长为 365 天')),
+              },
+            ]}
+          >
+            <RangePicker className="w-full" />
+          </Form.Item>
 
           <Form.Item
             label="目标描述"
@@ -298,7 +299,6 @@ export const BasicFormPage = () => {
       ),
     }),
     [
-      message,
       defaultValues,
       detailError,
       detailLoading,
@@ -306,6 +306,7 @@ export const BasicFormPage = () => {
       isAddMode,
       isReadonly,
       loadDetail,
+      message,
       modeView,
       parsedMode,
       permissionDenied,

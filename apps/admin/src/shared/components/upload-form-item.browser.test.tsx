@@ -42,6 +42,140 @@ const createLargeImage = async () => {
 }
 
 describe('UploadFormItem Browser Mode', () => {
+  it('shows field validation with an associated input and clears it after correction', async () => {
+    let uploads = 0
+    const { container } = render(
+      <UploadFormItem
+        accept=".pdf"
+        uploadFile={async () => {
+          uploads += 1
+          return '/uploads/corrected.pdf'
+        }}
+      />
+    )
+    const input = () => container.querySelector<HTMLInputElement>('input[type="file"]')!
+    const select = (file: File) => {
+      const transfer = new DataTransfer()
+      transfer.items.add(file)
+      input().files = transfer.files
+      fireEvent.change(input())
+    }
+    select(new File(['wrong'], 'wrong.txt'))
+    const error = await screen.findByRole('alert')
+    expect(input().getAttribute('aria-describedby')?.split(' ')).toContain(error.id)
+    expect(input().getAttribute('aria-invalid')).toBe('true')
+    expect(uploads).toBe(0)
+    select(new File(['valid'], 'corrected.pdf'))
+    await waitFor(() => expect(uploads).toBe(1))
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('switches mixed accepts from text to card based on returned values and keeps overrides', async () => {
+    const uploadFile = async () => '/uploads/file'
+    const { rerender } = render(
+      <UploadFormItem accept=".pdf,.png" value="/uploads/file.pdf" uploadFile={uploadFile} />
+    )
+
+    await waitFor(() => {
+      expect(document.querySelector('.ant-upload-list-text')).toBeTruthy()
+    })
+
+    rerender(
+      <UploadFormItem
+        accept=".pdf,.png"
+        value="/uploads/IMAGE.PNG?token=1#preview"
+        uploadFile={uploadFile}
+      />
+    )
+    await waitFor(() => {
+      expect(document.querySelector('.ant-upload-list-picture-card')).toBeTruthy()
+    })
+
+    rerender(
+      <UploadFormItem
+        accept=".pdf,.png"
+        maxCount={2}
+        multiple
+        value={['/uploads/file.pdf', '/uploads/image.png']}
+        uploadFile={uploadFile}
+      />
+    )
+    await waitFor(() => {
+      expect(document.querySelector('.ant-upload-list-picture-card')).toBeTruthy()
+      expect(document.body.textContent).toContain('file.pdf')
+    })
+
+    rerender(
+      <UploadFormItem
+        accept=".pdf,.png"
+        displayMode="button"
+        value="/uploads/image.png"
+        uploadFile={uploadFile}
+      />
+    )
+    await waitFor(() => {
+      expect(document.querySelector('.ant-upload-list-text')).toBeTruthy()
+    })
+
+    rerender(
+      <UploadFormItem
+        accept=".pdf"
+        displayMode="card"
+        value="/uploads/file.pdf"
+        uploadFile={uploadFile}
+      />
+    )
+    await waitFor(() => {
+      expect(document.querySelector('.ant-upload-list-picture-card')).toBeTruthy()
+    })
+  })
+
+  it('ignores unsupported files without replacing existing items or calling the adapter', async () => {
+    let uploadCount = 0
+    const { rerender } = render(
+      <UploadFormItem
+        accept=".png"
+        value="/uploads/existing.png"
+        uploadFile={async () => {
+          uploadCount += 1
+          return '/uploads/new.png'
+        }}
+      />
+    )
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement
+    const transfer = new DataTransfer()
+    transfer.items.add(
+      new File(['x'], 'notes.docx', {
+        type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      })
+    )
+    input.files = transfer.files
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+
+    await expect.element(page.getByText('文件格式不支持，请上传 .png 格式的文件。')).toBeVisible()
+    expect(uploadCount).toBe(0)
+    expect(document.body.textContent).not.toContain('notes.docx')
+    expect(document.querySelectorAll('.ant-upload-list-item')).toHaveLength(1)
+    expect(document.body.innerHTML).toContain('/uploads/existing.png')
+
+    rerender(
+      <UploadFormItem
+        accept=".pdf"
+        uploadFile={async () => {
+          uploadCount += 1
+          return '/uploads/document.pdf'
+        }}
+      />
+    )
+    const pdfInput = document.querySelector('input[type="file"]') as HTMLInputElement
+    const pdfTransfer = new DataTransfer()
+    pdfTransfer.items.add(new File(['pdf'], 'document.pdf', { type: 'application/pdf' }))
+    pdfInput.files = pdfTransfer.files
+    pdfInput.dispatchEvent(new Event('change', { bubbles: true }))
+
+    await waitFor(() => expect(uploadCount).toBe(1))
+  })
+
   it('renders the card trigger and tooltip spacing in a real browser', async () => {
     render(
       <UploadFormItem
@@ -137,5 +271,36 @@ describe('UploadFormItem Browser Mode', () => {
     await expect.element(page.getByText(/文件格式不支持/)).toBeVisible()
     expect(uploadCount).toBe(0)
     expect(container.textContent).not.toContain('rejected.heic')
+  })
+
+  it('clears a single replacement and restores the last stable file after failure', async () => {
+    const changes: Array<string | string[] | undefined> = []
+    let rejectUpload!: (error: Error) => void
+    render(
+      <UploadFormItem
+        accept=".pdf"
+        value="/uploads/existing.pdf"
+        onChange={(value) => changes.push(value)}
+        uploadFile={() =>
+          new Promise<string>((_resolve, reject) => {
+            rejectUpload = reject
+          })
+        }
+      />
+    )
+
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement
+    const transfer = new DataTransfer()
+    transfer.items.add(new File(['replacement'], 'replacement.pdf', { type: 'application/pdf' }))
+    input.files = transfer.files
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+
+    await waitFor(() => expect(changes).toEqual([undefined]))
+    rejectUpload(new Error('上传失败'))
+
+    await waitFor(() => {
+      expect(changes).toEqual([undefined, '/uploads/existing.pdf'])
+      expect(document.body.textContent).toContain('existing.pdf')
+    })
   })
 })

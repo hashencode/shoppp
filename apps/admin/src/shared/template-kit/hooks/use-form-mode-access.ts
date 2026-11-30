@@ -1,19 +1,19 @@
 import { useMemo } from 'react'
-import { hasPermission } from '../../../infrastructure/auth/permissions'
+import { hasPermission, type PermissionKey } from '../../../infrastructure/auth/permissions'
 import {
   getFormModeViewModel,
   parseFormModeParams,
   type ParsedFormMode,
 } from '../../../routes/form-route-contract'
+import type { FormPermissionContract } from '../contracts/page-permission-contract'
 import type { Role } from '../../types/roles'
-import type { PermissionKey } from '../../../infrastructure/auth/permissions'
 
 type UseFormModeAccessOptions = {
   searchParams: URLSearchParams
   role: Role
-  permissions?: readonly PermissionKey[]
-  readPermission: PermissionKey
-  writePermission: PermissionKey
+  permissions: FormPermissionContract
+  /** Shoppp: permissions granted by the server session; the role alone grants nothing. */
+  grantedPermissions?: readonly PermissionKey[]
 }
 
 type FormModeAccessResult = {
@@ -27,8 +27,7 @@ export const useFormModeAccess = ({
   searchParams,
   role,
   permissions,
-  readPermission,
-  writePermission,
+  grantedPermissions,
 }: UseFormModeAccessOptions): FormModeAccessResult => {
   const parsedMode = useMemo(() => parseFormModeParams(searchParams), [searchParams])
   const modeView = useMemo(
@@ -41,12 +40,9 @@ export const useFormModeAccess = ({
       return false
     }
 
-    if (parsedMode.mode === 'readonly') {
-      return !hasPermission(role, readPermission, permissions)
-    }
-
-    return !hasPermission(role, writePermission, permissions)
-  }, [parsedMode, permissions, readPermission, role, writePermission])
+    const requiredPermission = parsedMode.mode === 'readonly' ? permissions.read : permissions.write
+    return !hasPermission(role, requiredPermission, grantedPermissions)
+  }, [grantedPermissions, parsedMode, permissions, role])
 
   return {
     parsedMode,

@@ -11,7 +11,6 @@ import {
   normalizeApiError,
   resolveApiBaseUrl,
   UPLOAD_REQUEST_TIMEOUT_MS,
-  type ApiErrorCode,
 } from './api-client'
 
 describe('request timeout policy', () => {
@@ -51,9 +50,10 @@ describe('request timeout policy', () => {
 })
 
 type ErrorBody = {
-  message?: string
-  errorCode?: ApiErrorCode
-  error?: { code: string; details?: unknown; message: string }
+  message?: unknown
+  errorCode?: unknown
+  details?: unknown
+  error?: { code?: unknown; details?: unknown; message?: unknown }
 }
 
 const createAxiosError = ({
@@ -218,12 +218,69 @@ describe('normalizeApiError', () => {
     expect(normalized.status).toBe(403)
   })
 
+  it('reads a nested error envelope and preserves details and the transport cause', () => {
+    const original = createAxiosError({
+      status: 400,
+      data: {
+        error: {
+          code: 'ROUTE_PARAM_MISSING_ID',
+          message: '缺少记录 ID',
+          details: { field: 'id' },
+        },
+      },
+    })
+    const normalized = normalizeApiError(original)
+
+    expect(normalized.code).toBe('ROUTE_PARAM_MISSING_ID')
+    expect(normalized.message).toBe('缺少记录 ID')
+    expect(normalized.details).toEqual({ field: 'id' })
+    expect(normalized.status).toBe(400)
+    expect(normalized.cause).toBe(original)
+  })
+
+  it('rejects unknown response codes instead of leaking them into ApiError', () => {
+    const normalized = normalizeApiError(
+      createAxiosError({
+        status: 400,
+        data: { message: '未知业务错误', errorCode: 'NOT_IN_TEMPLATE_CONTRACT' },
+      })
+    )
+
+    expect(normalized.code).toBe('UNKNOWN_ERROR')
+    expect(normalized.message).toBe('未知业务错误')
+  })
+
+  it('falls through an unknown flat code to a known nested code', () => {
+    const normalized = normalizeApiError(
+      createAxiosError({
+        status: 400,
+        data: {
+          errorCode: 'NOT_IN_TEMPLATE_CONTRACT',
+          error: { code: 'ROUTE_PARAM_INVALID', message: '嵌套错误' },
+        },
+      })
+    )
+
+    expect(normalized.code).toBe('ROUTE_PARAM_INVALID')
+    expect(normalized.message).toBe('嵌套错误')
+  })
+
+  it('returns an already normalized ApiError unchanged', () => {
+    const original = Object.assign(new Error('记录不存在'), {
+      code: 'RESOURCE_NOT_FOUND' as const,
+      status: 404,
+    })
+
+    expect(normalizeApiError(original)).toBe(original)
+  })
+
   it('falls back to UNKNOWN_ERROR for non-axios errors', () => {
     const normalized = normalizeApiError(new Error('unexpected'))
 
     expect(normalized.code).toBe('UNKNOWN_ERROR')
     expect(normalized.status).toBeUndefined()
     expect(normalized.message).toBe('请求失败，请稍后重试。')
+    expect(normalized.cause).toBeInstanceOf(Error)
   })
 })
 

@@ -1,5 +1,6 @@
 import { CloseCircleOutlined, PlusOutlined } from '@ant-design/icons'
 import {
+  App,
   Button,
   Card,
   Col,
@@ -12,7 +13,6 @@ import {
   Space,
   Table,
   TimePicker,
-  App,
   theme,
 } from 'antd'
 import type { Dayjs } from 'dayjs'
@@ -20,7 +20,8 @@ import React, { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { PageHeaderWithBack } from '../../../shared/components/form-page-header'
 import { SortActionGroup } from '../../../shared/components/sort-action-group'
-import { buildDateOrderRule } from '../../../shared/template-kit/form'
+import { FORM_ERROR_SCROLL_OPTIONS } from '../../../shared/template-kit/form'
+import { normalizeDateTimeRange } from '../../../shared/utils/date-time-range'
 
 void React
 
@@ -36,8 +37,7 @@ type AdvancedValues = {
   url: string
   owner: string
   approver: string
-  startDate: Dayjs
-  endDate: Dayjs
+  dateRange: [Dayjs, Dayjs]
   type: 'private' | 'public'
   taskName: string
   taskDesc: string
@@ -53,8 +53,7 @@ const fieldLabels: Record<string, string> = {
   url: '仓库域名',
   owner: '仓库管理员',
   approver: '审批人',
-  startDate: '开始日期',
-  endDate: '结束日期',
+  dateRange: '生效日期',
   type: '仓库类型',
   taskName: '任务名',
   taskDesc: '任务描述',
@@ -69,6 +68,8 @@ const initialMembers: MemberItem[] = [
   { key: '2', name: 'Jim Green', workId: '00002', department: 'London No. 1 Lake Park' },
   { key: '3', name: 'Joe Black', workId: '00003', department: 'Sydney No. 1 Lake Park' },
 ]
+
+const ADVANCED_FORM_DATE_TIME_RANGE_MAX_MS = 365 * 24 * 60 * 60_000
 
 export const AdvancedFormPage = () => {
   const { message } = App.useApp()
@@ -94,6 +95,7 @@ export const AdvancedFormPage = () => {
       form={form}
       layout="vertical"
       requiredMark={false}
+      scrollToFirstError={FORM_ERROR_SCROLL_OPTIONS}
       initialValues={{
         members: initialMembers,
       }}
@@ -166,33 +168,27 @@ export const AdvancedFormPage = () => {
                 />
               </Form.Item>
             </Col>
-            <Col lg={6} md={12} xs={24}>
+            <Col lg={8} md={12} xs={24}>
               <Form.Item
-                label="开始日期"
-                name="startDate"
-                dependencies={['endDate']}
+                label="生效日期"
+                name="dateRange"
                 rules={[
-                  { required: true, message: '请选择开始日期' },
-                  buildDateOrderRule('startDate', 'endDate'),
+                  { required: true, message: '请选择生效日期' },
+                  {
+                    validator: (_, value: [Dayjs, Dayjs] | undefined) =>
+                      normalizeDateTimeRange(
+                        value?.map((item) => item?.toDate()) as [Date, Date] | undefined,
+                        ADVANCED_FORM_DATE_TIME_RANGE_MAX_MS
+                      )
+                        ? Promise.resolve()
+                        : Promise.reject(new Error('生效日期必须有效、不能相同且最长为 365 天')),
+                  },
                 ]}
               >
-                <DatePicker className="w-full" />
+                <DatePicker.RangePicker className="w-full" />
               </Form.Item>
             </Col>
-            <Col lg={6} md={12} xs={24}>
-              <Form.Item
-                label="结束日期"
-                name="endDate"
-                dependencies={['startDate']}
-                rules={[
-                  { required: true, message: '请选择结束日期' },
-                  buildDateOrderRule('startDate', 'endDate'),
-                ]}
-              >
-                <DatePicker className="w-full" />
-              </Form.Item>
-            </Col>
-            <Col lg={6} md={24} xs={24}>
+            <Col lg={10} md={24} xs={24}>
               <Form.Item
                 label="仓库类型"
                 name="type"

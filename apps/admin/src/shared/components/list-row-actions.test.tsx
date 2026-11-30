@@ -84,7 +84,12 @@ describe('ListRowActions', () => {
   })
 
   it('prefixes internal link actions with the configured app base', () => {
-    render(<ListRowActions appBasePath="/admin" actions={[{ key: 'view', label: '查看', href: '/users/1' }]} />)
+    render(
+      <ListRowActions
+        appBasePath="/admin"
+        actions={[{ key: 'view', label: '查看', href: '/users/1' }]}
+      />
+    )
     expect(screen.getByRole('link', { name: '查看' }).getAttribute('href')).toBe('/admin/users/1')
   })
 
@@ -190,5 +195,59 @@ describe('ListRowActions', () => {
     const rows = container.querySelectorAll('[data-list-row-actions-row]')
     expect(rows).toHaveLength(1)
     expect(rows[0]?.textContent).toBe('查看删除')
+    expect(container.querySelectorAll('.ant-divider-vertical')).toHaveLength(1)
+  })
+
+  it('preserves app base, confirm, disabled, link and custom behavior in the second row', async () => {
+    let confirmCount = 0
+    const actions: ListRowActionSpec[] = [
+      { key: 'first-1', label: '首项一', contentWidth: 30 },
+      { key: 'first-2', label: '首项二', contentWidth: 30 },
+      {
+        key: 'confirm',
+        label: '确认项',
+        contentWidth: 30,
+        confirm: { title: '确认执行吗？', okText: '确认执行' },
+        onClick: () => {
+          confirmCount += 1
+        },
+      },
+      { key: 'disabled', label: '禁用项', contentWidth: 30, disabled: true },
+      {
+        key: 'link',
+        label: '链接项',
+        contentWidth: 30,
+        href: '/detail/1',
+        target: '_blank',
+        rel: 'noopener noreferrer',
+      },
+      {
+        key: 'custom',
+        label: '自定义项',
+        contentWidth: 30,
+        render: <button type="button">自定义项</button>,
+      },
+    ]
+
+    const { container } = render(
+      <ListRowActions
+        appBasePath="/admin"
+        actions={actions}
+        layoutMode="wrapped"
+        maxRowContentWidth={100}
+      />
+    )
+
+    expect(container.querySelectorAll('[data-list-row-actions-row]')).toHaveLength(2)
+    fireEvent.click(screen.getByRole('button', { name: '确认项' }))
+    fireEvent.click(await screen.findByRole('button', { name: '确认执行' }))
+    await waitFor(() => expect(confirmCount).toBe(1))
+    expect((screen.getByRole('button', { name: '禁用项' }) as HTMLButtonElement).disabled).toBe(
+      true
+    )
+    expect(screen.getByRole('link', { name: '链接项' }).getAttribute('href')).toBe(
+      '/admin/detail/1'
+    )
+    expect(screen.getByRole('button', { name: '自定义项' })).toBeTruthy()
   })
 })

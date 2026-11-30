@@ -1,8 +1,8 @@
 import React from 'react'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { describe, expect, it } from '@rstest/core'
+import { describe, expect, it, rstest } from '@rstest/core'
 import { Button, Form } from 'antd'
-import type { TemplateListFilterField } from './template-list-filter-form'
+import type { TemplateListFilterField, TemplateListFilterOption } from './template-list-filter-form'
 import {
   DEFAULT_TEMPLATE_LIST_FILTER_ROW_GUTTER,
   resolveSelectPopupMatchWidthByOptions,
@@ -408,5 +408,148 @@ describe('TemplateListFilterForm', () => {
     await waitFor(() => {
       expect(seenSignals.some((signal) => signal.aborted)).toBe(true)
     })
+  })
+
+  it('ignores a stale loader failure even when the loader does not observe AbortSignal', async () => {
+    const pending: Array<{
+      resolve: (options: TemplateListFilterOption[]) => void
+      reject: (error: Error) => void
+    }> = []
+    const onLoadError = rstest.fn()
+    const loader = () =>
+      new Promise<TemplateListFilterOption[]>((resolve, reject) => {
+        pending.push({ resolve, reject })
+      })
+
+    const Demo = () => {
+      const [form] = Form.useForm<DemoValues>()
+      return (
+        <>
+          <Button onClick={() => form.setFieldValue('name', 'new-dependency')}>set-name</Button>
+          <TemplateListFilterForm<DemoValues>
+            form={form}
+            fields={[
+              { type: 'input', name: 'name', label: '名称' },
+              {
+                type: 'select',
+                name: 'statusDetail',
+                label: '竞态选项',
+                dependsOn: ['name'],
+                optionsLoader: loader,
+                onLoadError,
+              },
+            ]}
+            onSubmit={() => undefined}
+            onReset={() => undefined}
+            {...baseLayoutProps}
+          />
+        </>
+      )
+    }
+
+    render(<Demo />)
+    await waitFor(() => expect(pending).toHaveLength(1))
+    fireEvent.click(screen.getByRole('button', { name: 'set-name' }))
+    await waitFor(() => expect(pending).toHaveLength(2))
+
+    pending[1]?.resolve([{ label: '新选项', value: 'new' }])
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: '竞态选项' }))
+    expect(await screen.findByText('新选项')).toBeTruthy()
+
+    pending[0]?.reject(new Error('stale failure'))
+    await act(async () => Promise.resolve())
+    expect(screen.queryByText('选项加载失败')).toBeNull()
+    expect(screen.getByText('新选项')).toBeTruthy()
+    expect(onLoadError).not.toHaveBeenCalled()
+  })
+
+  it('turns a synchronous loader throw into retryable feedback', async () => {
+    const onLoadError = rstest.fn()
+    const loader = () => {
+      throw new Error('sync load failed')
+    }
+
+    const Demo = () => {
+      const [form] = Form.useForm<DemoValues>()
+      return (
+        <TemplateListFilterForm<DemoValues>
+          form={form}
+          fields={[
+            {
+              type: 'select',
+              name: 'statusDetail',
+              label: '同步失败选项',
+              optionsLoader: loader,
+              onLoadError,
+            },
+          ]}
+          onSubmit={() => undefined}
+          onReset={() => undefined}
+          {...baseLayoutProps}
+        />
+      )
+    }
+
+    render(<Demo />)
+
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: '同步失败选项' }))
+    expect(await screen.findByText('选项加载失败')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '重新加载' })).toBeTruthy()
+    expect(onLoadError).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows async select feedback and retries without submitting the filter form', async () => {
+    let shouldFail = true
+    let loadCount = 0
+    let rejectFirstRequest!: (reason: Error) => void
+    const firstRequest = new Promise<never>((_, reject) => {
+      rejectFirstRequest = reject
+    })
+    const onLoadError = rstest.fn()
+    const onSubmit = rstest.fn()
+    const loader = async () => {
+      loadCount += 1
+      if (shouldFail) return firstRequest
+      return [{ label: '可用选项', value: 'ready' }]
+    }
+
+    const Demo = () => {
+      const [form] = Form.useForm<DemoValues>()
+      const fields: TemplateListFilterField<DemoValues>[] = [
+        {
+          type: 'select',
+          name: 'statusDetail',
+          label: '异步选项',
+          optionsLoader: loader,
+          onLoadError,
+        },
+      ]
+
+      return (
+        <TemplateListFilterForm
+          form={form}
+          fields={fields}
+          onSubmit={onSubmit}
+          onReset={() => undefined}
+          {...baseLayoutProps}
+        />
+      )
+    }
+
+    render(<Demo />)
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: '异步选项' }))
+    expect(await screen.findByText('正在加载选项…')).toBeTruthy()
+    rejectFirstRequest(new Error('load failed'))
+    await waitFor(() => expect(onLoadError).toHaveBeenCalledTimes(1))
+    expect(await screen.findByText('选项加载失败')).toBeTruthy()
+    shouldFail = false
+    const retryButton = screen.getByRole('button', { name: '重新加载' })
+    retryButton.focus()
+    expect(document.activeElement).toBe(retryButton)
+    fireEvent.click(retryButton)
+
+    await waitFor(() => expect(loadCount).toBe(2))
+    expect(onSubmit).not.toHaveBeenCalled()
+    await waitFor(() => expect(screen.queryByText('选项加载失败')).toBeNull())
   })
 })

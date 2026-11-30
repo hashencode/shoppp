@@ -72,3 +72,14 @@ describe('validateFieldsWithScroll', () => {
     }
   )
 })
+
+describe('isFormValidationError', () => {
+  it('recognizes Ant Design validation errors by structure', () => {
+    expect(isFormValidationError({ errorFields: [] })).toBe(true)
+  })
+
+  it('does not classify request or runtime errors as form validation errors', () => {
+    expect(isFormValidationError(new Error('请求失败'))).toBe(false)
+    expect(isFormValidationError(null)).toBe(false)
+  })
+})

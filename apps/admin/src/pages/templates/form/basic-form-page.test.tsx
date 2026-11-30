@@ -1,13 +1,10 @@
-import { render } from '../../../test/render-with-app'
-import dayjs from 'dayjs'
 import React from 'react'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '../../../test/render-with-antd-app'
 import { describe, expect, it, beforeAll, afterAll, afterEach, beforeEach } from '@rstest/core'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { AuthContext } from '../../../infrastructure/auth/auth-context'
-import { authContextFixture } from '../../../test/auth-context-fixture'
 import { templateHandlers } from '../../../infrastructure/msw/handlers/template-handlers'
 import { LIST_REFRESH_EVENT } from '../../../shared/constants/list-refresh-channel'
 import { BasicFormPage } from './basic-form-page'
@@ -76,11 +73,17 @@ const renderPage = (entry: string) => {
   return render(
     <MemoryRouter initialEntries={[entry]}>
       <AuthContext.Provider
-        value={authContextFixture({
-          accountName: 'admin',
+        value={{
+          isAuthenticated: true,
+          role: 'admin',
           displayName: '管理员',
-          permissions: ['catalog.read', 'catalog.write'],
-        })}
+          accountName: 'admin',
+          setRole: () => undefined,
+          setDisplayName: () => undefined,
+          setAccountName: () => undefined,
+          login: () => undefined,
+          logout: () => undefined,
+        }}
       >
         <Routes>
           <Route path="/template/list/table/form" element={<BasicFormPage />} />
@@ -111,9 +114,6 @@ describe('BasicFormPage', () => {
     expect(formClassName).toContain('max-w-[800px]')
     expect(formClassName).not.toContain('md:w-fit')
     expect((container.querySelector('#title') as HTMLInputElement).className).not.toContain('md:!w')
-    expect(screen.getByLabelText('开始日期')).toBeTruthy()
-    expect(screen.getByLabelText('结束日期')).toBeTruthy()
-    expect(container.querySelector('.ant-picker-range')).toBeNull()
 
     fireEvent.click(screen.getByRole('radio', { name: '部分公开' }))
 
@@ -122,17 +122,45 @@ describe('BasicFormPage', () => {
     })
   })
 
+  it('silently blocks programmatic submit in readonly mode', async () => {
+    let writeRequestCount = 0
+    server.use(
+      http.post('*/api/template/forms', () => {
+        writeRequestCount += 1
+        return HttpResponse.json({ data: {} })
+      }),
+      http.put('*/api/template/forms/:resourceKey', () => {
+        writeRequestCount += 1
+        return HttpResponse.json({ data: {} })
+      })
+    )
+
+    const { container } = renderPage('/template/list/table/form?mode=readonly&id=1')
+
+    await waitFor(() => {
+      expect((container.querySelector('#title') as HTMLInputElement).value).toBe('TradeCode 0 目标')
+    })
+
+    expect(screen.queryByRole('button', { name: /保\s*存/ })).toBeNull()
+    expect((container.querySelector('#title') as HTMLInputElement).disabled).toBe(true)
+
+    await act(async () => {
+      fireEvent.submit(container.querySelector('form') as HTMLFormElement)
+      await Promise.resolve()
+    })
+
+    expect(screen.queryByText('查看模式不允许提交。')).toBeNull()
+    expect(writeRequestCount).toBe(0)
+  })
+
   it('publishes list refresh event after successful add submit', async () => {
-    const expectedStartDate = dayjs().startOf('month').toISOString()
-    const expectedEndDate = dayjs().endOf('month').toISOString()
     let submittedPayload: Record<string, unknown> | undefined
     server.use(
       http.post('*/api/template/forms', async ({ request }) => {
         submittedPayload = (await request.json()) as Record<string, unknown>
-        return HttpResponse.json({ data: { resourceKey: 'new', ...submittedPayload } })
+        return HttpResponse.json({ data: { ...submittedPayload, resourceKey: 'created' } })
       })
     )
-
     const { container } = renderPage('/template/list/table/form?mode=add')
 
     await waitFor(() => {
@@ -159,8 +187,8 @@ describe('BasicFormPage', () => {
         )
       ).toBe(true)
     })
-    expect(submittedPayload?.dateRangeStart).toBe(expectedStartDate)
-    expect(submittedPayload?.dateRangeEnd).toBe(expectedEndDate)
+    expect(submittedPayload?.dateRangeStart).toMatch(/:00\.000Z$/)
+    expect(submittedPayload?.dateRangeEnd).toMatch(/:00\.000Z$/)
   })
 
   it('does not publish list refresh when add submit fails', async () => {

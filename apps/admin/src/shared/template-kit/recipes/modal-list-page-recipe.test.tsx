@@ -64,6 +64,7 @@ describe('ModalListPageRecipe', () => {
           totalText?: React.ReactNode
         }
       | undefined
+    let resolvedActionWidth: number | undefined
     const spec: StandardListPageSpec<
       FilterValues,
       RequestFilters,
@@ -88,14 +89,16 @@ describe('ModalListPageRecipe', () => {
       },
       selectItems: (response) => response?.data ?? [],
       filterFields: [],
-      buildColumns: () =>
-        [
+      buildColumns: ({ resolveActionColumnWidth }) => {
+        resolvedActionWidth = resolveActionColumnWidth(126)
+        return [
           {
             key: 'name',
             title: '名称',
             dataIndex: 'name',
           },
-        ] satisfies ColumnsType<{ id: number; name: string }>,
+        ] satisfies ColumnsType<{ id: number; name: string }>
+      },
       buildTableNode: ({ dataSource, reload, tableSize, tableClassName, pagination }) => {
         tableContract = {
           tableSize,
@@ -124,6 +127,7 @@ describe('ModalListPageRecipe', () => {
       tableClassName: 'rule-list-table',
       totalText: '共 1 条数据',
     })
+    expect(resolvedActionWidth).toBe(142)
 
     fireEvent.click(screen.getByRole('button', { name: 'reload-modal-table' }))
 

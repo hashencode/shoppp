@@ -1,9 +1,3 @@
-import {
-  AnalysisMetricCard,
-  AnalysisReportCard,
-  AnalysisChart,
-  AnalysisRank,
-} from '../../../shared/template-kit/dashboard/analysis-ui'
 import { ArrowDownOutlined, ArrowUpOutlined, InfoCircleOutlined } from '@ant-design/icons'
 import {
   Button,
@@ -22,7 +16,7 @@ import {
 } from 'antd'
 import dayjs from 'dayjs'
 import ReactECharts from 'echarts-for-react'
-import React, { useState } from 'react'
+import { useState } from 'react'
 import {
   getPieSource,
   rankingStores,
@@ -31,8 +25,9 @@ import {
 } from '../../../infrastructure/msw/handlers/dashboard'
 import { useStandardPagination } from '../../../shared/hooks/use-standard-pagination'
 import { useTheme } from '../../../shared/contexts/theme-context'
+import { exceedsDateTimeRangeMaximum } from '../../../shared/utils/date-time-range'
 
-void React
+const ANALYSIS_DATE_TIME_RANGE_MAX_MS = 365 * 24 * 60 * 60_000
 
 const metrics = {
   dailyActiveUsers: 1248,
@@ -62,8 +57,78 @@ export const AnalysisPage = () => {
   const { pagination } = useStandardPagination({ total: searchData.length })
   const accentText = token.colorPrimary
   const mutedText = token.colorTextSecondary
+  const chartAxisLine = token.colorBorderSecondary
+  const chartSplitLine = token.colorSplit
   const trendUpColor = token.colorSuccess
   const trendDownColor = token.colorError
+  const rankTopBg = token.colorText
+  const rankTopText = token.colorBgContainer
+  const rankOtherBg = token.colorFillSecondary
+  const rankOtherText = token.colorTextSecondary
+
+  const salesOption = {
+    tooltip: { trigger: 'axis' },
+    xAxis: {
+      type: 'category',
+      data: visitsData.map((item) => item.date),
+      boundaryGap: true,
+      axisLine: { lineStyle: { color: chartAxisLine } },
+      axisTick: { show: false },
+    },
+    yAxis: {
+      type: 'value',
+      splitLine: { lineStyle: { color: chartSplitLine } },
+    },
+    series: [
+      {
+        data: visitsData.map((item) => item.value),
+        type: 'bar',
+        barWidth: 26,
+        itemStyle: { color: token.colorPrimary, borderRadius: [6, 6, 0, 0] },
+      },
+    ],
+    grid: { left: 0, right: 0, top: 20, bottom: 20, containLabel: true },
+  }
+
+  const tinyAreaOption = {
+    xAxis: {
+      type: 'category',
+      show: false,
+      boundaryGap: false,
+      data: visitsData.map((item) => item.date),
+    },
+    yAxis: { type: 'value', show: false },
+    series: [
+      {
+        data: visitsData.map((item) => item.value),
+        type: 'line',
+        smooth: true,
+        symbol: 'none',
+        lineStyle: { color: token.colorInfo, width: 2 },
+        areaStyle: { color: token.colorInfoBg },
+      },
+    ],
+    grid: { left: 0, right: 0, top: 0, bottom: 0 },
+  }
+
+  const tinyBarOption = {
+    xAxis: {
+      type: 'category',
+      show: false,
+      boundaryGap: true,
+      data: visitsData.map((item) => item.date),
+    },
+    yAxis: { type: 'value', show: false },
+    series: [
+      {
+        data: visitsData.map((item) => item.value),
+        type: 'bar',
+        itemStyle: { color: token.colorPrimary },
+        barWidth: '55%',
+      },
+    ],
+    grid: { left: 0, right: 0, top: 0, bottom: 0 },
+  }
 
   const onlineAreaOption = {
     xAxis: {
@@ -104,7 +169,9 @@ export const AnalysisPage = () => {
     <div className="space-y-4">
       <Row gutter={[24, 16]}>
         <Col xs={24} sm={12} xl={6} className="flex">
-          <AnalysisMetricCard
+          <Card
+            className="w-full [&_.ant-card-body]:!flex [&_.ant-card-body]:!min-h-[188px] [&_.ant-card-body]:!flex-col [&_.ant-card-body]:!px-5 [&_.ant-card-body]:!py-[18px] [&_.ant-card-head]:!px-5 [&_.ant-statistic-title]:!text-[var(--text-secondary)]"
+            variant="borderless"
             title={
               <Space size={6}>
                 总销售额
@@ -132,16 +199,24 @@ export const AnalysisPage = () => {
                 <span>日销售额 ￥12,423</span>
               </div>
             </div>
-          </AnalysisMetricCard>
+          </Card>
         </Col>
 
         <Col xs={24} sm={12} xl={6} className="flex">
-          <AnalysisMetricCard title="访问量">
+          <Card
+            className="w-full [&_.ant-card-body]:!flex [&_.ant-card-body]:!min-h-[188px] [&_.ant-card-body]:!flex-col [&_.ant-card-body]:!px-5 [&_.ant-card-body]:!py-[18px] [&_.ant-card-head]:!px-5 [&_.ant-statistic-title]:!text-[var(--text-secondary)]"
+            variant="borderless"
+            title="访问量"
+          >
             <div className="flex flex-grow flex-col">
               <div className={'flex-grow flex flex-col justify-between'}>
                 <Statistic value={metrics.dailyActiveUsers} />
                 <div>
-                  <AnalysisChart series={visitsData} kind="area" />
+                  <ReactECharts
+                    option={tinyAreaOption}
+                    style={{ height: 46 }}
+                    theme={resolvedTheme === 'dark' ? 'dark' : undefined}
+                  />
                 </div>
               </div>
               <Divider className="!my-3" />
@@ -149,16 +224,24 @@ export const AnalysisPage = () => {
                 <span>日访问量 1,234</span>
               </div>
             </div>
-          </AnalysisMetricCard>
+          </Card>
         </Col>
 
         <Col xs={24} sm={12} xl={6} className="flex">
-          <AnalysisMetricCard title="支付笔数">
+          <Card
+            className="w-full [&_.ant-card-body]:!flex [&_.ant-card-body]:!min-h-[188px] [&_.ant-card-body]:!flex-col [&_.ant-card-body]:!px-5 [&_.ant-card-body]:!py-[18px] [&_.ant-card-head]:!px-5 [&_.ant-statistic-title]:!text-[var(--text-secondary)]"
+            variant="borderless"
+            title="支付笔数"
+          >
             <div className="flex flex-grow flex-col">
               <div className={'flex-grow flex flex-col justify-between'}>
                 <Statistic value={6560} />
                 <div>
-                  <AnalysisChart series={visitsData} kind="bars" />
+                  <ReactECharts
+                    option={tinyBarOption}
+                    style={{ height: 46 }}
+                    theme={resolvedTheme === 'dark' ? 'dark' : undefined}
+                  />
                 </div>
               </div>
               <Divider className="!my-3" />
@@ -166,11 +249,15 @@ export const AnalysisPage = () => {
                 <span>转化率 13.4%</span>
               </div>
             </div>
-          </AnalysisMetricCard>
+          </Card>
         </Col>
 
         <Col xs={24} sm={12} xl={6} className="flex">
-          <AnalysisMetricCard title="运营活动效果">
+          <Card
+            className="w-full [&_.ant-card-body]:!flex [&_.ant-card-body]:!min-h-[188px] [&_.ant-card-body]:!flex-col [&_.ant-card-body]:!px-5 [&_.ant-card-body]:!py-[18px] [&_.ant-card-head]:!px-5 [&_.ant-statistic-title]:!text-[var(--text-secondary)]"
+            variant="borderless"
+            title="运营活动效果"
+          >
             <div className="flex flex-grow flex-col">
               <div className={'flex-grow flex flex-col justify-between'}>
                 <Statistic value={metrics.healthScore} suffix="%" />
@@ -199,11 +286,13 @@ export const AnalysisPage = () => {
                 <span>目标达成率稳定上升</span>
               </div>
             </div>
-          </AnalysisMetricCard>
+          </Card>
         </Col>
       </Row>
 
-      <AnalysisReportCard
+      <Card
+        className="[&_.ant-card-head]:border-b [&_.ant-card-head]:border-[var(--border-muted)]"
+        variant="borderless"
         tabList={[
           { key: 'sales', tab: '销售额' },
           { key: 'views', tab: '访问量' },
@@ -241,15 +330,26 @@ export const AnalysisPage = () => {
               本年
             </Button>
             <DatePicker.RangePicker
-              variant={'filled'}
+              variant="filled"
               value={[dayjs().subtract(6, 'day'), dayjs()]}
+              disabledDate={(current, info) =>
+                exceedsDateTimeRangeMaximum(
+                  current.valueOf(),
+                  info.from?.valueOf(),
+                  ANALYSIS_DATE_TIME_RANGE_MAX_MS
+                )
+              }
             />
           </Space>
         }
       >
         <Row gutter={[48, 16]}>
           <Col xs={24} lg={16}>
-            <AnalysisChart series={visitsData} />
+            <ReactECharts
+              option={salesOption}
+              style={{ height: 300 }}
+              theme={resolvedTheme === 'dark' ? 'dark' : undefined}
+            />
           </Col>
           <Col xs={24} lg={8}>
             <Typography.Title level={5}>
@@ -262,7 +362,16 @@ export const AnalysisPage = () => {
                   className="mt-4 flex items-center gap-2"
                   style={{ color: token.colorText }}
                 >
-                  <AnalysisRank rank={item.rank} />
+                  <span
+                    className="inline-flex h-5 w-5 items-center justify-center rounded-full text-xs"
+                    style={
+                      item.rank <= 3
+                        ? { background: rankTopBg, color: rankTopText }
+                        : { background: rankOtherBg, color: rankOtherText }
+                    }
+                  >
+                    {item.rank}
+                  </span>
                   <span className="flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
                     {item.name}
                   </span>
@@ -277,7 +386,7 @@ export const AnalysisPage = () => {
             </ul>
           </Col>
         </Row>
-      </AnalysisReportCard>
+      </Card>
 
       <Row gutter={[24, 16]}>
         <Col xs={24} xl={12}>

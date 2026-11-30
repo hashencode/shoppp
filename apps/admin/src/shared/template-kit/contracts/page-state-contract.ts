@@ -12,6 +12,5 @@ export type ListStateCopyContract = Partial<{
 }>
 
 export type FormStateCopyContract = {
-  submitBlockedMessage?: string
   submitSuccessMessage: string
 }

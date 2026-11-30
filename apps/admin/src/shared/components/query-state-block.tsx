@@ -7,6 +7,10 @@ void React
 
 export type QueryState = 'loading' | 'empty' | 'error' | 'partial'
 
+// Shoppp renders these labels in the current language, so both languages are listed.
+const DEFAULT_ERROR_ACTION_LABELS = new Set(['重试', '重新加载', 'Retry', 'Reload'])
+const DEFAULT_EMPTY_ACTION_LABELS = new Set(['重置筛选', '重新筛选', 'Reset filters'])
+
 type QueryStateBlockProps = {
   state: QueryState
   title: string
@@ -30,7 +34,12 @@ export const QueryStateBlock = ({
   onSecondaryAction,
   children,
 }: QueryStateBlockProps) => {
-  const resolvedPrimaryActionButtonType = primaryActionButtonType ?? 'primary'
+  const shouldUseDefaultPrimaryAction =
+    primaryActionLabel !== undefined &&
+    ((state === 'error' && DEFAULT_ERROR_ACTION_LABELS.has(primaryActionLabel)) ||
+      (state === 'empty' && DEFAULT_EMPTY_ACTION_LABELS.has(primaryActionLabel)))
+  const resolvedPrimaryActionButtonType =
+    primaryActionButtonType ?? (shouldUseDefaultPrimaryAction ? 'default' : 'primary')
 
   if (state === 'loading') {
     return (

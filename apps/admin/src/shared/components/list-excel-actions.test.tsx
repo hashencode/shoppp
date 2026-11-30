@@ -1,7 +1,7 @@
 import React from 'react'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from '@rstest/core'
-import type { UploadProps } from 'antd'
+import { Upload, type UploadProps } from 'antd'
 import { ListExcelActions } from './list-excel-actions'
 
 void React
@@ -130,13 +130,15 @@ describe('ListExcelActions', () => {
     const deferred = createDeferred()
     let clickCount = 0
     render(
-      <ListExcelActions exportAction={{
-        label: '导出数据',
-        onClick: () => {
-          clickCount += 1
-          return deferred.promise
-        },
-      }} />
+      <ListExcelActions
+        exportAction={{
+          label: '导出数据',
+          onClick: () => {
+            clickCount += 1
+            return deferred.promise
+          },
+        }}
+      />
     )
 
     const exportButton = screen.getByRole('button', { name: /导出数据/ })
@@ -151,13 +153,15 @@ describe('ListExcelActions', () => {
     const deferred = createDeferred()
     let clickCount = 0
     render(
-      <ListExcelActions exportAction={{
-        label: '导出数据',
-        onClick: () => {
-          clickCount += 1
-          return deferred.promise
-        },
-      }} />
+      <ListExcelActions
+        exportAction={{
+          label: '导出数据',
+          onClick: () => {
+            clickCount += 1
+            return deferred.promise
+          },
+        }}
+      />
     )
 
     const exportButton = screen.getByRole('button', { name: /导出数据/ })
@@ -295,4 +299,37 @@ describe('ListExcelActions', () => {
       expect(screen.getByRole('dialog').className).toContain('ant-zoom-leave')
     })
   })
+})
+
+it('preserves native unchecked batches and distinct false and LIST_IGNORE results in the import dialog', async () => {
+  const changes: string[] = []
+  render(
+    <ListExcelActions
+      importAction={{
+        uploadProps: {
+          multiple: true,
+          defaultFileList: [{ uid: 'existing', name: 'existing.xlsx', status: 'done' }],
+          beforeUpload: (file) => (file.name === 'ignored.xlsx' ? Upload.LIST_IGNORE : false),
+          onChange: ({ file }) => changes.push(file.name),
+        },
+      }}
+    />
+  )
+  fireEvent.click(screen.getByRole('button', { name: /数据导入/ }))
+  const dialog = await screen.findByRole('dialog')
+  fireEvent.change(dialog.querySelector('input[type="file"]')!, {
+    target: {
+      files: [
+        new File([], 'empty.xlsx'),
+        new File(['ignored'], 'ignored.xlsx'),
+        new File(['second'], 'second.xlsx'),
+      ],
+    },
+  })
+  await waitFor(() => expect(changes).toEqual(['empty.xlsx', 'second.xlsx']))
+  expect(within(dialog).getByText('existing.xlsx')).toBeTruthy()
+  expect(within(dialog).getByText('empty.xlsx')).toBeTruthy()
+  expect(within(dialog).getByText('second.xlsx')).toBeTruthy()
+  expect(within(dialog).queryByText('ignored.xlsx')).toBeNull()
+  expect(dialog.querySelectorAll('.ant-upload-list-item')).toHaveLength(3)
 })

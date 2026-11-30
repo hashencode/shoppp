@@ -345,7 +345,11 @@ const TemplateListSelectFilterFieldNode = <TValues extends Record<string, unknow
   wrapperCol?: ColProps
   compactLayout: boolean
 }) => {
+  const { t } = useI18n()
   const [dynamicOptions, setDynamicOptions] = useState<TemplateListFilterOption[]>([])
+  const [dynamicLoading, setDynamicLoading] = useState(false)
+  const [dynamicError, setDynamicError] = useState<unknown>(null)
+  const [reloadKey, setReloadKey] = useState(0)
   const optionsLoader = field.optionsLoader
   const onLoadError = field.onLoadError
   const selectProps = field.selectProps
@@ -378,27 +382,31 @@ const TemplateListSelectFilterFieldNode = <TValues extends Record<string, unknow
         ? ({} as Partial<TValues>)
         : (JSON.parse(dependencyKey) as Partial<TValues>)
 
-    void optionsLoader({ values: requestValues, signal: controller.signal })
+    void Promise.resolve()
+      .then(() => {
+        if (controller.signal.aborted) return undefined
+        setDynamicLoading(true)
+        setDynamicError(null)
+        setDynamicOptions([])
+        return optionsLoader({ values: requestValues, signal: controller.signal })
+      })
       .then((options) => {
-        if (controller.signal.aborted) {
-          return
-        }
-
+        if (controller.signal.aborted || !options) return
         setDynamicOptions(options)
+        setDynamicLoading(false)
       })
       .catch((error) => {
-        if (controller.signal.aborted) {
-          return
-        }
-
+        if (controller.signal.aborted) return
         setDynamicOptions([])
+        setDynamicLoading(false)
+        setDynamicError(error)
         onLoadError?.(error)
       })
 
     return () => {
       controller.abort()
     }
-  }, [dependencyKey, onLoadError, optionsLoader])
+  }, [dependencyKey, onLoadError, optionsLoader, reloadKey])
 
   const options = field.optionsLoader ? dynamicOptions : (field.options ?? [])
   const popupMatchSelectWidth = resolveSelectPopupMatchWidthByOptions(
@@ -418,6 +426,23 @@ const TemplateListSelectFilterFieldNode = <TValues extends Record<string, unknow
       },
     } satisfies SelectProps
   }, [selectProps])
+  const loading = dynamicLoading || Boolean(mergedSelectProps?.loading)
+  const notFoundContent = dynamicLoading ? (
+    t('Loading options…')
+  ) : dynamicError ? (
+    <div className="flex items-center justify-between gap-2">
+      <span>{t('Options could not be loaded')}</span>
+      <Button
+        size="small"
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => setReloadKey((current) => current + 1)}
+      >
+        {t('Reload')}
+      </Button>
+    </div>
+  ) : (
+    mergedSelectProps?.notFoundContent
+  )
   const layout = buildFormItemLayout(compactLayout, labelCol, wrapperCol)
 
   return buildFieldContainer(
@@ -438,6 +463,8 @@ const TemplateListSelectFilterFieldNode = <TValues extends Record<string, unknow
         options={options}
         popupMatchSelectWidth={popupMatchSelectWidth}
         {...mergedSelectProps}
+        loading={loading}
+        notFoundContent={notFoundContent}
       />
     </Form.Item>
   )

@@ -1,5 +1,5 @@
 import { PlusOutlined } from '@ant-design/icons'
-import { Button, Drawer, Space, Table, Tag, Typography, App } from 'antd'
+import { App, Button, Drawer, Space, Table, Tag, Typography } from 'antd'
 import dayjs, { type Dayjs } from 'dayjs'
 import React, { useCallback, useMemo, useRef, useState } from 'react'
 import { normalizeApiError, type ApiError } from '../../../infrastructure/http/api-client'
@@ -23,14 +23,13 @@ import {
 
 void React
 
-// 最大可达组合：查看 + 编辑 + 删除。2 个汉字各 30px，divider 17px。
-const ACTION_CONTENT_WIDTHS = { view: 30, edit: 30, delete: 30 } as const
+const ACTION_CONTENT_WIDTHS = {
+  view: 30,
+  edit: 30,
+  delete: 30,
+} as const
 const ACTION_LAYOUT_COMBINATIONS = [
-  [
-    ACTION_CONTENT_WIDTHS.view,
-    ACTION_CONTENT_WIDTHS.edit,
-    ACTION_CONTENT_WIDTHS.delete,
-  ],
+  [ACTION_CONTENT_WIDTHS.view, ACTION_CONTENT_WIDTHS.edit, ACTION_CONTENT_WIDTHS.delete],
 ] as const
 
 const statusMap: Record<RuleStatus, { text: string; color: string }> = {
@@ -127,7 +126,7 @@ export const TableQueryPage = () => {
       await reload()
       void message.success(`已删除规则：${rule.name}`)
     },
-    [message, deletedRuleKeys]
+    [deletedRuleKeys, message]
   )
 
   const filterFields = useMemo<TemplateListFilterField<RuleSearchFormValues>[]>(
@@ -218,18 +217,7 @@ export const TableQueryPage = () => {
       request: fetchRuleList,
       selectItems: (response) => response?.data ?? [],
       isPartial: (response) => Boolean(response?.partial),
-      mapError: (error) => {
-        const normalized = normalizeApiError(error)
-        // The template owns its generic server-failure copy; normalization is idempotent.
-        return normalized.code === 'QUERY_SERVER_ERROR'
-          ? Object.assign(new Error('请求失败，请稍后重试。'), {
-              code: normalized.code,
-              status: normalized.status,
-              details: normalized.details,
-              cause: normalized,
-            })
-          : normalized
-      },
+      mapError: normalizeApiError,
       onError: (requestError) => {
         console.error('[rule-list] fetch failed', {
           current: paginationMetaRef.current.current,
@@ -245,84 +233,86 @@ export const TableQueryPage = () => {
       filterFields,
       buildColumns: ({ openFormPage, reload, resolveActionColumnLayout }) => {
         const actionLayout = resolveActionColumnLayout(ACTION_LAYOUT_COMBINATIONS)
+
         return [
-        {
-          key: 'name',
-          title: '规则名称',
-          dataIndex: 'name',
-          width: 220,
-          render: (_, record) => (
-            <Button type="link" className="!p-0" onClick={() => setDrawerRow(record)}>
-              {record.name}
-            </Button>
-          ),
-        },
-        { key: 'desc', title: '描述', dataIndex: 'desc', width: 120 },
-        {
-          key: 'callNo',
-          title: '服务调用次数',
-          dataIndex: 'callNo',
-          width: 100,
-          sorter: (a, b) => a.callNo - b.callNo,
-        },
-        {
-          key: 'status',
-          title: '状态',
-          dataIndex: 'status',
-          width: 110,
-          render: (value: RuleStatus) => (
-            <Tag color={statusMap[value].color}>{statusMap[value].text}</Tag>
-          ),
-        },
-        {
-          key: 'updatedAt',
-          title: '上次调度时间',
-          dataIndex: 'updatedAt',
-          width: 180,
-          render: (value: string) => dayjs(value).format('YYYY-MM-DD HH:mm:ss'),
-        },
-        {
-          title: '操作',
-          key: 'action',
-          width: actionLayout.columnWidth,
-          render: (_, record) => (
-            <ListRowActions
-              layoutMode={actionLayout.mode}
-              maxRowContentWidth={actionLayout.maxRowContentWidth}
-              actions={[
-                {
-                  key: 'view',
-                  label: '查看',
-                  contentWidth: ACTION_CONTENT_WIDTHS.view,
-                  onClick: () => openFormPage('readonly', record.key),
-                },
-                {
-                  key: 'edit',
-                  label: '编辑',
-                  contentWidth: ACTION_CONTENT_WIDTHS.edit,
-                  onClick: () => openFormPage('modify', record.key),
-                },
-                {
-                  key: 'delete',
-                  label: '删除',
-                  contentWidth: ACTION_CONTENT_WIDTHS.delete,
-                  danger: true,
-                  confirm: {
-                    title: '确认删除这条规则吗？',
-                    description: '删除后将从当前列表中移除。',
-                    okText: '确认删除',
-                    cancelText: '取消',
+          {
+            key: 'name',
+            title: '规则名称',
+            dataIndex: 'name',
+            width: 220,
+            render: (_, record) => (
+              <Button type="link" className="!p-0" onClick={() => setDrawerRow(record)}>
+                {record.name}
+              </Button>
+            ),
+          },
+          { key: 'desc', title: '描述', dataIndex: 'desc', width: 120 },
+          {
+            key: 'callNo',
+            title: '服务调用次数',
+            dataIndex: 'callNo',
+            width: 100,
+            sorter: (a, b) => a.callNo - b.callNo,
+          },
+          {
+            key: 'status',
+            title: '状态',
+            dataIndex: 'status',
+            width: 110,
+            render: (value: RuleStatus) => (
+              <Tag color={statusMap[value].color}>{statusMap[value].text}</Tag>
+            ),
+          },
+          {
+            key: 'updatedAt',
+            title: '上次调度时间',
+            dataIndex: 'updatedAt',
+            width: 180,
+            render: (value: string) => dayjs(value).format('YYYY-MM-DD HH:mm:ss'),
+          },
+          {
+            title: '操作',
+            key: 'action',
+            width: actionLayout.columnWidth,
+            fixed: 'right',
+            render: (_, record) => (
+              <ListRowActions
+                actions={[
+                  {
+                    key: 'view',
+                    contentWidth: ACTION_CONTENT_WIDTHS.view,
+                    label: '查看',
+                    onClick: () => openFormPage('readonly', record.key),
                   },
-                  onClick: () => {
-                    void handleDeleteRule(record, async () => {
-                      await reload()
-                    })
+                  {
+                    key: 'edit',
+                    contentWidth: ACTION_CONTENT_WIDTHS.edit,
+                    label: '编辑',
+                    onClick: () => openFormPage('modify', record.key),
                   },
-                },
-              ]}
-            />
-          ),
-        },
+                  {
+                    key: 'delete',
+                    contentWidth: ACTION_CONTENT_WIDTHS.delete,
+                    label: '删除',
+                    danger: true,
+                    confirm: {
+                      title: '确认删除这条规则吗？',
+                      description: '删除后将从当前列表中移除。',
+                      okText: '确认删除',
+                      cancelText: '取消',
+                    },
+                    onClick: () => {
+                      void handleDeleteRule(record, async () => {
+                        await reload()
+                      })
+                    },
+                  },
+                ]}
+                layoutMode={actionLayout.mode}
+                maxRowContentWidth={actionLayout.maxRowContentWidth}
+              />
+            ),
+          },
         ]
       },
       buildTableNode: ({
