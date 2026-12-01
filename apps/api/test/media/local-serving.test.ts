@@ -38,6 +38,11 @@ describe("local catalog media serving", () => {
   });
 
   test("rejects unsafe and missing local media keys", async () => {
+    const invalid = "catalog-release-media/sha256/not-a-digest";
+    await env.MEDIA.put(invalid, "private bytes");
+    await expect(serveLocalCatalogMedia(localContext(`/media/${invalid}`))).rejects.toThrow(
+      "local media object was not found",
+    );
     await expect(
       serveLocalCatalogMedia(localContext("/media/private/secret.webp")),
     ).rejects.toThrow("local media object was not found");

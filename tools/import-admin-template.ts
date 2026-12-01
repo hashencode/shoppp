@@ -3,7 +3,7 @@ import { basename, dirname, join, normalize, resolve, sep } from "node:path";
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 
-const APPROVED_COMMIT = "fdd1935d35b1919ae6673970e8c428777c71d261";
+const APPROVED_COMMIT = "f2a969877c03be81be3a4791a5708c5bd57016af";
 const ALLOWED_PREFIXES = ["docs/ai/", "e2e/", "public/", "src/"];
 const ALLOWED_FILES = new Set([
   ".prettierignore",

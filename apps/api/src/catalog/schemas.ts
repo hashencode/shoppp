@@ -90,6 +90,13 @@ export const publicationSchema = z
   })
   .strict();
 
+export const productUpdateSchema = productDraftSchema.extend({
+  media: z
+    .array(mediaSchema.extend({ id: z.string().min(1).max(100).optional() }))
+    .min(1)
+    .max(20),
+});
+
 export const productOptionDefinitionsInputSchema = z
   .object({
     expectedVersion: z.int().positive(),
@@ -162,6 +169,7 @@ export const publishedProductReleaseInputSchema = z
   .strict();
 
 export type ProductDraftInput = z.infer<typeof productDraftSchema>;
+export type ProductUpdateInput = z.infer<typeof productUpdateSchema>;
 export type ProductOptionDefinitionsInput = z.infer<typeof productOptionDefinitionsInputSchema>;
 export type ProductPresentationInput = z.infer<typeof productPresentationInputSchema>;
 export type PublishedProductRevisionInput = z.infer<typeof publishedProductRevisionInputSchema>;

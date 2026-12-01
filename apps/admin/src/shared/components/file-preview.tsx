@@ -1,3 +1,4 @@
+// Shoppp: Use the admin locale, feedback context and the caller’s title for the PDF frame.
 import { DownloadOutlined } from '@ant-design/icons'
 import { Alert, Button, Image, Modal, Spin, App, theme } from 'antd'
 import type { ModalProps } from 'antd'
@@ -240,7 +241,6 @@ const FilePreviewUnavailable = ({ title, description }: { title: string; descrip
 )
 
 type LazyPdfContentProps = {
-  open: boolean
   source: string
   onError: () => void
   onReady: () => void
@@ -265,7 +265,7 @@ class PdfRendererErrorBoundary extends Component<
   }
 }
 
-const FilePreviewPdfContentLoader = ({ open, source, onError, onReady }: LazyPdfContentProps) => {
+const FilePreviewPdfContentLoader = ({ source, onError, onReady }: LazyPdfContentProps) => {
   const [PdfContent, setPdfContent] = useState<ComponentType<LazyPdfContentProps> | null>(null)
 
   useEffect(() => {
@@ -288,7 +288,7 @@ const FilePreviewPdfContentLoader = ({ open, source, onError, onReady }: LazyPdf
 
   return (
     <PdfRendererErrorBoundary onError={onError}>
-      <PdfContent open={open} source={source} onError={onError} onReady={onReady} />
+      <PdfContent source={source} onError={onError} onReady={onReady} />
     </PdfRendererErrorBoundary>
   )
 }
@@ -359,12 +359,10 @@ const NativePdfFrame = ({
 }
 
 const FilePreviewPdf = ({
-  open,
   source,
   session,
   title,
 }: {
-  open: boolean
   source: string
   session: number
   title: string
@@ -429,7 +427,6 @@ const FilePreviewPdf = ({
         />
       ) : (
         <FilePreviewPdfContentLoader
-          open={open}
           source={source}
           onError={handlePdfRendererError}
           onReady={handlePdfReady}
@@ -504,6 +501,7 @@ export const FilePreview = ({
   const [downloadLoadingKey, setDownloadLoadingKey] = useState('')
   const [rendererErrorState, setRendererErrorState] = useState<RendererErrorState | null>(null)
   const [previewSession, setPreviewSession] = useState(0)
+  const previousControlledOpen = useRef(controlledOpen)
   const normalizedSource = useMemo(() => normalizeSource(source), [source])
   const previewType = useMemo(
     () => resolveFilePreviewType({ contentType, fileName, source: normalizedSource.source }),
@@ -534,16 +532,27 @@ export const FilePreview = ({
     (nextOpen: boolean) => {
       if (controlledOpen === undefined) {
         setInnerOpen(nextOpen)
+        if (!nextOpen) {
+          setDownloadLoadingKey('')
+          setRendererErrorState(null)
+          setPreviewSession((current) => current + 1)
+        }
       }
       onOpenChange?.(nextOpen)
-      if (!nextOpen) {
-        setDownloadLoadingKey('')
-        setRendererErrorState(null)
-        setPreviewSession((current) => current + 1)
-      }
     },
     [controlledOpen, onOpenChange]
   )
+
+  useEffect(() => {
+    const wasOpen = previousControlledOpen.current
+    previousControlledOpen.current = controlledOpen
+
+    if (wasOpen === true && controlledOpen === false) {
+      setDownloadLoadingKey('')
+      setRendererErrorState(null)
+      setPreviewSession((current) => current + 1)
+    }
+  }, [controlledOpen])
 
   const handleRendererError = useCallback(
     (messageText: string) => setRendererErrorState({ previewKey, message: messageText }),
@@ -667,8 +676,7 @@ export const FilePreview = ({
           ) : null}
           {modalOpen && !rendererError && previewType === 'pdf' ? (
             <FilePreviewPdf
-              key={`${normalizedSource.source}:${previewSession}`}
-              open={modalOpen}
+              key={`${previewKey}:${previewSession}`}
               source={normalizedSource.source}
               session={previewSession}
               title={title}

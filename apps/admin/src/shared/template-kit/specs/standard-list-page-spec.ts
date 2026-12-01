@@ -1,3 +1,4 @@
+// Shoppp: Expose applied filters and permit list-only routes and custom navigation.
 import type { ReactNode } from 'react'
 import type { MenuProps } from 'antd'
 import type { TablePaginationConfig } from 'antd'

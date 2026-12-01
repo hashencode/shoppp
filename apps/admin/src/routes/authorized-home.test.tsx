@@ -24,16 +24,13 @@ const renderHome = (permissions: AdminPermission[]) =>
   )
 
 describe('AuthorizedHome', () => {
-  it('should prefer the guide for settings readers even with dashboard permission', async () => {
+  it('opens the dashboard for reporting readers', async () => {
     renderHome(['settings.read', 'reporting.read'])
-    expect(await screen.findByText('Setup checks destination')).toBeTruthy()
+    expect(await screen.findByText('Reporting destination')).toBeTruthy()
   })
-  it.each([
-    ['reporting.read'],
-    ['catalog.read'],
-    ['content.read'],
-    ['themes.read'],
-  ] as [AdminPermission][])('should expose the filtered guide to a %s-only operator', async (permission) => {
+  it.each([['settings.read'], ['catalog.read'], ['content.read'], ['themes.read']] as [
+    AdminPermission,
+  ][])('should expose the filtered guide to a %s-only operator', async (permission) => {
     renderHome([permission])
     expect(await screen.findByText('Setup checks destination')).toBeTruthy()
   })

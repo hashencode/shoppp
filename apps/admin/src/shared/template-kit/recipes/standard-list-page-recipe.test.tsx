@@ -1,3 +1,4 @@
+// Shoppp: Use Shoppp’s applied filters, grants, localized pagination and refresh recovery.
 import { render } from '../../../test/render-with-app'
 import React from 'react'
 import { ADMIN_PERMISSION_KEYS, type AdminPermission } from '@shoppp/contracts'
@@ -7,13 +8,7 @@ import type { TablePaginationConfig } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { AuthTestProvider } from '../../../test/auth-context-fixture'
 import { ThemeProvider } from '../../contexts/theme-context'
-<<<<<<< shoppp
-||||||| base
-import type { Role } from '../../types/roles'
-=======
 import { ListRowActions } from '../../components/list-row-actions'
-import type { Role } from '../../types/roles'
->>>>>>> template
 import { StandardListPageRecipe } from './standard-list-page-recipe'
 import type { StandardListPageSpec } from '../specs/standard-list-page-spec'
 import {
@@ -616,13 +611,7 @@ describe('StandardListPageRecipe', () => {
     })
   })
 
-<<<<<<< shoppp
-  it('omits empty query and summary sections when there are no filter fields', async () => {
-||||||| base
-  it('does not render the filter card when there are no filter fields', async () => {
-=======
   it.each([undefined, null])('omits empty query and summary regions (%s)', async (summary) => {
->>>>>>> template
     const spec: StandardListPageSpec<
       FilterValues,
       RequestFilters,
@@ -665,15 +654,10 @@ describe('StandardListPageRecipe', () => {
     expect(screen.queryByRole('button', { name: /查\s*询/ })).toBeNull()
     expect(container.querySelector('.ant-card')).toBeTruthy()
     expect(container.querySelectorAll('.ant-card').length).toBe(1)
-<<<<<<< shoppp
-    expect(container.querySelector('.ant-card-body')?.children).toHaveLength(1)
-||||||| base
-=======
     const cardBody = container.querySelector('.ant-card-body')
     expect(cardBody?.children).toHaveLength(1)
     expect(cardBody?.querySelector('form')).toBeNull()
     expect(cardBody?.firstElementChild?.contains(screen.getByText('demo'))).toBe(true)
->>>>>>> template
     expect(screen.getAllByText('测试列表')).toHaveLength(1)
   })
 
@@ -724,15 +708,7 @@ describe('StandardListPageRecipe', () => {
     expect(createButton.className).not.toContain('ant-btn-variant-filled')
 
     const refreshButton = screen.getByRole('button', { name: '刷新' })
-<<<<<<< shoppp
     const divider = refreshButton.parentElement?.querySelector('.ant-divider-vertical')
-||||||| base
-    const divider = document.querySelector('.ant-card-extra .ant-divider-vertical')
-=======
-    const divider = screen
-      .getByRole('button', { name: '刷新' })
-      .parentElement?.querySelector('.ant-divider-vertical')
->>>>>>> template
     const createBeforeDivider = Boolean(
       divider && createButton.compareDocumentPosition(divider) & Node.DOCUMENT_POSITION_FOLLOWING
     )
@@ -832,15 +808,7 @@ describe('StandardListPageRecipe', () => {
 
     const exportButton = screen.getByRole('button', { name: '导出' })
     const refreshButton = screen.getByRole('button', { name: '刷新' })
-<<<<<<< shoppp
     const divider = refreshButton.parentElement?.querySelector('.ant-divider-vertical')
-||||||| base
-    const divider = document.querySelector('.ant-card-extra .ant-divider-vertical')
-=======
-    const divider = screen
-      .getByRole('button', { name: '刷新' })
-      .parentElement?.querySelector('.ant-divider-vertical')
->>>>>>> template
 
     expect(divider).toBeTruthy()
     expect(
@@ -913,13 +881,7 @@ describe('StandardListPageRecipe', () => {
       buildTableNode: ({ dataSource }) => <div>{dataSource[0]?.name}</div>,
     }
 
-<<<<<<< shoppp
     renderWithTheme(<StandardListPageRecipe spec={spec} />, ['catalog.read'])
-||||||| base
-    const { container } = renderWithTheme(<StandardListPageRecipe spec={spec} />, 'viewer')
-=======
-    renderWithTheme(<StandardListPageRecipe spec={spec} />, 'viewer')
->>>>>>> template
 
     await screen.findByText('demo')
 

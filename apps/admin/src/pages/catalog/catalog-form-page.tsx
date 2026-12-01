@@ -1,18 +1,4 @@
-import { FilePicker } from '../../shared/components/file-picker'
-import {
-  Alert,
-  Button,
-  ColorPicker,
-  Divider,
-  Form,
-  Input,
-  InputNumber,
-  Select,
-  Upload,
-  App,
-  Typography,
-} from 'antd'
-import { UploadOutlined } from '@ant-design/icons'
+import { Alert, Button, ColorPicker, Divider, Form, Input, Select, App, Typography } from 'antd'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../infrastructure/auth/use-auth'
@@ -25,7 +11,6 @@ import {
   updateCatalogProductPresentation,
   uploadCatalogMedia,
   type ProductDetail,
-  type ProductDraftPayload,
   type ProductOptionDefinition,
   type ProductPresentation,
 } from '../../services/catalog/api'
@@ -34,11 +19,7 @@ import {
   LIST_REFRESH_EVENT,
 } from '../../shared/constants/list-refresh-channel'
 import { useCurrentTranslate, useI18n } from '../../shared/contexts/i18n-context'
-import {
-  BasicCrudFormRecipe,
-  useTemplateFormController,
-  type BasicCrudFormSpec,
-} from '../../shared/template-kit/form'
+import { BasicCrudFormRecipe, type BasicCrudFormSpec } from '../../shared/template-kit/form'
 import {
   goBackOrCloseWindow,
   useFormModeAccess,
@@ -47,6 +28,18 @@ import {
 import { CrudFormDrawerRecipe } from '../../shared/template-kit/recipes/crud-form-drawer-recipe'
 import { SortActionGroup } from '../../shared/components/sort-action-group'
 import { PublishedProductRevisionEditor } from './published-product-revision-editor'
+import { suggestEnglishSlug } from '../../shared/content/suggest-english-slug'
+import { useLatestRequest } from '../../shared/template-kit/hooks/use-latest-request'
+import { ProductIdentityFields, ProductSeoFields } from './product-text-fields'
+import {
+  draftDefaults,
+  productDraftValues,
+  productDraftPayload,
+  DraftVariantFields,
+  DraftMediaFields,
+  ProductTagsField,
+  type CatalogFormValues,
+} from './product-draft-fields'
 
 void React
 
@@ -54,147 +47,6 @@ type PresentationSaveResult =
   { success: true } | { success: false; error: ApiError } | { cancelled: true }
 
 type OptionFieldError = { kind: 'invalid-swatch' } | { kind: 'request'; message: string }
-
-type CatalogFormValues = {
-  name: string
-  slug: string
-  description: string
-  seoTitle: string
-  seoDescription: string
-  sku: string
-  variantTitle: string
-  optionColor?: string
-  weightGrams: number
-  lengthMm: number
-  widthMm: number
-  heightMm: number
-  publicationStatus: 'draft' | 'scheduled'
-  scheduledAt?: string
-  categorySlugs?: string
-  amount: number
-  compareAtAmount?: number
-  currency: string
-  priceListCode: string
-  mediaKey: string
-  altText: string
-  mediaWidth: number
-  mediaHeight: number
-}
-
-const defaults: Partial<CatalogFormValues> = {
-  amount: 0,
-  currency: 'USD',
-  priceListCode: 'GLOBAL-USD',
-  mediaWidth: 1200,
-  mediaHeight: 1200,
-  weightGrams: 0,
-  lengthMm: 0,
-  widthMm: 0,
-  heightMm: 0,
-  publicationStatus: 'draft',
-}
-
-const toValues = (detail: ProductDetail): CatalogFormValues => {
-  const variant = detail.variants[0]
-  const price = detail.prices[0]
-  const media = detail.media[0]
-  const optionValues = variant
-    ? (JSON.parse(variant.option_values_json) as Record<string, string>)
-    : {}
-  return {
-    name: detail.product.name,
-    slug: detail.product.slug,
-    description: detail.product.description,
-    seoTitle: detail.product.seo_title,
-    seoDescription: detail.product.seo_description,
-    sku: variant?.sku ?? '',
-    variantTitle: variant?.title ?? '',
-    optionColor: optionValues.color,
-    weightGrams: variant?.weight_grams ?? 0,
-    lengthMm: variant?.length_mm ?? 0,
-    widthMm: variant?.width_mm ?? 0,
-    heightMm: variant?.height_mm ?? 0,
-    publicationStatus: detail.product.status === 'scheduled' ? 'scheduled' : 'draft',
-    scheduledAt: detail.product.scheduled_at ?? undefined,
-    categorySlugs: detail.categories?.map((item) => item.slug).join(', '),
-    amount: price?.amount ?? 0,
-    compareAtAmount: price?.compare_at_amount ?? undefined,
-    currency: price?.currency ?? 'USD',
-    priceListCode: price?.price_list_code ?? 'GLOBAL-USD',
-    mediaKey: media?.r2_key ?? '',
-    altText: media?.alt_text ?? '',
-    mediaWidth: media?.width ?? 1200,
-    mediaHeight: media?.height ?? 1200,
-  }
-}
-
-const taxonomyItems = (value?: string) =>
-  (value ?? '')
-    .split(',')
-    .map((slug) => slug.trim())
-    .filter(Boolean)
-    .map((slug) => ({
-      slug,
-      name: slug
-        .split('-')
-        .map((part) => `${part.charAt(0).toUpperCase()}${part.slice(1)}`)
-        .join(' '),
-    }))
-
-const toPayload = (values: CatalogFormValues): ProductDraftPayload => ({
-  categories: taxonomyItems(values.categorySlugs),
-  collections: [],
-  description: values.description,
-  media: [
-    {
-      altText: values.altText,
-      height: values.mediaHeight,
-      r2Key: values.mediaKey,
-      width: values.mediaWidth,
-    },
-  ],
-  name: values.name,
-  optionDefinitions: values.optionColor
-    ? [
-        {
-          name: 'color',
-          presentation: 'text',
-          values: [{ label: values.optionColor }],
-        },
-      ]
-    : [],
-  seoDescription: values.seoDescription,
-  seoTitle: values.seoTitle,
-  slug: values.slug,
-  publicationStatus: values.publicationStatus,
-  scheduledAt:
-    values.publicationStatus === 'scheduled' && values.scheduledAt
-      ? new Date(values.scheduledAt).toISOString()
-      : null,
-  variants: [
-    {
-      optionValues: values.optionColor ? { color: values.optionColor } : {},
-      dimensionsMm: {
-        height: values.heightMm,
-        length: values.lengthMm,
-        width: values.widthMm,
-      },
-      prices: [
-        {
-          amount: values.amount,
-          ...(values.compareAtAmount === undefined
-            ? {}
-            : { compareAtAmount: values.compareAtAmount }),
-          currency: values.currency.toUpperCase(),
-          priceListCode: values.priceListCode,
-        },
-      ],
-      sku: values.sku,
-      title: values.variantTitle,
-      weightGrams: values.weightGrams,
-    },
-  ],
-})
 
 const safeMediaKey = (file: File) => {
   const normalized = file.name.toLowerCase().replace(/[^a-z0-9._-]+/g, '-')
@@ -237,10 +89,12 @@ const deriveProductPresentation = (detail: ProductDetail): ProductPresentation =
 
 const normalizeProductPresentation = (presentation: ProductPresentation): ProductPresentation => {
   const text = (value?: string) => value?.trim() || undefined
-  const detail = presentation.detail
+  const { brand, defaultVariantId, detail, detailMediaId, specifications, ...retained } =
+    presentation
   return {
-    ...(text(presentation.brand) ? { brand: text(presentation.brand) } : {}),
-    ...(presentation.defaultVariantId ? { defaultVariantId: presentation.defaultVariantId } : {}),
+    ...retained,
+    ...(text(brand) ? { brand: text(brand) } : {}),
+    ...(defaultVariantId ? { defaultVariantId: defaultVariantId } : {}),
     ...(detail &&
     (text(detail.body) || text(detail.eyebrow) || text(detail.heading) || detail.bullets.length)
       ? {
@@ -252,15 +106,15 @@ const normalizeProductPresentation = (presentation: ProductPresentation): Produc
           },
         }
       : {}),
-    ...(presentation.detailMediaId ? { detailMediaId: presentation.detailMediaId } : {}),
-    specifications: presentation.specifications.map(({ label, value }) => ({
+    ...(detailMediaId ? { detailMediaId: detailMediaId } : {}),
+    specifications: specifications.map(({ label, value }) => ({
       label: label.trim(),
       value: value.trim(),
     })),
   }
 }
 
-export const CatalogFormPage = () => {
+const ProductForm = () => {
   const { message, modal } = App.useApp()
   const [form] = Form.useForm<CatalogFormValues>()
   const { t } = useI18n()
@@ -268,7 +122,12 @@ export const CatalogFormPage = () => {
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const fromSetupGuide = searchParams.get('from') === 'setup-guide'
-  const [pendingFile, setPendingFile] = useState<File | null>(null)
+  const [files, setFiles] = useState<Record<string, File>>({})
+  const [detailData, setDetailData] = useState<ProductDetail | null>(null)
+  const [saveLoading, setSaveLoading] = useState(false)
+  const [saveError, setSaveError] = useState<ApiError | null>(null)
+  const alive = useRef(true)
+  const savedForm = useRef(JSON.stringify(draftDefaults))
   const [optionDefinitions, setOptionDefinitions] = useState<ProductOptionDefinition[]>([])
   const [optionExpectedVersion, setOptionExpectedVersion] = useState(0)
   const [optionErrors, setOptionErrors] = useState<Record<string, OptionFieldError>>({})
@@ -304,50 +163,35 @@ export const CatalogFormPage = () => {
     permissions: { read: 'catalog.read', write: 'catalog.write' },
   })
 
-  const preparePayload = async (payload: ProductDraftPayload) => {
-    if (pendingFile) {
-      await uploadCatalogMedia(payload.media[0]!.r2Key, pendingFile)
-    }
-    return payload
-  }
-
+  const id = parsedMode.ok ? parsedMode.resourceKey : null
   const {
-    detailData,
-    detailLoading,
-    detailError,
-    saveLoading,
-    initializeForm,
-    loadDetail,
-    resetFormValues,
-    submitFormValues,
-  } = useTemplateFormController<CatalogFormValues, ProductDetail, ProductDraftPayload, ApiError>({
-    form,
-    parsedMode,
-    modeView,
-    defaultValues: defaults,
-    fetchDetail: fetchCatalogProduct,
-    createEntity: async (payload) => {
-      const created = await createCatalogProduct(await preparePayload(payload))
-      return fetchCatalogProduct(created.id)
-    },
-    updateEntity: async (id, payload) => {
-      const prepared = await preparePayload(payload)
-      const { optionDefinitions: _createOnlyOptionDefinitions, ...ordinaryUpdate } = prepared
-      await updateCatalogProduct(id, {
-        ...ordinaryUpdate,
-        collections: detailData?.collections?.map(({ name, slug }) => ({ name, slug })) ?? [],
-        expectedVersion: optionExpectedVersion,
-      })
-      return fetchCatalogProduct(id)
-    },
-    toValues,
-    toPayload,
-    mapError: normalizeApiError,
-  })
-
+    loading: fetching,
+    error: detailError,
+    run: requestDetail,
+  } = useLatestRequest({ request: fetchCatalogProduct, mapError: normalizeApiError })
+  const detailLoading = Boolean(
+    id && !permissionDenied && (fetching || (!detailData && !detailError))
+  )
+  const loadDetail = useCallback(async () => {
+    if (!id || permissionDenied || !modeView?.canFetch) return
+    const next = await requestDetail(id)
+    if (!next || !alive.current) return
+    setDetailData(next)
+    setSaveError(null)
+    form.setFieldsValue(productDraftValues(next))
+    savedForm.current = JSON.stringify(form.getFieldsValue(true))
+    setFiles({})
+  }, [form, id, modeView?.canFetch, permissionDenied, requestDetail])
   useEffect(() => {
-    void initializeForm()
-  }, [initializeForm])
+    alive.current = true
+    const timer = window.setTimeout(() => {
+      void loadDetail()
+    }, 0)
+    return () => {
+      alive.current = false
+      window.clearTimeout(timer)
+    }
+  }, [loadDetail])
 
   const detailOptionHydrationKey = detailData
     ? `${detailData.product.id}:${detailData.product.version}`
@@ -370,15 +214,7 @@ export const CatalogFormPage = () => {
   }
 
   const isAddMode = parsedMode.ok && parsedMode.mode === 'add'
-  const catalogShapeLocked = Boolean(
-    detailData &&
-    (detailData.product.status === 'published' ||
-      detailData.product.status === 'archived' ||
-      detailData.variants.length !== 1 ||
-      detailData.prices.length !== 1 ||
-      detailData.media.length !== 1)
-  )
-  const effectiveReadonly = isReadonly || catalogShapeLocked
+  const effectiveReadonly = isReadonly || detailData?.product.status === 'archived'
   const optionPresentationReadonly = Boolean(
     !detailData ||
     isReadonly ||
@@ -386,30 +222,41 @@ export const CatalogFormPage = () => {
     detailData.product.status === 'archived'
   )
 
-  const openCollectionManagement = useCallback(() => {
+  const back = useCallback(() => {
+    if (fromSetupGuide) navigate('/catalog/products?from=setup-guide')
+    else goBackOrCloseWindow('/catalog/products')
+  }, [fromSetupGuide, navigate])
+  const goToCollections = useCallback(() => {
     if (!detailData) return
-    const proceed = () => {
-      const returnParams = new URLSearchParams(searchParams)
-      const returnTo = `/catalog/products/form?${returnParams.toString()}`
-      const params = new URLSearchParams({
-        handoffProductId: detailData.product.id,
-        returnTo,
-      })
-      navigate(`/catalog/collections?${params.toString()}`)
-    }
-    if (!form.isFieldsTouched() && !pendingFile) {
-      proceed()
-      return
-    }
-    modal.confirm({
-      title: t('Leave with unsaved Product changes?'),
-      content: t(
-        'Collection membership is edited separately. Continuing discards unsaved Product changes.'
-      ),
-      okText: t('Open Collection management'),
-      onOk: proceed,
+    const params = new URLSearchParams({
+      handoffProductId: detailData.product.id,
+      returnTo: `/catalog/products/form?${searchParams.toString()}`,
     })
-  }, [detailData, form, modal, navigate, pendingFile, searchParams, t])
+    navigate(`/catalog/collections?${params.toString()}`)
+  }, [detailData, navigate, searchParams])
+  const guardLeave = useCallback(
+    (proceed: () => void, collections = false) => {
+      const values = form.getFieldsValue(true)
+      if (
+        effectiveReadonly ||
+        (Object.keys(files).length === 0 &&
+          (!form.isFieldsTouched() || JSON.stringify(values) === savedForm.current))
+      )
+        return proceed()
+      modal.confirm({
+        title: t('Leave with unsaved Product changes?'),
+        content: t(
+          collections
+            ? 'Collection membership is edited separately. Continuing discards unsaved Product changes.'
+            : 'Unsaved changes will be discarded.'
+        ),
+        okText: t(collections ? 'Open Collection management' : 'Discard and leave'),
+        cancelText: t('Continue editing'),
+        onOk: proceed,
+      })
+    },
+    [form, effectiveReadonly, files, modal, t]
+  )
 
   const replaceOptionDefinition = useCallback(
     (
@@ -618,391 +465,312 @@ export const CatalogFormPage = () => {
       saveLoading: saveLoading || optionSaving || presentationSaving,
       isReadonly: effectiveReadonly,
       form,
-      initialValues: defaults,
-      title: t(isAddMode ? 'New product' : 'Product details'),
+      initialValues: draftDefaults,
+      title: t(isAddMode ? 'New product' : isReadonly ? 'Product details' : 'Edit product'),
       stateCopy: {
-        submitBlockedMessage: t(
-          catalogShapeLocked
-            ? 'This catalog shape cannot be edited without losing stored data.'
-            : 'Readonly mode does not allow catalog changes.'
-        ),
         submitSuccessMessage: t(isAddMode ? 'Product created' : 'Product saved'),
       },
-      onBackToList: () =>
-        fromSetupGuide
-          ? navigate('/catalog/products?from=setup-guide')
-          : goBackOrCloseWindow('/catalog/products'),
+      onBackToList: () => guardLeave(back),
       onRetryDetail: () => void loadDetail(),
       onResetAll: () => {
-        setPendingFile(null)
-        resetFormValues()
+        setFiles({})
+        form.resetFields()
+        if (detailData) form.setFieldsValue(productDraftValues(detailData))
+        savedForm.current = JSON.stringify(form.getFieldsValue(true))
+        setSaveError(null)
       },
-      onSubmit: async (values) => {
-        if (effectiveReadonly || mutationLock.current || presentationEditor !== null) return
+      onSubmit: async () => {
+        if (
+          permissionDenied ||
+          effectiveReadonly ||
+          mutationLock.current ||
+          presentationEditor !== null
+        )
+          return
         mutationLock.current = true
+        setSaveLoading(true)
+        setSaveError(null)
         try {
-          const result = await submitFormValues(values)
-          if (result.success) {
-            void message.success(translateNow(isAddMode ? 'Product created' : 'Product saved'))
-            publishRefresh({ source: 'catalog-form' })
-            return
+          const payload = productDraftPayload(form.getFieldsValue(true), detailData)
+          for (const media of payload.media) {
+            const file = files[media.r2Key]
+            if (file) await uploadCatalogMedia(media.r2Key, file)
+            if (!alive.current) return
           }
-          void message.error(result.error.message)
+          const saved = detailData
+            ? await updateCatalogProduct(detailData.product.id, {
+                ...payload,
+                expectedVersion: optionExpectedVersion,
+              })
+            : await createCatalogProduct(payload)
+          publishRefresh({ source: 'catalog-form' })
+          if (!alive.current) return
+          void message.success(translateNow(isAddMode ? 'Product created' : 'Product saved'))
+          if (isAddMode) {
+            const next = new URLSearchParams(searchParams)
+            next.set('mode', 'modify')
+            next.set('id', saved.id)
+            navigate(`/catalog/products/form?${next}`, { replace: true })
+          } else await loadDetail()
+        } catch (cause) {
+          if (alive.current) setSaveError(normalizeApiError(cause))
         } finally {
           mutationLock.current = false
+          if (alive.current) setSaveLoading(false)
         }
       },
       sections: [
         {
-          key: 'product',
-          title: t('Product'),
+          key: 'basic',
+          title: t('Basic information'),
           renderFields: () => (
             <>
-              <Form.Item label={t('Name')} name="name" rules={[{ required: true }]}>
-                <Input />
-              </Form.Item>
-              <Form.Item
-                label={t('Slug')}
-                name="slug"
-                rules={[
-                  { required: true },
-                  {
-                    pattern: /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
-                    message: t('Use lowercase URL-safe text.'),
-                  },
-                ]}
-              >
-                <Input />
-              </Form.Item>
-              <Form.Item label={t('Description')} name="description" rules={[{ required: true }]}>
-                <Input.TextArea rows={5} />
-              </Form.Item>
-              <Form.Item
-                label={t('Category slugs')}
-                name="categorySlugs"
-                extra={t('Comma-separated URL-safe slugs')}
-              >
-                <Input placeholder="travel, luggage" />
-              </Form.Item>
-              {detailData ? (
-                <Form.Item label={t('Collections')}>
-                  <div className="space-y-2">
-                    <div>
-                      {detailData.collections?.length
-                        ? detailData.collections.map(({ name }) => name).join(', ')
-                        : t('This Product is not in any Collection.')}
-                    </div>
-                    {!isReadonly ? (
-                      <Button onClick={openCollectionManagement}>
-                        {t('Manage Collection membership')}
+              {saveError && (
+                <Alert
+                  className="mb-4"
+                  showIcon
+                  type="error"
+                  title={saveError.message}
+                  action={
+                    detailData && saveError.status === 409 ? (
+                      <Button
+                        onClick={() =>
+                          modal.confirm({
+                            title: t('Reload and discard local edits'),
+                            content: t('Unsaved changes will be discarded.'),
+                            okText: t('Reload'),
+                            cancelText: t('Continue editing'),
+                            onOk: loadDetail,
+                          })
+                        }
+                      >
+                        {t('Reload')}
                       </Button>
-                    ) : null}
-                  </div>
-                </Form.Item>
-              ) : null}
-              <Form.Item
-                label={t('Publication status')}
-                name="publicationStatus"
-                rules={[{ required: true }]}
-              >
-                <Select
-                  options={[
-                    { label: t('Draft'), value: 'draft' },
-                    { label: t('Scheduled'), value: 'scheduled' },
-                  ]}
+                    ) : undefined
+                  }
                 />
-              </Form.Item>
+              )}
+              <ProductIdentityFields
+                onNameBlur={(name) => {
+                  if (!isAddMode || form.isFieldTouched('slug') || form.getFieldValue('slug'))
+                    return
+                  const suggested = suggestEnglishSlug(name)
+                  if (suggested) form.setFieldValue('slug', suggested)
+                }}
+              />
+              {detailData && (
+                <section aria-label={t('Product presentation')} className="space-y-3">
+                  {productPresentation.brand && <p>{productPresentation.brand}</p>}
+                  {productPresentation.specifications.length > 0 && (
+                    <p>
+                      {t('Specifications')} · {productPresentation.specifications.length}
+                    </p>
+                  )}
+                  <Button
+                    disabled={
+                      saveLoading ||
+                      optionSaving ||
+                      presentationSaving ||
+                      presentationEditor !== null
+                    }
+                    onClick={() => setPresentationEditor('presentation')}
+                  >
+                    {t(
+                      isReadonly || optionPresentationReadonly
+                        ? 'View product presentation'
+                        : 'Edit product presentation'
+                    )}
+                  </Button>
+                </section>
+              )}
+            </>
+          ),
+        },
+        {
+          key: 'media',
+          title: t('Product images'),
+          renderFields: () => (
+            <DraftMediaFields
+              detail={detailData}
+              files={files}
+              form={form}
+              readonly={effectiveReadonly}
+              onPick={(index, file) => {
+                const old = form.getFieldValue(['media', index, 'r2Key'])
+                const next = safeMediaKey(file)
+                setFiles((current) => {
+                  const updated = { ...current, [next]: file }
+                  if (old) delete updated[old]
+                  return updated
+                })
+                form.setFieldValue(['media', index, 'r2Key'], next)
+              }}
+            />
+          ),
+        },
+        {
+          key: 'variants',
+          title: t('Variants and pricing'),
+          renderFields: () => (
+            <>
+              <DraftVariantFields detail={detailData} isNew={isAddMode} />
+              {detailData && optionDefinitions.length > 0 && (
+                <section aria-label={t('Option presentation')} className="space-y-3">
+                  <p>
+                    {optionDefinitions
+                      .map(
+                        (definition) =>
+                          `${definition.name}: ${definition.values.map(({ label }) => label).join(', ')}`
+                      )
+                      .join(' · ') || '—'}
+                  </p>
+                  <Button
+                    disabled={
+                      saveLoading ||
+                      optionSaving ||
+                      presentationSaving ||
+                      presentationEditor !== null ||
+                      optionDefinitions.length === 0
+                    }
+                    onClick={() => setPresentationEditor('options')}
+                  >
+                    {t(
+                      isReadonly || optionPresentationReadonly
+                        ? 'View option presentation'
+                        : 'Edit option presentation'
+                    )}
+                  </Button>
+                </section>
+              )}
+            </>
+          ),
+        },
+        {
+          key: 'sales',
+          title: t('Sales settings'),
+          renderFields: () => (
+            <>
+              {detailData?.product.status === 'archived' ? (
+                <Form.Item label={t('Publication status')}>{t('Archived')}</Form.Item>
+              ) : (
+                <Form.Item
+                  name="publicationStatus"
+                  label={t('Publication status')}
+                  rules={[{ required: true }]}
+                >
+                  <Select
+                    options={[
+                      { value: 'draft', label: t('Draft') },
+                      { value: 'scheduled', label: t('Scheduled') },
+                    ]}
+                  />
+                </Form.Item>
+              )}
               <Form.Item
                 noStyle
-                shouldUpdate={(previous, current) =>
-                  previous.publicationStatus !== current.publicationStatus
-                }
+                shouldUpdate={(a, b) => a.publicationStatus !== b.publicationStatus}
               >
                 {({ getFieldValue }) =>
-                  getFieldValue('publicationStatus') === 'scheduled' ? (
+                  getFieldValue('publicationStatus') === 'scheduled' && (
                     <Form.Item
-                      label={t('Publish at')}
                       name="scheduledAt"
+                      label={t('Publish at')}
                       rules={[{ required: true, message: t('Choose an ISO publication time.') }]}
                     >
                       <Input type="datetime-local" />
                     </Form.Item>
-                  ) : null
+                  )
                 }
               </Form.Item>
-            </>
-          ),
-        },
-        {
-          key: 'variant',
-          title: t('Variant and price'),
-          renderFields: () => (
-            <>
-              <Form.Item label="SKU" name="sku" rules={[{ required: true }]}>
-                <Input />
-              </Form.Item>
-              <Form.Item
-                label={t('Variant title')}
-                name="variantTitle"
-                rules={[{ required: true }]}
-              >
-                <Input />
-              </Form.Item>
-              {isAddMode ? (
-                <Form.Item label={t('Initial color option value')} name="optionColor">
-                  <Input />
+              {detailData && (
+                <Form.Item label={t('Product collections')}>
+                  <div className="space-y-2">
+                    <div>
+                      {detailData.collections?.length
+                        ? detailData.collections.map((c) => c.name).join(', ')
+                        : t('This Product is not in any Collection.')}
+                    </div>
+                    {!isReadonly && (
+                      <Button onClick={() => guardLeave(goToCollections, true)}>
+                        {t('Manage Collection membership')}
+                      </Button>
+                    )}
+                  </div>
                 </Form.Item>
-              ) : null}
+              )}
               <Form.Item
-                label={t('Weight (grams)')}
-                name="weightGrams"
-                rules={[{ required: true }]}
-              >
-                <InputNumber min={0} precision={0} className="w-full" />
-              </Form.Item>
-              <Form.Item label={t('Length (mm)')} name="lengthMm" rules={[{ required: true }]}>
-                <InputNumber min={0} precision={0} className="w-full" />
-              </Form.Item>
-              <Form.Item label={t('Width (mm)')} name="widthMm" rules={[{ required: true }]}>
-                <InputNumber min={0} precision={0} className="w-full" />
-              </Form.Item>
-              <Form.Item label={t('Height (mm)')} name="heightMm" rules={[{ required: true }]}>
-                <InputNumber min={0} precision={0} className="w-full" />
-              </Form.Item>
-              <Form.Item
-                label={t('Price (minor currency units)')}
-                name="amount"
-                rules={[{ required: true }]}
-              >
-                <InputNumber min={0} precision={0} className="w-full" />
-              </Form.Item>
-              <Form.Item
-                label={t('Compare-at price (minor currency units)')}
-                name="compareAtAmount"
-                dependencies={['amount']}
+                name="categories"
+                label={t('Tags')}
                 rules={[
-                  ({ getFieldValue }) => ({
-                    validator: async (_, value?: number) => {
-                      if (value === undefined || value === null) return
-                      if (value > Number(getFieldValue('amount'))) return
-                      throw new Error(t('Compare-at price must be greater than the current price.'))
+                  {
+                    validator: async (_, items: CatalogFormValues['categories']) => {
+                      if (items?.some((item) => item.name.length > 160))
+                        throw Error(t('Tag names must be 160 characters or fewer.'))
                     },
-                  }),
+                  },
                 ]}
               >
-                <InputNumber min={0} precision={0} className="w-full" />
-              </Form.Item>
-              <Form.Item label={t('Currency')} name="currency" rules={[{ required: true, len: 3 }]}>
-                <Input maxLength={3} />
-              </Form.Item>
-              <Form.Item
-                label={t('Price list code')}
-                name="priceListCode"
-                rules={[{ required: true }]}
-              >
-                <Input />
+                <ProductTagsField />
               </Form.Item>
             </>
           ),
         },
-        {
-          key: 'media-seo',
-          title: t('Media and SEO'),
-          renderFields: () => (
-            <>
-              {!effectiveReadonly ? (
-                <Form.Item label={t('Catalog image')} required>
-                  <FilePicker
-                    displayMode="button"
-                    nativeUploadProps={{
-                      accept: 'image/jpeg,image/png,image/webp,image/gif',
-                      maxCount: 1,
-                      beforeUpload: (file) => {
-                        if (
-                          !['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(
-                            file.type
-                          )
-                        ) {
-                          void message.error(t('Only JPEG, PNG, WebP, and GIF are allowed.'))
-                          return Upload.LIST_IGNORE
-                        }
-                        if (file.size > 10 * 1024 * 1024) {
-                          void message.error(t('Catalog media must not exceed 10 MiB.'))
-                          return Upload.LIST_IGNORE
-                        }
-                        setPendingFile(file)
-                        form.setFieldValue('mediaKey', safeMediaKey(file))
-                        return false
-                      },
-                    }}
-                  >
-                    <Button icon={<UploadOutlined />}>{t('Choose image')}</Button>
-                  </FilePicker>
-                </Form.Item>
-              ) : null}
-              <Form.Item label={t('Media key')} name="mediaKey" rules={[{ required: true }]}>
-                <Input readOnly />
-              </Form.Item>
-              <Form.Item label={t('Alt text')} name="altText" rules={[{ required: true }]}>
-                <Input />
-              </Form.Item>
-              <Form.Item label={t('Image width')} name="mediaWidth" rules={[{ required: true }]}>
-                <InputNumber min={1} precision={0} className="w-full" />
-              </Form.Item>
-              <Form.Item label={t('Image height')} name="mediaHeight" rules={[{ required: true }]}>
-                <InputNumber min={1} precision={0} className="w-full" />
-              </Form.Item>
-              <Form.Item
-                label={t('SEO title')}
-                name="seoTitle"
-                rules={[{ required: true, max: 70 }]}
-              >
-                <Input />
-              </Form.Item>
-              <Form.Item
-                label={t('SEO description')}
-                name="seoDescription"
-                rules={[{ required: true, max: 320 }]}
-              >
-                <Input.TextArea rows={3} />
-              </Form.Item>
-            </>
-          ),
-        },
+        { key: 'seo', title: t('Search engine listing'), renderFields: () => <ProductSeoFields /> },
       ],
-      renderAfterForm: detailData ? (
-        <div className="space-y-6">
-          <section aria-label={t('Option presentation')} className="space-y-3">
-            <h2>{t('Option presentation')}</h2>
-            <p>
-              {optionDefinitions
-                .map(
-                  (definition) =>
-                    `${definition.name}: ${definition.values.map(({ label }) => label).join(', ')}`
-                )
-                .join(' · ') || '—'}
-            </p>
-            <Button
-              disabled={
-                saveLoading ||
-                optionSaving ||
-                presentationSaving ||
-                presentationEditor !== null ||
-                optionDefinitions.length === 0
-              }
-              onClick={() => setPresentationEditor('options')}
-            >
-              {t(
-                isReadonly || optionPresentationReadonly
-                  ? 'View option presentation'
-                  : 'Edit option presentation'
-              )}
-            </Button>
-          </section>
-          <section aria-label={t('Product presentation')} className="space-y-3">
-            <h2>{t('Product presentation')}</h2>
-            <p>
-              {productPresentation.brand || '—'} · {t('Specifications')}:{' '}
-              {productPresentation.specifications.length}
-            </p>
-            <Button
-              disabled={
-                saveLoading || optionSaving || presentationSaving || presentationEditor !== null
-              }
-              onClick={() => setPresentationEditor('presentation')}
-            >
-              {t(
-                isReadonly || optionPresentationReadonly
-                  ? 'View product presentation'
-                  : 'Edit product presentation'
-              )}
-            </Button>
-          </section>
-          <section aria-label={t('Stored catalog shape')} className="space-y-3">
-            {catalogShapeLocked ? (
-              <Alert
-                showIcon
-                type="warning"
-                title={t('This catalog shape is read-only in the scalar editor.')}
-                description={t(
-                  'Editing is disabled because this product is published or contains multiple variants, prices, or media items.'
-                )}
-              />
-            ) : null}
-            <p>
-              {detailData.variants.length} {t('variants')} · {detailData.prices.length}{' '}
-              {t('prices')} · {detailData.media.length} {t('media items')}
-            </p>
-            <div>
-              <h3>{t('Stored variants and prices')}</h3>
-              <ul>
-                {detailData.variants.map((variant) => (
-                  <li key={variant.id}>
-                    <strong>{variant.sku}</strong> — {variant.title}
-                    <ul>
-                      {detailData.prices
-                        .filter((price) => price.variant_id === variant.id)
-                        .map((price) => (
-                          <li key={`${variant.id}:${price.price_list_code}`}>
-                            {price.amount} {price.currency}
-                            {price.compare_at_amount == null
-                              ? null
-                              : ` (${t('compare at')} ${price.compare_at_amount})`}{' '}
-                            · {price.price_list_code}
-                          </li>
-                        ))}
-                    </ul>
-                  </li>
-                ))}
-              </ul>
-            </div>
-            <div>
-              <h3>{t('Stored media')}</h3>
-              <ul>
-                {detailData.media.map((media) => (
-                  <li key={media.r2_key}>
-                    <strong>{media.r2_key}</strong> — {media.alt_text} ({media.width}×{media.height}
-                    )
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </section>
-        </div>
-      ) : null,
     }),
     [
-      message,
-      presentationEditor,
-      detailError,
-      detailData,
+      saveError,
+      modal,
+      parsedMode,
+      modeView,
+      permissionDenied,
       detailLoading,
-      catalogShapeLocked,
-      optionDefinitions,
-      openCollectionManagement,
-      optionPresentationReadonly,
+      detailError,
+      saveLoading,
       optionSaving,
-      productPresentation,
       presentationSaving,
       effectiveReadonly,
       form,
-      fromSetupGuide,
-      navigate,
+      t,
       isAddMode,
       isReadonly,
+      back,
+      guardLeave,
       loadDetail,
-      modeView,
-      parsedMode,
-      permissionDenied,
+      detailData,
+      presentationEditor,
+      files,
+      optionExpectedVersion,
       publishRefresh,
-      resetFormValues,
-      saveLoading,
-      submitFormValues,
-      t,
+      message,
       translateNow,
+      searchParams,
+      navigate,
+      productPresentation,
+      optionPresentationReadonly,
+      optionDefinitions,
+      goToCollections,
     ]
   )
 
+  if (
+    detailData?.product.status === 'published' &&
+    !permissionDenied &&
+    !detailError &&
+    !detailLoading
+  ) {
+    return (
+      <PublishedProductRevisionEditor
+        key={detailData.product.id}
+        detail={detailData}
+        canEdit={!isReadonly}
+        onChanged={() => publishRefresh({ source: 'catalog-product-revision' })}
+        onBack={back}
+        onManageCollections={!isReadonly ? goToCollections : undefined}
+        onReloadProduct={() => void loadDetail()}
+      />
+    )
+  }
   return (
     <>
       <BasicCrudFormRecipe spec={spec} />
@@ -1433,13 +1201,12 @@ export const CatalogFormPage = () => {
           }}
         />
       ) : null}
-      {detailData?.product.status === 'published' ? (
-        <PublishedProductRevisionEditor
-          canEdit={!isReadonly}
-          detail={detailData}
-          onChanged={() => publishRefresh({ source: 'catalog-product-revision' })}
-        />
-      ) : null}
     </>
   )
+}
+
+export const CatalogFormPage = () => {
+  const [params] = useSearchParams()
+  const { role, permissions } = useAuth()
+  return <ProductForm key={JSON.stringify([params.toString(), role, permissions])} />
 }

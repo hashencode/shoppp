@@ -1,3 +1,4 @@
+// Shoppp: Check the single route heading in loading, error and content states.
 import React from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it } from '@rstest/core'

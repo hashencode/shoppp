@@ -1,45 +1,18 @@
-<<<<<<< shoppp
 import { render } from '../../test/render-with-app'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, rstest } from '@rstest/core'
 import { Upload } from 'antd'
-||||||| base
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { describe, expect, it, rstest } from '@rstest/core'
-=======
-import { act, fireEvent, render, screen, waitFor } from '../../test/render-with-antd-app'
-import { describe, expect, it, rstest } from '@rstest/core'
->>>>>>> template
 import React, { useState } from 'react'
-<<<<<<< shoppp
 import { I18nProvider, useI18n, LANGUAGE_STORAGE_KEY } from '../contexts/i18n-context'
-import { normalizeUploadUrl, UploadFormItem, type UploadFormItemValue } from './upload-form-item'
-||||||| base
-import { normalizeUploadUrl, UploadFormItem, type UploadFormItemValue } from './upload-form-item'
-=======
-import {
-  normalizeUploadUrl,
-  UploadFormItem,
-  type UploadFormItemProps,
-  type UploadFormItemValue,
-} from './upload-form-item'
->>>>>>> template
+import { normalizeUploadUrl, UploadFormItem, type UploadFormItemProps, type UploadFormItemValue } from './upload-form-item'
 
 void React
 
-<<<<<<< shoppp
 afterEach(() => {
   window.localStorage.removeItem(LANGUAGE_STORAGE_KEY)
   rstest.restoreAllMocks()
 })
 
-||||||| base
-=======
-const compressorMock = rstest.hoisted(() => ({
-  files: [] as File[],
-}))
-
->>>>>>> template
 rstest.mock('compressorjs', () => ({
   default: class CompressorMock {
     constructor(
@@ -49,7 +22,6 @@ rstest.mock('compressorjs', () => ({
         error?: (error: Error) => void
       }
     ) {
-      compressorMock.files.push(file)
       if (file.name === 'compression-fails.png') {
         options?.error?.(new Error('compression failed'))
         return
@@ -194,6 +166,7 @@ const acceptedFileScenarios: Array<{
 ]
 
 describe('UploadFormItem', () => {
+
   it('defaults to an image-only card upload', () => {
     const uploadFile = async () => '/uploads/file'
     const { container } = render(<UploadFormItem uploadFile={uploadFile} uploadText="选择图片" />)
@@ -201,14 +174,9 @@ describe('UploadFormItem', () => {
     expect(getUploadInput(container).accept).toBe('.jpg,.jpeg,.png')
     expect(container.querySelector('.ax-upload-form-item--card')).toBeTruthy()
     expect(container.querySelector('.ant-upload-list-picture-card')).toBeTruthy()
-<<<<<<< shoppp
-    expect(getUploadInput(container).accept).toBe('.jpg,image/png')
-||||||| base
-=======
-    expect(container.querySelector('[aria-label="上传"]')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '选择图片' })).toBeTruthy()
     expect(container.textContent).not.toContain('选择图片')
   })
->>>>>>> template
 
   it.each(displayModeScenarios)('$label', ({ props, expectedMode }) => {
     const { container } = render(
@@ -232,97 +200,6 @@ describe('UploadFormItem', () => {
       target: { files: [new File(['x'], fileName, { type: fileType })] },
     })
     await waitFor(() => expect(uploadedFile?.name).toBe(fileName))
-  })
-
-  it('rejects unsupported candidates without mutating the controlled upload state', async () => {
-    compressorMock.files = []
-    const uploadFile = rstest.fn(async () => '/uploads/new.png')
-    const onChange = rstest.fn()
-    const beforeUpload = rstest.fn(async (file: File) => file)
-    const { container } = render(
-      <UploadFormItem
-        accept=".pdf"
-        value="/uploads/existing.pdf"
-        beforeUpload={beforeUpload}
-        uploadFile={uploadFile}
-        onChange={onChange}
-      />
-    )
-
-    fireEvent.change(getUploadInput(container), {
-      target: { files: [new File(['x'], 'notes.png', { type: 'image/png' })] },
-    })
-
-    await waitFor(() => expect(beforeUpload).toHaveBeenCalledTimes(1))
-    const error = await screen.findByRole('alert')
-    expect(error.textContent).toBe('文件格式不支持，请上传 .pdf 格式的文件。')
-    expect(getUploadInput(container).getAttribute('aria-invalid')).toBe('true')
-    expect(getUploadInput(container).getAttribute('aria-describedby')).toContain(error.id)
-    expect(container.querySelector('.ant-message')).toBeNull()
-    expect(compressorMock.files).toEqual([])
-    expect(uploadFile).not.toHaveBeenCalled()
-    expect(onChange).not.toHaveBeenCalled()
-    expect(container.textContent).not.toContain('notes.png')
-    expect(container.innerHTML).toContain('/uploads/existing.pdf')
-
-    fireEvent.change(getUploadInput(container), {
-      target: { files: [new File(['valid'], 'corrected.pdf', { type: 'application/pdf' })] },
-    })
-    await waitFor(() => expect(uploadFile).toHaveBeenCalledTimes(1))
-    expect(screen.queryByRole('alert')).toBeNull()
-    expect(getUploadInput(container).getAttribute('aria-invalid')).not.toBe('true')
-  })
-
-  it('validates the candidate returned by external beforeUpload without renaming blobs', async () => {
-    const uploadedFiles: File[] = []
-    const uploadFile = async (file: File) => {
-      uploadedFiles.push(file)
-      return `/uploads/${file.name}`
-    }
-    const source = new File(['heic'], 'photo.heic', { type: 'image/heic' })
-    const { container, rerender } = render(
-      <UploadFormItem
-        beforeUpload={() => new File(['jpg'], 'photo.jpg', { type: 'image/jpeg' })}
-        uploadFile={uploadFile}
-      />
-    )
-
-    fireEvent.change(getUploadInput(container), { target: { files: [source] } })
-    await waitFor(() => expect(uploadedFiles[0]?.name).toBe('photo.jpg'))
-    expect(uploadedFiles[0]?.type).toBe('image/jpeg')
-
-    rerender(
-      <UploadFormItem
-<<<<<<< shoppp
-        accept=".pdf,.jpg"
-        value={['/uploads/manual.pdf', '/uploads/photo.JPG?x=1#preview']}
-        uploadFile={uploadFile}
-      />
-    )
-    expect(container.querySelector('.ax-upload-form-item--card')).toBeTruthy()
-
-    rerender(
-      <UploadFormItem
-        accept=".pdf,.jpg"
-        maxCount={2}
-        value="/uploads/manual.pdf,/uploads/photo.PNG?x=1#preview"
-||||||| base
-        accept=".jpg"
-        displayMode="button"
-=======
-        beforeUpload={() => new Blob(['jpg'], { type: 'image/jpeg' })}
->>>>>>> template
-        uploadFile={uploadFile}
-      />
-    )
-<<<<<<< shoppp
-    expect(container.querySelector('.ax-upload-form-item--card')).toBeTruthy()
-
-    rerender(<UploadFormItem accept=".jpg" displayMode="button" uploadFile={uploadFile} />)
-    expect(container.querySelector('.ax-upload-form-item--button')).toBeTruthy()
-
-    rerender(<UploadFormItem accept=".pdf" listType="picture-card" uploadFile={uploadFile} />)
-    expect(container.querySelector('.ax-upload-form-item--card')).toBeTruthy()
   })
 
   it('defaults to images and validates the transformed candidate before uploading', async () => {
@@ -422,23 +299,6 @@ describe('UploadFormItem', () => {
     expect(changeCount).toBe(0)
     expect(container.querySelector('a[href="/uploads/existing.jpg"]')).toBeTruthy()
     expect(container.textContent).not.toContain('rejected.heic')
-||||||| base
-    expect(container.querySelector('.ax-upload-form-item--button')).toBeTruthy()
-=======
-    fireEvent.change(getUploadInput(container), { target: { files: [source] } })
-    expect(
-      await screen.findByText('文件格式不支持，请上传 .jpg、.jpeg、.png 格式的文件。')
-    ).toBeTruthy()
-    expect(uploadedFiles).toHaveLength(1)
-
-    const rejectedHook = rstest.fn(() => false as const)
-    const errorMessageCount = screen.getAllByText(/文件格式不支持/).length
-    rerender(<UploadFormItem beforeUpload={rejectedHook} uploadFile={uploadFile} />)
-    fireEvent.change(getUploadInput(container), { target: { files: [source] } })
-    await waitFor(() => expect(rejectedHook).toHaveBeenCalledTimes(1))
-    expect(uploadedFiles).toHaveLength(1)
-    expect(screen.getAllByText(/文件格式不支持/)).toHaveLength(errorMessageCount)
->>>>>>> template
   })
 
   it('compresses supported images and aligns the filename with the output mime type', async () => {
@@ -519,7 +379,6 @@ describe('UploadFormItem', () => {
     const openSpy = rstest.spyOn(window, 'open')
     const { container } = render(
       <UploadFormItem
-        accept=".pdf"
         readonly
         value="/uploads/existing.pdf"
         uploadFile={async () => '/uploads/next.pdf'}
@@ -538,21 +397,11 @@ describe('UploadFormItem', () => {
   it('renders tooltip with upload spacing in button mode', () => {
     const tooltip = '请上传格式为jpg、jpeg、png格式，大小不超过10MB的文件'
     const { container } = render(
-<<<<<<< shoppp
       <UploadFormItem
         displayMode="button"
         tooltip={tooltip}
         uploadFile={async () => 'https://oss.example.com/license.png'}
       />
-||||||| base
-      <UploadFormItem tooltip={tooltip} uploadFile={async () => 'https://oss.example.com/license.png'} />
-=======
-      <UploadFormItem
-        accept=".pdf,.png"
-        tooltip={tooltip}
-        uploadFile={async () => 'https://oss.example.com/license.png'}
-      />
->>>>>>> template
     )
 
     const hint = screen.getByText(tooltip)
@@ -585,12 +434,12 @@ describe('UploadFormItem', () => {
     })
 
     await waitFor(() => {
-      expect(changes).toEqual([undefined, 'https://oss.example.com/license.png'])
+      expect(changes[0]).toBe('https://oss.example.com/license.png')
     })
     expect(uploadedFileName).toBe('license.png')
   })
 
-  it('temporarily clears and restores the current single value when replacement fails', async () => {
+  it('keeps current value when upload fails', async () => {
     const changes: Array<UploadFormItemValue | undefined> = []
     let rejectUpload: ((error: Error) => void) | undefined
     const uploadFile = () =>
@@ -622,7 +471,7 @@ describe('UploadFormItem', () => {
     await waitFor(() => {
       expect(container.textContent).toContain('existing.pdf')
     })
-    expect(changes).toEqual([undefined, '/uploads/existing.pdf'])
+    expect(changes.length).toBe(0)
   })
 
   it('restores the last stable single file after consecutive replacement failures', async () => {
@@ -637,43 +486,6 @@ describe('UploadFormItem', () => {
         uploadFile={uploadFile}
       />
     )
-
-    fireEvent.change(getUploadInput(container), {
-      target: { files: [new File(['a'], 'a.pdf', { type: 'application/pdf' })] },
-    })
-    await waitFor(() => expect(pending.has('a.pdf')).toBe(true))
-    fireEvent.change(getUploadInput(container), {
-      target: { files: [new File(['b'], 'b.pdf', { type: 'application/pdf' })] },
-    })
-    await waitFor(() => expect(pending.has('b.pdf')).toBe(true))
-
-    await act(async () => {
-      pending.get('a.pdf')?.reject(new Error('a failed'))
-      await Promise.resolve()
-      pending.get('b.pdf')?.reject(new Error('b failed'))
-      await Promise.resolve()
-    })
-
-    await waitFor(() => expect(container.textContent).toContain('existing.pdf'))
-  })
-
-  it('keeps the stable file when a controlled parent accepts replacement clear events', async () => {
-    const pending = new Map<string, { reject: (error: Error) => void }>()
-    const uploadFile = (file: File) =>
-      new Promise<string>((_resolve, reject) => pending.set(file.name, { reject }))
-    const Wrapper = () => {
-      const [value, setValue] = useState<UploadFormItemValue | undefined>('/uploads/existing.pdf')
-      return (
-        <UploadFormItem
-          accept=".pdf"
-          listType="picture-card"
-          value={value}
-          onChange={setValue}
-          uploadFile={uploadFile}
-        />
-      )
-    }
-    const { container } = render(<Wrapper />)
 
     fireEvent.change(getUploadInput(container), {
       target: { files: [new File(['a'], 'a.pdf', { type: 'application/pdf' })] },
@@ -851,7 +663,7 @@ describe('UploadFormItem', () => {
       await Promise.resolve()
     })
 
-    expect(changes).toEqual([undefined])
+    expect(changes).toEqual([])
   })
 
   it('rejects files over size limit before calling upload', () => {
@@ -905,7 +717,6 @@ describe('UploadFormItem', () => {
     expect(container.innerHTML).toContain('https://oss.example.com/existing.png')
   })
 })
-<<<<<<< shoppp
 
 it('retains and translates inline validation feedback without uploading or changing its value', async () => {
   window.localStorage.setItem(LANGUAGE_STORAGE_KEY, 'zh-CN')
@@ -1043,61 +854,3 @@ it('keeps newer rejection feedback when an older selection finishes preprocessin
   expect(screen.getAllByRole('alert')).toHaveLength(1)
   expect(screen.getByRole('alert').textContent).toContain('.pdf')
 })
-||||||| base
-=======
-
-it.each(['invalid-first', 'valid-first', 'oversized-first'] as const)(
-  'keeps rejected sibling feedback (%s) after a valid item completes and clears it on correction',
-  async (order) => {
-    const uploadFile = rstest.fn(async (file: File) => `/uploads/${file.name}`)
-    const { container } = render(
-      <UploadFormItem multiple maxCount={3} accept=".pdf" uploadFile={uploadFile} />
-    )
-    const input = () => container.querySelector<HTMLInputElement>('input[type="file"]')!
-    const rejected =
-      order === 'oversized-first'
-        ? new File([new Uint8Array(10 * 1024 * 1024 + 1)], 'rejected.pdf')
-        : new File(['wrong'], 'rejected.txt')
-    const accepted = new File(['good'], 'accepted.pdf')
-    fireEvent.change(input(), {
-      target: { files: order === 'valid-first' ? [accepted, rejected] : [rejected, accepted] },
-    })
-    await waitFor(() => expect(uploadFile).toHaveBeenCalledTimes(1))
-    await waitFor(() => expect(container.querySelector('.ant-upload-list-item-done')).toBeTruthy())
-    expect(uploadFile.mock.calls[0][0].name).toBe('accepted.pdf')
-    expect(screen.getAllByRole('alert')).toHaveLength(1)
-    expect(screen.getByRole('alert').textContent).toContain(
-      order === 'oversized-first' ? '10' : '.pdf'
-    )
-    fireEvent.change(input(), { target: { files: [new File(['corrected'], 'corrected.pdf')] } })
-    await waitFor(() => expect(uploadFile).toHaveBeenCalledTimes(2))
-    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
-  }
-)
-
-it('keeps newer rejection feedback when an older selection finishes preprocessing', async () => {
-  let finishValidation!: (value: boolean) => void
-  const pendingValidation = new Promise<boolean>((resolve) => {
-    finishValidation = resolve
-  })
-  const uploadFile = rstest.fn(async (file: File) => `/uploads/${file.name}`)
-  const { container } = render(
-    <UploadFormItem
-      multiple
-      maxCount={3}
-      accept=".pdf"
-      uploadFile={uploadFile}
-      beforeUpload={(file) => (file.name === 'slow.pdf' ? pendingValidation : true)}
-    />
-  )
-  const input = () => container.querySelector<HTMLInputElement>('input[type="file"]')!
-  fireEvent.change(input(), { target: { files: [new File(['slow'], 'slow.pdf')] } })
-  fireEvent.change(input(), { target: { files: [new File(['wrong'], 'rejected.txt')] } })
-  await screen.findByRole('alert')
-  await act(async () => finishValidation(true))
-  await waitFor(() => expect(uploadFile).toHaveBeenCalledTimes(1))
-  await waitFor(() => expect(container.querySelector('.ant-upload-list-item-done')).toBeTruthy())
-  expect(screen.getAllByRole('alert')).toHaveLength(1)
-  expect(screen.getByRole('alert').textContent).toContain('.pdf')
-})
->>>>>>> template

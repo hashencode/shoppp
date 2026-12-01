@@ -1,3 +1,6 @@
+// Shoppp localizes feedback and keeps the saved field value during a replacement upload.
+import './upload-form-item.css'
+
 import { Upload, App } from 'antd'
 import classNames from 'classnames'
 import type { UploadFile, UploadProps } from 'antd'
@@ -299,6 +302,7 @@ export const UploadFormItem = ({
     valueUrls.map((url) => toUploadFile(url, resolvedDisplayMode === 'card', t('Uploaded file')))
   )
   const fileListRef = useRef(fileList)
+  const stableFileListRef = useRef(fileList)
   const lastEmittedValueRef = useRef<UploadFormItemValue | undefined>(value)
   const mountedRef = useRef(true)
   const [previewOpen, setPreviewOpen] = useState(false)
@@ -327,15 +331,18 @@ export const UploadFormItem = ({
     const valueFiles = valueUrls.map((url) =>
       toUploadFile(url, resolvedDisplayMode === 'card', t('Uploaded file'))
     )
-    const pendingFiles = isSameUploadValue(value, lastEmittedValueRef.current, multipleMode)
+    const reflectsInternalChange = isSameUploadValue(value, lastEmittedValueRef.current, multipleMode)
+    const pendingFiles = reflectsInternalChange
       ? fileListRef.current.filter((item) => item.status === 'uploading')
       : []
     const nextFileList = [
-      ...valueFiles,
+      ...(multipleMode || !pendingFiles.length ? valueFiles : []),
       ...pendingFiles.filter(
         (pendingFile) => !valueFiles.some((item) => item.uid === pendingFile.uid)
       ),
     ].slice(0, maxCount)
+    if (!reflectsInternalChange) lastEmittedValueRef.current = value
+    if (!reflectsInternalChange || !pendingFiles.length) stableFileListRef.current = valueFiles
     replaceFileList((current) =>
       areUploadFileListsEqual(current, nextFileList) ? current : nextFileList
     )
@@ -389,6 +396,7 @@ export const UploadFormItem = ({
       const nextFileList = replaceFileList((current) =>
         current.filter((item) => item.uid !== target.uid)
       )
+      stableFileListRef.current = nextFileList.filter((item) => item.status !== 'uploading')
       emitChange(nextFileList)
       return true
     },
@@ -398,15 +406,13 @@ export const UploadFormItem = ({
   const handleCustomRequest = useCallback<NonNullable<UploadProps['customRequest']>>(
     async ({ file, onError, onSuccess }) => {
       const rawFile = file as File & { uid?: string }
-      const fileSizeLimitBytes = fileSizeLimitMB * 1024 * 1024
       const fileUid = readUploadFileUid(rawFile)
-      const previousFileList = fileListRef.current
 
-      if (rawFile.size > fileSizeLimitBytes) {
+      if (exceedsFileSize(rawFile, fileSizeLimitMB)) {
         const error = new Error(
           translateNow('File size cannot exceed {size} MB.', { size: fileSizeLimitMB })
         )
-        void message.error(error.message)
+        setValidationError({ key: 'File size cannot exceed {size} MB.', values: { size: fileSizeLimitMB } })
         onError?.(error)
         return
       }
@@ -454,6 +460,7 @@ export const UploadFormItem = ({
             : [doneFile]
         })
         if (committed) {
+          stableFileListRef.current = nextFileList.filter((item) => item.status !== 'uploading')
           emitChange(nextFileList)
           onSuccess?.({ url: uploadedUrl })
         }
@@ -469,7 +476,7 @@ export const UploadFormItem = ({
           }
 
           handled = true
-          return multipleMode ? current.filter((item) => item.uid !== fileUid) : previousFileList
+          return multipleMode ? current.filter((item) => item.uid !== fileUid) : stableFileListRef.current
         })
         if (handled) {
           void message.error(translateNow('Upload failed. Please try again later.'))
@@ -485,7 +492,6 @@ export const UploadFormItem = ({
       multipleMode,
       replaceFileList,
       resolvedDisplayMode,
-      t,
       translateNow,
       uploadFile,
     ]
@@ -511,7 +517,7 @@ export const UploadFormItem = ({
   const defaultTrigger = (
     <UploadTrigger
       displayMode={resolvedDisplayMode}
-      disabled={effectiveDisabled || uploadLimitReached}
+      disabled={uploadLimitReached || effectiveDisabled}
       describedBy={uploadDescription}
       text={uploadLimitReached ? t('Upload up to {count} files', { count: maxCount }) : uploadText}
     />
@@ -556,19 +562,14 @@ export const UploadFormItem = ({
                 const externalResult = await beforeUpload(file, selectedFiles)
                 if (externalResult === false || externalResult === Upload.LIST_IGNORE)
                   return externalResult
-                if (externalResult instanceof Blob) {
-                  const transformedFile = new File(
-                    [externalResult],
-                    externalResult instanceof File ? externalResult.name : file.name,
-                    {
-                      type: externalResult.type || file.type,
-                      lastModified:
-                        externalResult instanceof File
-                          ? externalResult.lastModified
-                          : file.lastModified,
-                    }
-                  )
-                  candidateFile = Object.assign(transformedFile, { uid: file.uid }) as RcFile
+                if (externalResult instanceof File) {
+                  candidateFile = Object.assign(externalResult, { uid: file.uid }) as RcFile
+                } else if (externalResult instanceof Blob) {
+                  const transformedBlob = new File([externalResult], file.name, {
+                    type: externalResult.type || file.type,
+                    lastModified: file.lastModified,
+                  })
+                  candidateFile = Object.assign(transformedBlob, { uid: file.uid }) as RcFile
                 }
               } catch {
                 return false

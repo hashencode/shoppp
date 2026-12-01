@@ -1,3 +1,4 @@
+// Shoppp: Keep controlled empty selections authoritative and translate option-loading feedback.
 import { Button, Empty, Select, Spin } from 'antd'
 import type { SelectProps } from 'antd'
 import React, { useCallback, useEffect, useRef, useState } from 'react'

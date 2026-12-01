@@ -1,3 +1,4 @@
+// Shoppp: Translate form errors and render Shoppp’s forbidden and missing-record states.
 import React from 'react'
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from '@rstest/core'

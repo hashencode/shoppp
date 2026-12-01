@@ -1,3 +1,4 @@
+// Shoppp: Retain structured ApiError results for translation and recovery.
 import type { BasicCrudFormSpec } from './basic-crud-form-spec'
 import type { ReactNode } from 'react'
 import type { ApiError } from '../../../infrastructure/http/api-client'

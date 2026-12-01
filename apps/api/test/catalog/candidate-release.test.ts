@@ -383,8 +383,9 @@ describe("private candidate builder integration", () => {
       env.DB.prepare("DELETE FROM content_page_versions"),
       env.DB.prepare("DELETE FROM content_article_versions"),
       env.DB.prepare("DELETE FROM store_identity_logo_assets"),
+      env.DB.prepare("DELETE FROM store_identity_media"),
       env.DB.prepare(
-        "UPDATE store_identity_versions SET status = 'published', favicon_asset_id = NULL WHERE identity_id = 'identity.primary'",
+        "UPDATE store_identity_versions SET status = 'published', favicon_asset_id = NULL, social_share_asset_id = NULL WHERE identity_id = 'identity.primary'",
       ),
     ]);
     await seedPublishedPolicies();
@@ -1060,6 +1061,90 @@ describe("private candidate builder integration", () => {
     );
   });
 
+  test("freezes independent brand image bytes alongside legacy catalog images", async () => {
+    const id = "brand.independent";
+    const key = "catalog/store-identity/brand.independent.png";
+    const legacy = await env.DB.prepare("SELECT id FROM product_media_assets LIMIT 1").first<{
+      id: string;
+    }>();
+    await env.MEDIA.put(key, "independent brand artwork", {
+      httpMetadata: { contentType: "image/png" },
+    });
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO store_identity_media (id, r2_key, alt_text, width, height, created_at) VALUES (?, ?, 'Brand', 50, 40, ?)",
+      ).bind(id, key, new Date().toISOString()),
+      env.DB.prepare(
+        "UPDATE store_identity_versions SET favicon_asset_id = ?, social_share_asset_id = ? WHERE identity_id = 'identity.primary'",
+      ).bind(id, id),
+      env.DB.prepare(
+        "INSERT INTO store_identity_logo_assets (identity_id, identity_version, asset_id, variant) VALUES ('identity.primary', 1, ?, 'primary'), ('identity.primary', 1, ?, 'compact')",
+      ).bind(id, legacy!.id),
+    ]);
+    const app = appFor();
+    const built = await app.fetch(
+      adminRequest("/admin/catalog/releases/preview-candidates", {
+        method: "POST",
+        body: JSON.stringify({ reason: "Freeze brand images" }),
+      }),
+      env,
+    );
+    expect(built.status, await built.clone().text()).toBe(201);
+    const { data } = await built.json<{ data: { id: string } }>();
+    const detail = await app.fetch(
+      adminRequest(`/admin/catalog/releases/preview-candidates/${data.id}`),
+      env,
+    );
+    const {
+      data: { manifest },
+    } = await detail.json<{
+      data: {
+        manifest: {
+          identity: {
+            faviconMedia: { src: string };
+            socialShareMedia: { src: string };
+            logoAssets: { variant: string; media: { src: string } }[];
+          };
+          products: { media: { id: string; src: string }[] }[];
+        };
+      };
+    }>();
+    const primary = manifest.identity.logoAssets.find((logo) => logo.variant === "primary")!;
+    const compact = manifest.identity.logoAssets.find((logo) => logo.variant === "compact")!;
+    expect(manifest.identity.faviconMedia.src).toBe(primary.media.src);
+    expect(manifest.identity.socialShareMedia.src).toBe(primary.media.src);
+    expect(compact.media.src).toBe(
+      manifest.products.flatMap((product) => product.media).find((media) => media.id === legacy!.id)
+        ?.src,
+    );
+    const frozenKey = new URL(primary.media.src).pathname.slice(1);
+    expect(frozenKey).toMatch(/^catalog-release-media\/sha256\//);
+    expect(await (await env.MEDIA.get(frozenKey))?.text()).toBe("independent brand artwork");
+    const local = await app.fetch(new Request(`http://127.0.0.1/media/${frozenKey}`), {
+      ...env,
+      ENVIRONMENT: "development",
+      RESOURCE_NAMESPACE: "shoppp-development",
+      PUBLIC_ORIGIN: "http://127.0.0.1",
+    });
+    expect(await local.text()).toBe("independent brand artwork");
+  });
+
+  test("rejects a selected social image that cannot be frozen", async () => {
+    await env.DB.prepare(
+      "UPDATE store_identity_versions SET social_share_asset_id = 'asset.unpublished' WHERE identity_id = 'identity.primary'",
+    ).run();
+    const response = await appFor().fetch(
+      adminRequest("/admin/catalog/releases/preview-candidates", {
+        body: JSON.stringify({ reason: "Validate the sharing image" }),
+        method: "POST",
+      }),
+      env,
+    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      error: { code: "catalog_identity_social_share_media_missing" },
+    });
+  });
   test("rejects a favicon absent from the frozen Product media", async () => {
     await env.DB.prepare(
       "UPDATE store_identity_versions SET favicon_asset_id = ? WHERE identity_id = 'identity.primary'",

@@ -1,3 +1,4 @@
+// Shoppp: Pass the active admin locale to the list’s page-size options.
 import type { TablePaginationConfig } from 'antd'
 import type { AppLocale } from '../../contexts/i18n-context'
 import {

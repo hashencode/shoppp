@@ -59,7 +59,7 @@ describe('ThemesPage', () => {
   it('keeps the route title and creation action in the normal state', async () => {
     renderPage()
 
-    expect(screen.getByRole('heading', { level: 4, name: 'Storefront themes' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 4, name: 'Store design' })).toBeTruthy()
     expect(screen.getAllByRole('heading', { level: 4 })).toHaveLength(1)
     expect(await screen.findByRole('button', { name: 'New experience draft' })).toBeTruthy()
     expect(
@@ -83,7 +83,7 @@ describe('ThemesPage', () => {
     )
     renderPage()
 
-    expect(screen.getByRole('heading', { level: 4, name: 'Storefront themes' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 4, name: 'Store design' })).toBeTruthy()
     expect(screen.getByText('Loading storefront themes…')).toBeTruthy()
   })
 
@@ -99,7 +99,7 @@ describe('ThemesPage', () => {
     const errorView = renderPage()
 
     expect(await screen.findByText('Storefront themes could not be loaded')).toBeTruthy()
-    expect(screen.getByRole('heading', { level: 4, name: 'Storefront themes' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 4, name: 'Store design' })).toBeTruthy()
     errorView.unmount()
 
     server.use(
@@ -113,7 +113,7 @@ describe('ThemesPage', () => {
         'A source-controlled package must pass compatibility and release validation before it appears here.'
       )
     ).toBeTruthy()
-    expect(screen.getByRole('heading', { level: 4, name: 'Storefront themes' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 4, name: 'Store design' })).toBeTruthy()
   })
   it('creates the selected package and preset with the complete draft request after a recoverable failure', async () => {
     let fail = true

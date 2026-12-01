@@ -1,3 +1,4 @@
+// Shoppp reference forms use catalog permissions granted by the current session.
 import { App, DatePicker, Form, Input, InputNumber, Radio, Select, Tooltip, theme } from 'antd'
 import type { RadioChangeEvent } from 'antd'
 import dayjs, { type Dayjs } from 'dayjs'
@@ -29,7 +30,6 @@ void React
 const BASIC_FORM_DATE_TIME_RANGE_MAX_MS = 365 * 24 * 60 * 60_000
 
 const BASIC_FORM_PERMISSIONS = {
-  // Shoppp: example pages use real catalog permission keys; the template's form.* keys do not exist here.
   read: 'catalog.read',
   write: 'catalog.write',
 } satisfies FormPermissionContract
@@ -88,7 +88,7 @@ export const BasicFormPage = () => {
   const { message } = App.useApp()
   const [form] = Form.useForm<BasicFormValues>()
   const [searchParams] = useSearchParams()
-  const { role } = useAuth()
+  const { role, permissions } = useAuth()
   const publicType = Form.useWatch('publicType', form) ?? '1'
   const defaultValues = useMemo(() => buildDefaultValues(), [])
   const { token } = theme.useToken()
@@ -100,6 +100,7 @@ export const BasicFormPage = () => {
     searchParams,
     role,
     permissions: BASIC_FORM_PERMISSIONS,
+    grantedPermissions: permissions,
   })
   const {
     detailLoading,

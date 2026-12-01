@@ -13,16 +13,25 @@ export type PdfPreviewFallbackEvent =
 export const createPdfPreviewFallbackState = (
   source: string,
   session: number
-): PdfPreviewFallbackState => ({ source, session, renderer: 'pdfjs' })
+): PdfPreviewFallbackState => ({
+  source,
+  session,
+  renderer: 'pdfjs',
+})
 
 export const reducePdfPreviewFallbackState = (
   state: PdfPreviewFallbackState,
   event: PdfPreviewFallbackEvent
 ): PdfPreviewFallbackState => {
-  if (event.source !== state.source || event.session !== state.session) return state
+  if (event.source !== state.source || event.session !== state.session) {
+    return state
+  }
 
   if (event.type === 'pdfjs-error') {
-    if (state.renderer !== 'pdfjs') return state
+    if (state.renderer !== 'pdfjs') {
+      return state
+    }
+
     return {
       source: state.source,
       session: state.session,
@@ -30,7 +39,10 @@ export const reducePdfPreviewFallbackState = (
     }
   }
 
-  if (state.renderer !== 'native') return state
+  if (state.renderer !== 'native') {
+    return state
+  }
+
   return { source: state.source, session: state.session, renderer: 'download' }
 }
 

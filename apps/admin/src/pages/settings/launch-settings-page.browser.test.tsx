@@ -60,6 +60,21 @@ const Destination = () => {
 }
 const renderSettings = () => {
   transport = installBrowserApi((request) => {
+    if (request.url === '/admin/settings/shipping')
+      return {
+        data: {
+          data: [
+            {
+              name: 'Mainland',
+              status: 'active',
+              methods: [
+                { id: configuration.shippingMethodIds[0], name: 'Ground', status: 'active' },
+                { id: 'ship_express', name: 'Express', status: 'active' },
+              ],
+            },
+          ],
+        },
+      }
     if (request.url === '/admin/settings/launch') return { data: { data: status } }
     if (request.url === '/admin/operations/health')
       return {
@@ -93,11 +108,11 @@ describe('business settings in a native browser', () => {
     await screen.findByLabelText('Default currency')
     assertNativeBrowserAndCss()
     await page.getByRole('textbox', { name: 'Default currency' }).fill('EUR')
-    await page.getByRole('link', { name: 'Shipping settings' }).click()
+    await page.getByRole('link', { name: 'Manage shipping methods' }).click()
     await page.getByRole('button', { name: 'Cancel', exact: true }).click()
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect((screen.getByLabelText('Default currency') as HTMLInputElement).value).toBe('EUR')
-    await page.getByRole('link', { name: 'Contact settings' }).click()
+    await page.getByRole('link', { name: 'Manage contact information' }).click()
     await page.getByRole('button', { name: 'Discard changes and continue' }).click()
     await waitFor(() =>
       expect(screen.getByTestId('destination').textContent).toBe(
@@ -111,9 +126,10 @@ describe('business settings in a native browser', () => {
     renderSettings()
     await screen.findByLabelText('Default currency')
     assertNativeBrowserAndCss()
-    assertWithinViewport(
-      screen.getByText('Changes apply to new checkout requests in the current environment.')
-    )
+    assertWithinViewport(screen.getByText('Changes apply to future checkouts.'))
+    await page.getByRole('combobox', { name: 'Available shipping methods' }).click()
+    await page.getByText('Express (Mainland)', { exact: true }).click()
+    await page.getByRole('combobox', { name: 'Available shipping methods' }).press('Escape')
     await page
       .getByRole('textbox', { name: 'Change reason' })
       .fill('Verify current business settings')
@@ -122,12 +138,15 @@ describe('business settings in a native browser', () => {
     const writes = transport!.requests.filter(({ method }) => method === 'put')
     expect(writes).toHaveLength(1)
     expect(JSON.parse(writes[0].data as string)).toEqual({
-      configuration,
+      configuration: {
+        ...configuration,
+        shippingMethodIds: [...configuration.shippingMethodIds, 'ship_express'],
+      },
       confirm: true,
       preserveContactEmails: true,
       reason: 'Verify current business settings',
     })
-    await page.getByRole('link', { name: 'Contact settings' }).click()
+    await page.getByRole('link', { name: 'Manage contact information' }).click()
     await waitFor(() =>
       expect(screen.getByTestId('destination').textContent).toBe(
         '/settings/contact?from=setup-guide&task=payment'

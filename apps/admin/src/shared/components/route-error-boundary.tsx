@@ -1,3 +1,4 @@
+// Shoppp: Use the active admin locale for labels, actions and accessible names.
 import { Button, Card, Result, Typography } from 'antd'
 import { useNavigate } from 'react-router-dom'
 import { useI18n } from '../contexts/i18n-context'

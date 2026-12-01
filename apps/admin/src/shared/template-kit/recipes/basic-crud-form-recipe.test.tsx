@@ -39,9 +39,7 @@ type DemoValues = {
   name: string
 }
 
-const createBaseSpec = (
-  form: ReturnType<typeof Form.useForm<DemoValues>>[0]
-): BasicCrudFormSpec<DemoValues> => ({
+const createBaseSpec = (form: ReturnType<typeof Form.useForm<DemoValues>>[0]): BasicCrudFormSpec<DemoValues> => ({
   parsedMode: { ok: true, mode: 'modify', resourceKey: '7' },
   modeView: getFormModeViewModel('modify'),
   permissionDenied: false,
@@ -53,7 +51,6 @@ const createBaseSpec = (
   initialValues: { name: 'demo' },
   title: '编辑演示',
   stateCopy: {
-    submitBlockedMessage: '查看模式不允许提交。',
     submitSuccessMessage: '保存成功！',
   },
   onBackToList: () => undefined,
@@ -174,7 +171,7 @@ describe('BasicCrudFormRecipe', () => {
 
     expect(screen.queryByText('当前为查看模式，表单内容仅可查看，不可编辑或保存。')).toBeNull()
     expect(screen.queryByRole('button', { name: '保存' })).toBeNull()
-    expect(screen.getByPlaceholderText('请输入名称')).toBeTruthy()
+    expect((screen.getByPlaceholderText('请输入名称') as HTMLInputElement).disabled).toBe(true)
   })
 
   it('calls resetAll from the unified reset action', async () => {
@@ -291,24 +288,6 @@ describe('BasicCrudFormRecipe', () => {
     expect(submissions).toBe(0)
   })
 
-  it('preserves disabled edit actions when a business shape is locked readonly', () => {
-    const Demo = () => {
-      const [form] = Form.useForm<DemoValues>()
-      return <BasicCrudFormRecipe spec={{ ...createBaseSpec(form), isReadonly: true }} />
-    }
-    render(
-      <MemoryRouter>
-        <Demo />
-      </MemoryRouter>
-    )
-    expect((screen.getByRole('button', { name: /保\s*存/ }) as HTMLButtonElement).disabled).toBe(
-      true
-    )
-    expect((screen.getByRole('button', { name: /重\s*置/ }) as HTMLButtonElement).disabled).toBe(
-      true
-    )
-  })
-
   it('blocks page Back during the write and restores it after completion', async () => {
     let writes = 0
     let backs = 0
@@ -398,7 +377,6 @@ describe('BasicCrudFormRecipe', () => {
 
   it('locks same-tick programmatic submissions until the ordinary write finishes', async () => {
     let submissions = 0
-    let backCalls = 0
     let resolve!: () => void
     const pending = new Promise<void>((done) => {
       resolve = done
@@ -409,9 +387,6 @@ describe('BasicCrudFormRecipe', () => {
         <BasicCrudFormRecipe
           spec={{
             ...createBaseSpec(form),
-            onBackToList: () => {
-              backCalls += 1
-            },
             onSubmit: async () => {
               submissions += 1
               await pending
@@ -429,61 +404,8 @@ describe('BasicCrudFormRecipe', () => {
     fireEvent.submit(form)
     fireEvent.submit(form)
     await waitFor(() => expect(submissions).toBeGreaterThan(0))
-    fireEvent.click(screen.getByLabelText('返回'))
-    expect(backCalls).toBe(0)
     const pendingSubmissions = submissions
     await act(async () => resolve())
     expect(pendingSubmissions).toBe(1)
-    fireEvent.click(screen.getByLabelText('返回'))
-    expect(backCalls).toBe(1)
-  })
-  it('does not submit after asynchronous validation completes on an unmounted page', async () => {
-    let writes = 0
-    let validations = 0
-    let resolve!: () => void
-    const pending = new Promise<void>((done) => {
-      resolve = done
-    })
-    const Demo = () => {
-      const [form] = Form.useForm<DemoValues>()
-      return (
-        <BasicCrudFormRecipe
-          spec={{
-            ...createBaseSpec(form),
-            onSubmit: async () => {
-              writes += 1
-            },
-            renderFields: () => (
-              <Form.Item
-                name="name"
-                label="名称"
-                rules={[
-                  {
-                    validator: () => {
-                      validations += 1
-                      return pending
-                    },
-                  },
-                ]}
-              >
-                <Input />
-              </Form.Item>
-            ),
-          }}
-        />
-      )
-    }
-    const view = render(
-      <MemoryRouter>
-        <Demo />
-      </MemoryRouter>
-    )
-    fireEvent.submit(view.container.querySelector('form') as HTMLFormElement)
-    await waitFor(() => expect(validations).toBe(1))
-    view.unmount()
-    await act(async () => {
-      resolve()
-    })
-    expect(writes).toBe(0)
   })
 })

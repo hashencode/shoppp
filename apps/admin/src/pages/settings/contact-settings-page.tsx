@@ -1,3 +1,4 @@
+import { DeleteOutlined, PlusOutlined } from '@ant-design/icons'
 import {
   contactSocialPlatformLabels,
   type ContactProfile,
@@ -12,7 +13,6 @@ import {
   Form,
   Input,
   Select,
-  Space,
   Switch,
   Typography,
 } from 'antd'
@@ -28,7 +28,8 @@ import { useCurrentTranslate, useI18n } from '../../shared/contexts/i18n-context
 import { useLocalizedApiError } from '../../shared/i18n/api-error'
 import { FORM_ERROR_SCROLL_OPTIONS, TemplateFormStateGate } from '../../shared/template-kit/form'
 import { FORM_CARD_BODY_WIDTH_CLASS_NAME } from '../../shared/template-kit/form/form-content-width'
-import { CustomPageRecipe } from '../../shared/template-kit/recipes/custom-page-recipe'
+import { SettingsFormLayout } from './settings-form-layout'
+import { ContactRowActions } from './contact-row-actions'
 import { ContactLocationsField } from './contact-location-drawer'
 import { getTimeZoneOptions } from '../../shared/utils/time-zones'
 
@@ -238,7 +239,7 @@ export const ContactSettingsPage = () => {
   const modeView = getFormModeViewModel(mode)
 
   return (
-    <CustomPageRecipe title={t('Contact settings')}>
+    <SettingsFormLayout>
       <TemplateFormStateGate
         parsedMode={{ ok: true, mode, resourceKey: 'contact-settings' }}
         modeView={modeView}
@@ -270,45 +271,46 @@ export const ContactSettingsPage = () => {
             disabled={!canWrite || saving}
           >
             <Card
-              title={t('Global contact channels')}
+              title={t('Contact channels')}
               classNames={{ body: FORM_CARD_BODY_WIDTH_CLASS_NAME.compact }}
             >
-              <Typography.Paragraph type="secondary">
-                {t(
-                  'New storefront previews and versions use these public channels. Saving later changes leaves existing versions unchanged.'
-                )}
-              </Typography.Paragraph>
-              <div className="grid">
-                <Form.Item
-                  name="supportEmail"
-                  label={t('Support email')}
-                  rules={[{ required: true, type: 'email' }]}
-                >
-                  <Input type="email" />
-                </Form.Item>
-                <Form.Item
-                  name="privacyContactEmail"
-                  label={t('Privacy contact email')}
-                  rules={[{ required: true, type: 'email' }]}
-                >
-                  <Input type="email" />
-                </Form.Item>
-                <Form.Item
-                  name={['profile', 'publishSupportEmail']}
-                  label={t('Show support email publicly')}
-                  valuePropName="checked"
-                >
-                  <Switch />
-                </Form.Item>
-                <Form.Item
-                  name={['profile', 'publishPrivacyEmail']}
-                  label={t('Show privacy email publicly')}
-                  valuePropName="checked"
-                >
-                  <Switch />
-                </Form.Item>
+              <div className="space-y-6">
+                {(
+                  [
+                    [
+                      'supportEmail',
+                      'Support email',
+                      'publishSupportEmail',
+                      'Show support email publicly',
+                    ],
+                    [
+                      'privacyContactEmail',
+                      'Privacy contact email',
+                      'publishPrivacyEmail',
+                      'Show privacy email publicly',
+                    ],
+                  ] as const
+                ).map(([name, label, visibility, visibilityLabel]) => (
+                  <div key={name} className="space-y-2">
+                    <Form.Item
+                      name={name}
+                      label={t(label)}
+                      rules={[{ required: true, type: 'email' }]}
+                      className="!mb-0"
+                    >
+                      <Input type="email" />
+                    </Form.Item>
+                    <label className="inline-flex cursor-pointer items-center gap-2">
+                      <Form.Item name={['profile', visibility]} valuePropName="checked" noStyle>
+                        <Switch />
+                      </Form.Item>
+                      {t(visibilityLabel)}
+                    </label>
+                  </div>
+                ))}
                 <Form.Item
                   name={['profile', 'publicPhone']}
+                  className="!mb-0"
                   label={t('Public phone')}
                   rules={[
                     {
@@ -319,49 +321,72 @@ export const ContactSettingsPage = () => {
                 >
                   <Input type="tel" placeholder="+12025550123" />
                 </Form.Item>
-                <div>
-                  <Typography.Title level={5}>{t('Service hours')}</Typography.Title>
-                  {serviceHours?.kind === 'legacy' ? (
-                    <Alert
-                      className="mb-4"
-                      type="info"
-                      showIcon
-                      title={t('Legacy service hours')}
-                      description={serviceHours.text}
-                      action={
-                        canWrite ? (
-                          <Button
-                            onClick={() => {
-                              replaceServiceHours({
-                                kind: 'weekly',
-                                ranges: [newServiceRange()],
-                              })
-                            }}
-                          >
-                            {t('Replace with structured hours')}
-                          </Button>
-                        ) : undefined
-                      }
-                    />
-                  ) : serviceHours?.kind === 'weekly' ? (
-                    <>
-                      <Form.Item name={['profile', 'serviceHours', 'kind']} hidden>
-                        <Input />
-                      </Form.Item>
-                      <Form.List name={['profile', 'serviceHours', 'ranges']}>
-                        {(fields, { add, remove }) => (
-                          <div className="space-y-4">
-                            {fields.map((field, index) => (
-                              <Card
-                                key={field.key}
-                                size="small"
-                                title={t('Service window {number}', { number: index + 1 })}
-                              >
+              </div>
+            </Card>
+            <Card
+              title={t('Service hours')}
+              classNames={{ body: FORM_CARD_BODY_WIDTH_CLASS_NAME.compact }}
+            >
+              <div className="flex flex-col gap-6">
+                {serviceHours?.kind === 'legacy' ? (
+                  <Alert
+                    className="mb-4"
+                    type="info"
+                    showIcon
+                    title={t('Saved service hours')}
+                    description={serviceHours.text}
+                    action={
+                      canWrite ? (
+                        <Button
+                          onClick={() => {
+                            replaceServiceHours({
+                              kind: 'weekly',
+                              ranges: [newServiceRange()],
+                            })
+                          }}
+                        >
+                          {t('Set a weekly schedule')}
+                        </Button>
+                      ) : undefined
+                    }
+                  />
+                ) : serviceHours?.kind === 'weekly' ? (
+                  <>
+                    <Form.Item name={['profile', 'serviceHours', 'kind']} hidden>
+                      <Input />
+                    </Form.Item>
+                    <Form.List name={['profile', 'serviceHours', 'ranges']}>
+                      {(fields, { add, remove }) => (
+                        <div className="space-y-5">
+                          {fields.map((field, index) => (
+                            <div
+                              key={field.key}
+                              className="space-y-4 border-0 border-b border-solid border-[var(--ant-color-border-secondary)] pb-5"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-3">
+                                <Typography.Text strong>
+                                  {t('Service window {number}', { number: index + 1 })}
+                                </Typography.Text>
+                                {canWrite ? (
+                                  <Button
+                                    type="text"
+                                    danger
+                                    icon={<DeleteOutlined />}
+                                    aria-label={t('Remove service window')}
+                                    onClick={() => {
+                                      if (fields.length === 1) replaceServiceHours(null)
+                                      else remove(field.name)
+                                    }}
+                                  />
+                                ) : null}
+                              </div>
+                              <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-x-4 gap-y-4">
                                 <Form.Item name={[field.name, 'id']} hidden>
                                   <Input />
                                 </Form.Item>
                                 <Form.Item
                                   name={[field.name, 'startDay']}
+                                  className="!mb-0"
                                   label={t('Start weekday')}
                                   rules={[{ required: true }]}
                                 >
@@ -374,6 +399,7 @@ export const ContactSettingsPage = () => {
                                 </Form.Item>
                                 <Form.Item
                                   name={[field.name, 'endDay']}
+                                  className="!mb-0"
                                   label={t('End weekday')}
                                   dependencies={[[field.name, 'startDay']]}
                                   rules={[
@@ -410,6 +436,7 @@ export const ContactSettingsPage = () => {
                                 </Form.Item>
                                 <Form.Item
                                   name={[field.name, 'startTime']}
+                                  className="!mb-0"
                                   label={t('Start time')}
                                   rules={[{ required: true }]}
                                 >
@@ -417,6 +444,7 @@ export const ContactSettingsPage = () => {
                                 </Form.Item>
                                 <Form.Item
                                   name={[field.name, 'endTime']}
+                                  className="!mb-0"
                                   label={t('End time')}
                                   dependencies={[[field.name, 'startTime']]}
                                   rules={[
@@ -442,79 +470,69 @@ export const ContactSettingsPage = () => {
                                 >
                                   <Input type="time" />
                                 </Form.Item>
-                                <Button
-                                  danger
-                                  onClick={() => {
-                                    if (fields.length === 1) {
-                                      replaceServiceHours(null)
-                                      return
-                                    }
-                                    remove(field.name)
-                                  }}
-                                >
-                                  {t('Remove service window')}
-                                </Button>
-                              </Card>
-                            ))}
-                            <Button onClick={() => add(newServiceRange())}>
-                              {t('Add service window')}
-                            </Button>
-                          </div>
-                        )}
-                      </Form.List>
-                    </>
-                  ) : (
-                    <Button
-                      onClick={() => {
-                        replaceServiceHours({
-                          kind: 'weekly',
-                          ranges: [newServiceRange()],
-                        })
-                      }}
-                    >
-                      {t('Add service hours')}
-                    </Button>
-                  )}
-                </div>
-                <Form.Item
-                  name={['profile', 'timeZone']}
-                  label={t('Time zone')}
-                  dependencies={[['profile', 'serviceHours']]}
-                  rules={[
-                    ({ getFieldValue }) => ({
-                      validator: (_, value) =>
-                        Boolean(value) === Boolean(getFieldValue(['profile', 'serviceHours']))
-                          ? Promise.resolve()
-                          : Promise.reject(
-                              new Error(
-                                t('Service hours and an IANA time zone must be provided together.')
-                              )
-                            ),
-                    }),
-                  ]}
-                >
-                  <Select
-                    allowClear
-                    showSearch
-                    optionFilterProp="label"
-                    options={getTimeZoneOptions(settings.profile.timeZone)}
-                    placeholder={t('Select a time zone')}
-                  />
-                </Form.Item>
+                              </div>
+                            </div>
+                          ))}
+                          <Button
+                            type="dashed"
+                            block
+                            icon={<PlusOutlined aria-hidden="true" />}
+                            onClick={() => add(newServiceRange())}
+                          >
+                            {t('Add service window')}
+                          </Button>
+                        </div>
+                      )}
+                    </Form.List>
+                  </>
+                ) : (
+                  <Button
+                    type="dashed"
+                    block
+                    icon={<PlusOutlined aria-hidden="true" />}
+                    onClick={() => {
+                      replaceServiceHours({
+                        kind: 'weekly',
+                        ranges: [newServiceRange()],
+                      })
+                    }}
+                  >
+                    {t('Add service hours')}
+                  </Button>
+                )}
+                {serviceHours ? (
+                  <Form.Item
+                    name={['profile', 'timeZone']}
+                    required
+                    className="!mb-0"
+                    label={t('Time zone')}
+                    dependencies={[['profile', 'serviceHours']]}
+                    rules={[
+                      ({ getFieldValue }) => ({
+                        validator: (_, value) =>
+                          Boolean(value) === Boolean(getFieldValue(['profile', 'serviceHours']))
+                            ? Promise.resolve()
+                            : Promise.reject(
+                                new Error(t('Choose a time zone when adding service hours.'))
+                              ),
+                      }),
+                    ]}
+                  >
+                    <Select
+                      allowClear
+                      showSearch
+                      optionFilterProp="label"
+                      options={getTimeZoneOptions(settings.profile.timeZone)}
+                      placeholder={t('Select a time zone')}
+                    />
+                  </Form.Item>
+                ) : null}
               </div>
-              <Typography.Paragraph type="secondary">
-                {t('Service hours and an IANA time zone must be provided together.')}
-              </Typography.Paragraph>
             </Card>
             <Card
               title={t('Physical locations')}
               classNames={{ body: FORM_CARD_BODY_WIDTH_CLASS_NAME.compact }}
             >
-              <Typography.Paragraph type="secondary">
-                {t(
-                  'Leave this list empty for an online-only shop. Publish only complete, verified addresses.'
-                )}
-              </Typography.Paragraph>
               <Form.Item name={['profile', 'locations']} className="!mb-0">
                 <ContactLocationsField
                   readOnly={!canWrite}
@@ -532,19 +550,34 @@ export const ContactSettingsPage = () => {
               </Typography.Paragraph>
               <Form.List name={['profile', 'socials']}>
                 {(fields, { add, remove, move }) => (
-                  <div className="space-y-4">
+                  <div className="space-y-5">
                     {fields.map((field, index) => (
-                      <Card
+                      <div
                         key={field.key}
-                        size="small"
-                        title={t('Social link {number}', { number: index + 1 })}
+                        className="space-y-4 border-0 border-b border-solid border-[var(--ant-color-border-secondary)] pb-5"
                       >
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <Typography.Text strong>
+                            {t('Social link {number}', { number: index + 1 })}
+                          </Typography.Text>
+                          {canWrite ? (
+                            <ContactRowActions
+                              index={index}
+                              count={fields.length}
+                              disabled={saving}
+                              removeLabel={t('Remove social link')}
+                              onMove={(offset) => move(index, index + offset)}
+                              onRemove={() => remove(field.name)}
+                            />
+                          ) : null}
+                        </div>
                         <Form.Item name={[field.name, 'id']} hidden>
                           <Input />
                         </Form.Item>
-                        <div className="grid">
+                        <div className="space-y-4">
                           <Form.Item
                             name={[field.name, 'platform']}
+                            className="!mb-0"
                             label={t('Platform')}
                             rules={[
                               { required: true },
@@ -570,36 +603,29 @@ export const ContactSettingsPage = () => {
                           </Form.Item>
                           <Form.Item
                             name={[field.name, 'url']}
+                            className="!mb-0"
                             label={t('Destination URL')}
                             rules={[{ required: true }, httpsRule(t('Enter an HTTPS URL.'))]}
                           >
                             <Input type="url" />
                           </Form.Item>
-                          <Form.Item
-                            name={[field.name, 'visible']}
-                            label={t('Publish social link')}
-                            valuePropName="checked"
-                          >
-                            <Switch />
-                          </Form.Item>
+                          <label className="inline-flex cursor-pointer items-center gap-2">
+                            <Form.Item
+                              name={[field.name, 'visible']}
+                              valuePropName="checked"
+                              noStyle
+                            >
+                              <Switch />
+                            </Form.Item>
+                            {t('Publish social link')}
+                          </label>
                         </div>
-                        <Space wrap>
-                          <Button disabled={index === 0} onClick={() => move(index, index - 1)}>
-                            {t('Move up')}
-                          </Button>
-                          <Button
-                            disabled={index === fields.length - 1}
-                            onClick={() => move(index, index + 1)}
-                          >
-                            {t('Move down')}
-                          </Button>
-                          <Button danger onClick={() => remove(field.name)}>
-                            {t('Remove social link')}
-                          </Button>
-                        </Space>
-                      </Card>
+                      </div>
                     ))}
                     <Button
+                      type="dashed"
+                      block
+                      icon={<PlusOutlined aria-hidden="true" />}
                       disabled={fields.length >= socialPlatformOptions.length}
                       onClick={() => {
                         const used = new Set(socials.map((social) => social.platform))
@@ -736,6 +762,6 @@ export const ContactSettingsPage = () => {
           />
         )}
       </TemplateFormStateGate>
-    </CustomPageRecipe>
+    </SettingsFormLayout>
   )
 }

@@ -3,6 +3,7 @@ import { validateProductOptionDefinitions } from "@shoppp/contracts";
 
 import type { ApiEnvironment } from "../http/context";
 import { ApiError } from "../http/errors";
+import { catalogMediaUrl } from "../media/library";
 import { buildCatalogReleaseManifest } from "../publishing/build-manifest";
 import {
   publishedProductRevisionContentSchema,
@@ -43,20 +44,37 @@ async function openRevision(db: D1Database, productId: string): Promise<Revision
     .first<RevisionRow>();
 }
 
-function revisionView(row: RevisionRow | null) {
-  return row
-    ? {
-        baseProductVersion: row.base_product_version,
-        basePublishedRevisionId: row.base_published_revision_id,
-        content: publishedProductRevisionContentSchema.parse(JSON.parse(row.content_json)),
-        id: row.id,
-        status: row.status,
-        version: row.version,
-      }
-    : null;
+function revisionMediaUrls(
+  origin: string,
+  media: PublishedProductRevisionInput["content"]["media"],
+) {
+  const urls: Record<string, string> = Object.create(null);
+  for (const image of media) {
+    const url = catalogMediaUrl(origin, image.r2Key);
+    if (url) urls[image.id] = url;
+  }
+  return urls;
 }
 
-export async function getPublishedProductRevisions(db: D1Database, productId: string) {
+function revisionView(row: RevisionRow | null, mediaOrigin?: string) {
+  if (!row) return null;
+  const content = publishedProductRevisionContentSchema.parse(JSON.parse(row.content_json));
+  return {
+    baseProductVersion: row.base_product_version,
+    basePublishedRevisionId: row.base_published_revision_id,
+    content,
+    id: row.id,
+    ...(mediaOrigin ? { mediaUrls: revisionMediaUrls(mediaOrigin, content.media) } : {}),
+    status: row.status,
+    version: row.version,
+  };
+}
+
+export async function getPublishedProductRevisions(
+  db: D1Database,
+  productId: string,
+  mediaOrigin?: string,
+) {
   const product = await db
     .prepare("SELECT id, status, version FROM products WHERE id = ?")
     .bind(productId)
@@ -74,9 +92,9 @@ export async function getPublishedProductRevisions(db: D1Database, productId: st
     openRevision(db, productId),
   ]);
   return {
-    draft: revisionView(draft),
+    draft: revisionView(draft, mediaOrigin),
     productVersion: product.version,
-    published: revisionView(published),
+    published: revisionView(published, mediaOrigin),
   };
 }
 
@@ -278,6 +296,7 @@ export async function stagePublishedProductRevision(
     basePublishedRevisionId: input.expectedPublishedRevisionId,
     content: input.content,
     id: revisionId,
+    mediaUrls: revisionMediaUrls(context.env.MEDIA_PUBLIC_ORIGIN, input.content.media),
     status: "draft" as const,
     version: (input.expectedDraftVersion ?? 0) + 1,
   };

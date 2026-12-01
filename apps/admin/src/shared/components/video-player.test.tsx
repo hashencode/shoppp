@@ -1,3 +1,4 @@
+// Shoppp: Preserve playback position while switching the player and feedback language.
 import React from 'react'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, rstest } from '@rstest/core'

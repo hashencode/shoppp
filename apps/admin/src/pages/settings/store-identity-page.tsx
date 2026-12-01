@@ -1,4 +1,4 @@
-import { Alert, App, Button, Card, Form, Input, Popconfirm, Space, Typography } from 'antd'
+import { Alert, App, Button, Card, Form, Input, Popconfirm, Space } from 'antd'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 
@@ -7,11 +7,12 @@ import { useAuth } from '../../infrastructure/auth/use-auth'
 import { normalizeApiError, type ApiError } from '../../infrastructure/http/api-client'
 import {
   fetchStoreIdentity,
+  STORE_IDENTITY_UPDATED,
   updateStoreIdentity,
   type StoreIdentityView,
 } from '../../services/platform/api'
-import { CustomPageRecipe } from '../../shared/template-kit/recipes/custom-page-recipe'
-import { ContentMediaSelect } from '../../shared/content/content-media-select'
+import { SettingsFormLayout } from './settings-form-layout'
+import { IdentityMediaField } from './identity-media-field'
 import { useCurrentTranslate, useI18n } from '../../shared/contexts/i18n-context'
 import { localizeApiError } from '../../shared/i18n/api-error'
 import { FormSubmitToolbar } from '../../shared/components/form-submit-toolbar'
@@ -28,7 +29,6 @@ type Values = {
   logoDark: string
   logoLight: string
   logoPrimary: string
-  reason: string
   seoDescription: string
   seoTitle: string
   socialShareAssetId: string
@@ -50,6 +50,15 @@ export const StoreIdentityPage = () => {
   const [form] = Form.useForm<Values>()
   const [identity, setIdentity] = useState<StoreIdentityView | null>(null)
   const [loading, setLoading] = useState(canRead)
+  const [unavailableMedia, setUnavailableMedia] = useState<string[]>([])
+  const [mediaRetry, setMediaRetry] = useState(0)
+  const onMediaAvailability = useCallback((id: string, available: boolean) => {
+    setUnavailableMedia((previous) => {
+      if (available === !previous.includes(id)) return previous
+      return available ? previous.filter((field) => field !== id) : [...previous, id]
+    })
+  }, [])
+  const [uploading, setUploading] = useState(false)
   const [saving, setSaving] = useState(false)
   const mutationLock = useRef(false)
   const alive = useRef(true)
@@ -73,7 +82,6 @@ export const StoreIdentityPage = () => {
         logoDark: logos?.get('dark') ?? '',
         logoLight: logos?.get('light') ?? '',
         logoPrimary: logos?.get('primary') ?? '',
-        reason: '',
         seoDescription: value?.seo.description ?? '',
         seoTitle: value?.seo.title ?? '',
         socialShareAssetId: value?.socialShareAssetId ?? '',
@@ -121,7 +129,15 @@ export const StoreIdentityPage = () => {
   }
 
   const save = async (values: Values) => {
-    if (!canRead || !canWrite || loading || loadError || !alive.current || mutationLock.current)
+    if (
+      !canRead ||
+      !canWrite ||
+      loading ||
+      loadError ||
+      !alive.current ||
+      uploading ||
+      mutationLock.current
+    )
       return
     mutationLock.current = true
     setSaving(true)
@@ -142,7 +158,7 @@ export const StoreIdentityPage = () => {
         expectedVersion: identity?.version ?? null,
         faviconAssetId: optional(values.faviconAssetId),
         logoAssets,
-        reason: values.reason,
+        reason: '',
         seo: { description: values.seoDescription, title: values.seoTitle },
         socialShareAssetId: optional(values.socialShareAssetId),
         storefrontName: values.storefrontName,
@@ -150,6 +166,9 @@ export const StoreIdentityPage = () => {
       })
       if (!alive.current) return
       apply(saved)
+      window.dispatchEvent(
+        new CustomEvent(STORE_IDENTITY_UPDATED, { detail: { displayName: saved.storefrontName } })
+      )
       void message.success(translateNow('Store details saved.'))
     } catch (cause) {
       if (!alive.current) return
@@ -163,8 +182,16 @@ export const StoreIdentityPage = () => {
     }
   }
 
+  const mediaFieldProps = {
+    writable: canWrite,
+    disabled: !canWrite || saving || uploading,
+    onUploading: setUploading,
+    onMediaAvailability,
+    retryVersion: mediaRetry,
+  }
+
   return (
-    <CustomPageRecipe title={t('Store details')}>
+    <SettingsFormLayout>
       {!canRead ? (
         <ForbiddenPage />
       ) : loading ? (
@@ -180,32 +207,28 @@ export const StoreIdentityPage = () => {
         />
       ) : (
         <div className="space-y-4">
-          <Typography.Text>
-            {identity
-              ? t('Published store details · version {version}', { version: identity.version })
-              : t('No store details saved')}
-          </Typography.Text>
-          {identity?.inclusion?.live || identity?.inclusion?.candidate ? (
-            <details>
-              <summary>{t('Version details')}</summary>
-              <Space orientation="vertical">
-                {identity.inclusion.live ? (
-                  <Typography.Text>
-                    {t('Deployment history includes this version.')}
-                  </Typography.Text>
-                ) : null}
-                {identity.inclusion.candidate ? (
-                  <Typography.Text>{t('Included in a private preview candidate.')}</Typography.Text>
-                ) : null}
-              </Space>
-            </details>
-          ) : null}
+          {!identity ? <Alert type="info" showIcon title={t('No store details saved')} /> : null}
           {error ? (
             <Alert
               type="error"
               showIcon
               title={t('Store details could not be saved')}
-              description={localizeApiError(error, t)}
+              description={
+                backlinks.length ? (
+                  <Space orientation="vertical">
+                    {t('Change the logo in these designs before replacing it here.')}
+                    <Space wrap>
+                      {backlinks.map((backlink, index) => (
+                        <Link key={backlink.id} to={backlink.href}>
+                          {t('Open design {number}', { number: index + 1 })}
+                        </Link>
+                      ))}
+                    </Space>
+                  </Space>
+                ) : (
+                  localizeApiError(error, t)
+                )
+              }
               action={
                 <Popconfirm
                   title={t('Reload and discard local edits')}
@@ -221,28 +244,12 @@ export const StoreIdentityPage = () => {
               }
             />
           ) : null}
-          {backlinks.length ? (
-            <Alert
-              type="warning"
-              showIcon
-              title={t('Repair mutable Theme drafts before changing this Logo source.')}
-              description={
-                <Space wrap>
-                  {backlinks.map((backlink) => (
-                    <Link key={backlink.id} to={backlink.href}>
-                      {t('Repair {item}', { item: backlink.id })}
-                    </Link>
-                  ))}
-                </Space>
-              }
-            />
-          ) : null}
           <Form
             form={form}
             layout="vertical"
-            className="space-y-4 pb-20"
+            className="space-y-4"
             onFinish={(values) => void save(values)}
-            disabled={!canWrite || saving}
+            disabled={!canWrite || saving || uploading}
             scrollToFirstError={FORM_ERROR_SCROLL_OPTIONS}
           >
             <Card
@@ -270,61 +277,60 @@ export const StoreIdentityPage = () => {
               <Form.Item name="seoDescription" label={t('SEO description')}>
                 <Input.TextArea maxLength={320} readOnly={!canWrite} />
               </Form.Item>
-              {canWrite ? (
-                <Form.Item
-                  name="reason"
-                  label={t('Notes (optional)')}
-                  rules={[{ max: 500 }]}
-                  className="!mb-0"
-                >
-                  <Input maxLength={500} />
-                </Form.Item>
-              ) : null}
             </Card>
             <Card
               title={t('Shared brand assets')}
               classNames={{ body: FORM_CARD_BODY_WIDTH_CLASS_NAME.compact }}
             >
+              {unavailableMedia.length > 0 ? (
+                <Alert
+                  className="mb-4"
+                  type="error"
+                  showIcon
+                  title={t('Media could not be loaded')}
+                  action={
+                    <Button
+                      disabled={saving || uploading}
+                      onClick={() => setMediaRetry((attempt) => attempt + 1)}
+                    >
+                      {t('Retry')}
+                    </Button>
+                  }
+                />
+              ) : null}
               <Form.Item name="logoPrimary" label={t('Primary Logo')} rules={[{ required: true }]}>
-                <ContentMediaSelect source="identity" disabled={!canWrite || saving} />
+                <IdentityMediaField {...mediaFieldProps} />
               </Form.Item>
               <Form.Item name="logoLight" label={t('Light Logo')}>
-                <ContentMediaSelect source="identity" allowClear disabled={!canWrite || saving} />
+                <IdentityMediaField {...mediaFieldProps} allowClear />
               </Form.Item>
               <Form.Item name="logoDark" label={t('Dark Logo')}>
-                <ContentMediaSelect source="identity" allowClear disabled={!canWrite || saving} />
+                <IdentityMediaField {...mediaFieldProps} allowClear />
               </Form.Item>
               <Form.Item name="logoCompact" label={t('Compact Logo')}>
-                <ContentMediaSelect source="identity" allowClear disabled={!canWrite || saving} />
+                <IdentityMediaField {...mediaFieldProps} allowClear />
               </Form.Item>
               <Form.Item name="faviconAssetId" label={t('Favicon')}>
-                <ContentMediaSelect source="identity" allowClear disabled={!canWrite || saving} />
+                <IdentityMediaField {...mediaFieldProps} allowClear />
               </Form.Item>
               <Form.Item name="socialShareAssetId" label={t('Social-share image')}>
-                <ContentMediaSelect source="identity" allowClear disabled={!canWrite || saving} />
+                <IdentityMediaField {...mediaFieldProps} allowClear />
               </Form.Item>
-              {canWrite ? (
-                <Typography.Paragraph type="secondary" className="!mb-0">
-                  {t(
-                    'Saving creates a published source version for the next store preview. Existing storefront versions stay unchanged.'
-                  )}
-                </Typography.Paragraph>
-              ) : null}
             </Card>
             {canWrite ? (
               <FormSubmitToolbar
                 submitLabel={t('Save identity')}
                 submitHtmlType="submit"
                 submitLoading={saving}
-                submitDisabled={saving}
+                submitDisabled={saving || uploading}
                 resetLabel={t('Reset changes')}
-                resetDisabled={saving}
+                resetDisabled={saving || uploading}
                 onReset={reset}
               />
             ) : null}
           </Form>
         </div>
       )}
-    </CustomPageRecipe>
+    </SettingsFormLayout>
   )
 }

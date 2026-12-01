@@ -236,7 +236,7 @@ export const AuditPage = () => {
   )
 
   return (
-    <CustomPageRecipe title={t('Audit trail')}>
+    <CustomPageRecipe title={t('Activity log')}>
       <Card variant="borderless" styles={{ body: { padding: 0 } }}>
         <div className="p-4" style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}>
           <TemplateListFilterForm<AuditFilterValues>

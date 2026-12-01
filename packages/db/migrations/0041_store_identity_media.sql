@@ -1,0 +1,8 @@
+CREATE TABLE store_identity_media (
+  id TEXT PRIMARY KEY NOT NULL,
+  r2_key TEXT NOT NULL UNIQUE,
+  alt_text TEXT NOT NULL,
+  width INTEGER NOT NULL CHECK (width BETWEEN 1 AND 16384),
+  height INTEGER NOT NULL CHECK (height BETWEEN 1 AND 16384),
+  created_at TEXT NOT NULL
+);

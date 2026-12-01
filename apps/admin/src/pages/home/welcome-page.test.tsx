@@ -86,28 +86,28 @@ describe('WelcomePage setup guide', () => {
     ).toBe('true')
     expect(screen.getByRole('img', { name: 'Needs action' })).toBeTruthy()
     expect(
-      screen.getByRole('link', { name: 'Go to Commercial settings' }).getAttribute('href')
+      screen.getByRole('link', { name: 'Go to Business settings' }).getAttribute('href')
     ).toBe('/settings/launch?from=setup-guide#sales')
-    expect(screen.queryByRole('link', { name: 'Go to Contact settings' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Go to Contact information' })).toBeNull()
     expect(
-      (await screen.findByRole('link', { name: 'Go to Store identity' })).getAttribute('href')
+      (await screen.findByRole('link', { name: 'Go to Store details' })).getAttribute('href')
     ).toBe('/settings/identity?from=setup-guide')
     fireEvent.click(screen.getByText('5. Storefront and policies'))
     expect(screen.getByRole('link', { name: 'Go to Policies' }).getAttribute('href')).toBe(
       '/settings/policies?from=setup-guide'
     )
     fireEvent.click(screen.getByText('2. Prepare products'))
-    expect(screen.getByRole('link', { name: 'Go to Collections' }).getAttribute('href')).toBe(
+    expect(screen.getByRole('link', { name: 'Go to Product collections' }).getAttribute('href')).toBe(
       '/catalog/collections?from=setup-guide'
     )
     expect(screen.getByRole('link', { name: 'Go to Pages' }).getAttribute('href')).toBe(
       '/content/pages?from=setup-guide'
     )
-    expect(screen.getByRole('link', { name: 'Go to Navigation' }).getAttribute('href')).toBe(
+    expect(screen.getByRole('link', { name: 'Go to Navigation menus' }).getAttribute('href')).toBe(
       '/storefront/navigation?from=setup-guide'
     )
     expect(
-      screen.getByRole('link', { name: 'Go to Themes and preview' }).getAttribute('href')
+      screen.getByRole('link', { name: 'Go to Store design' }).getAttribute('href')
     ).toBe('/storefront/themes?from=setup-guide')
     expect(
       screen.getByText(
@@ -127,7 +127,7 @@ describe('WelcomePage setup guide', () => {
 
     fireEvent.click(screen.getByText('1. Basics and contacts'))
     expect(
-      (await screen.findByRole('link', { name: 'Go to Store identity' })).getAttribute('href')
+      (await screen.findByRole('link', { name: 'Go to Store details' })).getAttribute('href')
     ).toBe('/admin/settings/identity?from=setup-guide')
   })
 
@@ -143,12 +143,12 @@ describe('WelcomePage setup guide', () => {
     renderGuide()
 
     expect(await screen.findByText('Setup destinations could not be loaded')).toBeTruthy()
-    expect(screen.queryByRole('link', { name: 'Go to Store identity' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Go to Store details' })).toBeNull()
     fail = false
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Retry' })))
     fireEvent.click(screen.getByText('1. Basics and contacts'))
     await waitFor(() =>
-      expect(screen.getByRole('link', { name: 'Go to Store identity' })).toBeTruthy()
+      expect(screen.getByRole('link', { name: 'Go to Store details' })).toBeTruthy()
     )
   })
 
@@ -223,7 +223,7 @@ describe('WelcomePage setup guide', () => {
       expect.stringContaining('Turnstile configuration'),
       expect.stringContaining('Backup configuration'),
     ])
-    expect(screen.queryByRole('link', { name: 'Go to Commercial settings' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Go to Business settings' })).toBeNull()
   })
 
   it('keeps every action beside its check or manual task instead of the step description', async () => {
@@ -272,7 +272,7 @@ describe('WelcomePage setup guide', () => {
     renderGuide()
 
     expect(
-      (await screen.findByRole('link', { name: 'Go to Shipping settings' })).getAttribute('href')
+      (await screen.findByRole('link', { name: 'Go to Shipping' })).getAttribute('href')
     ).toBe('/settings/shipping?from=setup-guide')
     expect(screen.getByRole('link', { name: 'Go to Payments' }).getAttribute('href')).toBe(
       '/settings/launch?from=setup-guide#payment'
@@ -302,7 +302,7 @@ describe('WelcomePage setup guide', () => {
         'Default configuration has not been confirmed. Review and save commercial settings.'
       )
     ).toBeTruthy()
-    expect(screen.queryByRole('link', { name: 'Go to Commercial settings' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Go to Business settings' })).toBeNull()
   })
 
   it('keeps permitted guidance without requesting checks when settings access is absent', async () => {
@@ -320,8 +320,8 @@ describe('WelcomePage setup guide', () => {
 
     fireEvent.click(screen.getByText('2. Prepare products'))
     expect(await screen.findByRole('link', { name: 'Go to Products' })).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'Go to Collections' })).toBeTruthy()
-    expect(screen.queryByRole('link', { name: 'Go to Contact settings' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Go to Product collections' })).toBeTruthy()
+    expect(screen.queryByRole('link', { name: 'Go to Contact information' })).toBeNull()
     expect(screen.getByText('Setup checks are not authorized.')).toBeTruthy()
     expect(checkRequests).toBe(0)
   })
@@ -335,9 +335,9 @@ describe('WelcomePage setup guide', () => {
     renderGuide(['settings.read', 'identity.read', 'policies.read'])
 
     fireEvent.click(screen.getByText('1. Basics and contacts'))
-    expect(await screen.findByRole('link', { name: 'Go to Store identity' })).toBeTruthy()
+    expect(await screen.findByRole('link', { name: 'Go to Store details' })).toBeTruthy()
     fireEvent.click(screen.getByText('5. Storefront and policies'))
     expect(screen.getByRole('link', { name: 'Go to Policies' })).toBeTruthy()
-    expect(screen.queryByRole('link', { name: 'Go to Collections' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Go to Product collections' })).toBeNull()
   })
 })

@@ -108,7 +108,7 @@ export const ThemesPage = () => {
 
   return (
     <CustomPageRecipe
-      title={t('Storefront themes')}
+      title={t('Store design')}
       extra={
         !loading && !error && canWrite && themes.length > 0 ? (
           <Button type="primary" icon={<PlusOutlined aria-hidden />} onClick={() => openCreate()}>

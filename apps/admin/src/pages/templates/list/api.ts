@@ -1,7 +1,8 @@
+// The Shoppp HTTP client already supplies the /api prefix.
 import { apiClient } from '../../../infrastructure/http/api-client'
 
 export const fetchRuleList = async (filters: RuleListFilters): Promise<RuleListResponse> => {
-  const response = await apiClient.get<RuleListResponse>('/api/template/rules', {
+  const response = await apiClient.get<RuleListResponse>('/template/rules', {
     params: {
       name: filters.name,
       status: filters.status,

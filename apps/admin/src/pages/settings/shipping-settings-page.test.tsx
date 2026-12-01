@@ -4,6 +4,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from '@rstest/core'
 import { HttpResponse, http } from 'msw'
 import { setupServer } from 'msw/node'
+import { MemoryRouter } from 'react-router-dom'
 
 import { AuthTestProvider } from '../../test/auth-context-fixture'
 import { ThemeProvider } from '../../shared/contexts/theme-context'
@@ -90,7 +91,7 @@ describe('ShippingSettingsPage', () => {
       </AuthTestProvider>
     )
 
-    expect(screen.getByRole('heading', { level: 4, name: 'Shipping settings' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 4, name: 'Shipping' })).toBeTruthy()
     expect(screen.getAllByRole('heading', { level: 4 })).toHaveLength(1)
     expect(
       screen.queryByText('Country zones, flat or weight-based rates, thresholds, and eligibility.')
@@ -99,20 +100,18 @@ describe('ShippingSettingsPage', () => {
     await waitFor(() => expect(screen.getByText('North America')).toBeTruthy())
     expect(screen.getByText('US')).toBeTruthy()
     expect(screen.getByText('CA')).toBeTruthy()
-    expect(screen.getByText(/Tracked ground · flat · 900 USD/)).toBeTruthy()
+    expect(screen.getByText('Tracked ground · Flat rate · $9.00')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     await waitFor(() => expect(screen.getByText('Edit shipping zone')).toBeTruthy())
-    expect(screen.getByLabelText('Country allowlist')).toBeTruthy()
+    expect(screen.getByLabelText('Countries or regions')).toBeTruthy()
     expect(screen.getAllByLabelText('Price (minor units)')[0]).toBeTruthy()
     expect(screen.getAllByLabelText('Free threshold')[0]).toBeTruthy()
     expect(screen.getAllByLabelText('Minimum grams')[0]).toBeTruthy()
     expect(screen.getAllByLabelText('Maximum grams')[0]).toBeTruthy()
     expect(screen.getByLabelText('Change reason')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy()
-    const boundary = screen.getByText(
-      'Saving updates shipping options and rates for new checkout requests in the current environment.'
-    )
+    const boundary = screen.getByText('New checkouts will use these shipping options and rates.')
     expect(boundary.closest('.ant-drawer')).toBeTruthy()
     expect(document.querySelector('.ant-drawer-content-wrapper')?.getAttribute('style')).toContain(
       '720px'
@@ -121,6 +120,56 @@ describe('ShippingSettingsPage', () => {
     expect(screen.getAllByLabelText('Price (minor units)')).toHaveLength(2)
   })
 
+  it('filters by zone name and status, then clears the filters without losing either zone', async () => {
+    server.use(
+      http.get('*/admin/settings/shipping', () =>
+        HttpResponse.json({
+          data: [zone, { ...zone, id: 'zone_europe', name: 'Northern Europe', status: 'disabled' }],
+        })
+      )
+    )
+    renderInLocale(
+      <AuthTestProvider permissions={['settings.read']}>
+        <ThemeProvider>
+          <ShippingSettingsPage />
+        </ThemeProvider>
+      </AuthTestProvider>
+    )
+    await screen.findByText('Northern Europe')
+    fireEvent.change(screen.getByLabelText('Zone name'), { target: { value: ' north ' } })
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Status' }))
+    fireEvent.click(
+      within(document.querySelector('.ant-select-dropdown') as HTMLElement).getByText('disabled', {
+        selector: '.ant-select-item-option-content',
+      })
+    )
+    fireEvent.click(screen.getByRole('button', { name: /^(loading )?Search$/ }))
+    await waitFor(() => expect(screen.queryByText('North America')).toBeNull())
+    expect(await screen.findByText('Northern Europe')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }))
+    expect(await screen.findByText('North America')).toBeTruthy()
+  })
+  it('does not read the shipping directory or offer writes without settings.read', async () => {
+    let reads = 0
+    server.use(
+      http.get('*/admin/settings/shipping', () => {
+        reads += 1
+        return HttpResponse.json({ data: [] })
+      })
+    )
+    renderInLocale(
+      <AuthTestProvider permissions={['settings.write']}>
+        <ThemeProvider>
+          <MemoryRouter>
+            <ShippingSettingsPage />
+          </MemoryRouter>
+        </ThemeProvider>
+      </AuthTestProvider>
+    )
+    expect(await screen.findByText('Access denied')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'New zone' })).toBeNull()
+    expect(reads).toBe(0)
+  })
   it('submits the complete reasoned update with an idempotency key', async () => {
     let submitted: UpsertShippingZoneRequest | undefined
     let idempotencyKey: string | null = null
@@ -172,7 +221,7 @@ describe('ShippingSettingsPage', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Add shipping method' }))
     expect(screen.getAllByLabelText('Price (minor units)')).toHaveLength(3)
-    fireEvent.click(screen.getByRole('button', { name: 'Reset' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Reset' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }))
     expect(await screen.findByDisplayValue(zone.methods[1]!.name)).toBeTruthy()
     expect(screen.getAllByLabelText('Price (minor units)')).toHaveLength(2)
@@ -228,9 +277,7 @@ describe('ShippingSettingsPage', () => {
     fireEvent.transitionEnd(wrapper)
     await waitFor(() => expect(document.querySelector('.ant-drawer')).toBeNull())
     const success = document.querySelector('.ant-modal-confirm-success') as HTMLElement
-    expect(within(success).getAllByText('Shipping zone saved and audited.').length).toBeGreaterThan(
-      0
-    )
+    expect(within(success).getAllByText('Shipping zone saved.').length).toBeGreaterThan(0)
     fireEvent.click(within(success).getByRole('button', { name: 'Confirm' }))
     expect(reads).toBe(2)
     failRead = false
@@ -257,8 +304,10 @@ describe('ShippingSettingsPage', () => {
     )
     await screen.findByText('North America')
     fireEvent.click(screen.getByRole('button', { name: 'New zone' }))
-    fireEvent.change(screen.getByLabelText('Zone name'), { target: { value: 'New area' } })
-    const country = screen.getByRole('combobox', { name: 'Country allowlist' })
+    fireEvent.change(within(screen.getByRole('dialog')).getByLabelText('Zone name'), {
+      target: { value: 'New area' },
+    })
+    const country = screen.getByRole('combobox', { name: 'Countries or regions' })
     fireEvent.change(country, { target: { value: 'us' } })
     fireEvent.keyDown(country, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13 })
     fireEvent.blur(country)

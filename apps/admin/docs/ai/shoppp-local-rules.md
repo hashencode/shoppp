@@ -154,50 +154,127 @@
 
 ## 7. 商家术语表
 
-面向老板的菜单、标题、字段、按钮和提示使用右列说法，不出现左列的工程概念。菜单名、面包屑和页面标题使用同一个词。
+菜单分组、入口名称及逐页版式见[业务映射](business-map.yaml)。同一菜单入口的菜单名、路由标题、可见面包屑末段和页头共用一个翻译键，切换中英文后各自保持一致。详情和表单可以用实际订单号、对象名称或“新建商品”等操作作为页头，面包屑中的父入口沿用菜单名。
 
 | 不再使用 | 改为 |
 | --- | --- |
-| 标识（slug） | 网址后缀（根据名称自动生成，可改） |
-| 分类标识（逗号分隔输入） | 标签（标签选择器） |
+| 标识、标识（slug） | 网址后缀。新建时按第 3 节根据名称建议，可修改 |
+| 分类标识、分类标识（逗号分隔输入） | 标签。使用标签选择器 |
 | 已启用的配送方式 ID | 可用配送方式（显示名称） |
 | 体验草稿 | 装修方案 |
 | 已批准的主题包、平台契约、配置结构 | 主题（只显示名称和版本） |
 | 已发布数据、关联已发布资源 | 不出现（系统自动处理） |
-| 构建正式预览、已认证预览、批准已保存的装修 | 发布 |
-| 备注（选填） | 默认不显示；只在高风险动作的确认弹窗里询问原因（见第 3 节） |
-| Shoppp Operations | 店铺名称 |
+| 构建正式预览、打开已认证预览、已认证预览、批准已保存的装修 | 发布 |
+| 备注（选填） | 普通保存省略备注。已有追溯要求的动作在确认时收集原因，同一次发布中的批准和发布复用用户填写的理由（见第 3 节） |
+| Shoppp Operations | 展示已保存的店铺名称。未填写或无权读取时使用通用的“店铺后台” |
+| 商业仪表盘 | 首页 |
+| 发货与履约 | 发货 |
 | 商品目录 | 商品 |
+| 商品集合 | 商品系列 |
+| 评价审核 | 评价 |
+| 订单收入报表 | 收入报表 |
+| 店面主题 | 店铺装修 |
 | 商业设置 | 经营设置 |
 | 店铺身份 | 店铺资料 |
-| 自动化恢复 | 任务恢复 |
+| 联系方式设置 | 联系信息 |
+| 配送设置 | 配送 |
+| 用户与邀请 | 员工 |
+| 角色与权限 | 角色权限 |
+| 审计记录、审计日志 | 操作记录 |
+| 自动任务恢复、自动化恢复 | 任务恢复 |
 | 导航 | 导航菜单 |
 
-技术 ID、诊断码、内部状态名不作为页面正文；恢复确需的识别信息放在可展开详情里（见第 4 节）。
+页面审计对中文译文逐句检查禁用词：`ID`、`契约`、`快照`、`候选`、`绑定`、`实例`；另检查整条译文与上表旧名称相同的情况。
+
+表中的入口改名针对相应业务对象。例如订单页仍可显示“履约状态”，员工表单仍使用“角色”字段。真实订单号、运单号保留原值。恢复操作确需的技术编号或诊断码放在可展开的详情里，按第 4 节说明恢复动作。
 
 ## 8. 页面版式
 
-每个页面必须且只能选一种版式，并对照模板示例页实现。
+每个商家业务页面选一种主版式。列表中的编辑抽屉单独按 P2 验收，独立编辑地址按 P3 验收。登录、账号激活和密码找回沿用认证页模板。下表路径属于固定模板的对照环境。
+
+新建页面和改造旧页时，从商家的实际入口逐个判断新建、编辑、查看、审核等动作。根据动作所需空间、需要保留的列表上下文和完成后的去处，按 `development-rules.md` §3.1 选择或复用容器。例如，编排政策长正文使用独立页，从列表核对某一版本使用抽屉，批准前在抽屉内确认。迁移入口时核对已有直链仍能打开原记录或版本，返回时能继续原任务。
 
 | 版式 | 实现 | 对照的模板示例页 |
 | --- | --- | --- |
 | P1 标准列表 | `StandardListPageRecipe` | `/template/list/table` |
 | P2 抽屉表单 | `CrudFormDrawerRecipe`（720px） | `/template/form/overlay` |
 | P3 独立表单页 | `BasicCrudFormRecipe`；多卡片时对照高级表单 | `/template/list/table/form`、`/template/form/advanced-form` |
-| P4 设置页 | `BasicCrudFormRecipe` 固定编辑态、无返回按钮 | `/template/list/table/form` |
+| P4 设置页 | `SettingsFormLayout` 从路由取标题。页面持有表单并复用 `FormSubmitToolbar`，保存后留在原页 | `/template/list/table/form`（卡片与操作区） |
 | P5 详情页 | 只读表单或详情模板 | `/template/profile/basic` |
 | P6 仪表盘 | 指标卡 + 图表卡 | `/template/dashboard/analysis` |
-| P7 工作区 | `CustomPageRecipe`，必须登记在第 9 节 | 无 |
+| P7 工作区 | 导航和主题库使用 `CustomPageRecipe`，全屏编辑器使用独立外壳，按第 9 节登记 | 无对应的整页模板 |
 
-- 表单一律单列；多个分组用多张卡片上下排列，不做双列。商品表单的卡片顺序为：基本信息 → 商品图片 → 规格与价格 → 销售设置（状态、商品系列、标签）→ 搜索引擎展示（2026-11-27 用户决定）。
+- 商品表单使用单列，依次排列基本信息、商品图片、规格与价格、销售设置（状态、商品系列、标签）和搜索引擎展示。其他普通表单按语义分组纵向排列。角色独立页的权限树、导航工作区的结构树按第 5 节处理宽窄布局。
 - 设置页（P4）：一项设置一页，标题与菜单名一致；页头不放说明副标题和额外链接；保存、重置放在模板的底部操作区，不与提示文字重叠；没有数据时显示可直接填写的空表单，不显示“尚未保存”之类的状态行。
+- 表单按模板留出组标题、字段和操作区之间的间距，字段标签紧邻对应控件。含重复条目时，行内编辑、移动和删除跟随所属条目，整组添加操作放在组边界。验收这类表单时，在支持的窗口宽度填入两条可区分的记录，从实际入口操作其中一条，核对长标签换行后仍能辨认按钮归属，字段和按钮均可用。
 
 ## 9. 自定义页例外清单
 
-只有下列页面可以使用 P7 工作区。新增例外须先写入本表并说明为什么前六种版式都不适用。
+只有下列三个工作区已登记。例外按文件匹配，专用 CSS 也须列出路径。迁移入口或移动文件时同步更新本表。新增例外须说明该任务为何需要工作区。
 
-| 页面 | 原因 |
+| 页面 | 文件（相对 `apps/admin`） | 原因 |
+| --- | --- | --- |
+| 导航菜单编辑 | `src/pages/storefront/navigation-page.tsx`、`src/pages/storefront/navigation-page.css` | 左侧菜单结构、右侧选中项表单，属于第 5 节“结构选择＋详情编辑” |
+| 店铺装修（主题库） | `src/pages/storefront/themes-page.tsx` | 当前主题卡片和装修方案列表共同构成装修入口 |
+| 店铺装修编辑器 | `src/pages/storefront/theme-editor/visual-editor-page.tsx`、`src/pages/storefront/theme-editor/workspace.css` | 编辑时需同时操作画布、区块树和检查器。C1 的全屏路由独立于商家菜单 |
+
+## 10. 固定模板的共享代码差异
+
+A3 以 `codex-admin-quick-start@f2a9698` 的已提交内容为准。下表列出同名但内容不同的共享文件，测试与其保护的本地行为列在一起。来源文件的 SHA-256 见 [模板清单](../../../../tools/admin-template-manifest.json)。
+
+| 相对 `src/shared/` 的文件 | 保留原因 |
 | --- | --- |
-| 导航菜单编辑 | 左侧菜单结构、右侧选中项表单，属于第 5 节“结构选择＋详情编辑” |
-| 主题库 | 主题卡片网格与装修方案列表，不是表格或表单 |
-| 店铺装修编辑器 | 全屏画布、区块树和检查器，按 THEME-E2 计划实现 |
+| `components/draggable-table.tsx` | 拖拽手柄按当前语言命名；同步父组件的新数据，并保留连续拖拽顺序，符合本仓 React Hooks 检查。 |
+| `components/file-picker.browser.test.tsx`、`components/file-picker.test.tsx`、`components/file-picker.tsx` | 原始文件选择与出错后即时切换语言 |
+| `components/file-preview-pdf-compat.browser.test.tsx`、`components/file-preview-pdf-content.tsx`、`components/file-preview-pdf-load-error.test.tsx`、`components/file-preview-video-load-error.test.tsx`、`components/file-preview.browser.test.tsx`、`components/file-preview.test.tsx`、`components/file-preview.tsx` | 本地反馈上下文、中英文媒体提示与 PDF 框架的文件标题 |
+| `components/form-page-header.tsx`、`components/form-submit-toolbar.tsx`、`components/list-search-settings-dropdown.tsx`、`components/list-toolbar-actions.tsx`、`components/route-error-boundary.tsx` | 后台语言、按钮与无障碍名称 |
+| `components/list-excel-actions.tsx` | 导入导出及上传触发器使用当前语言 |
+| `components/permission-guard.tsx` | 服务端会话权限及本地禁止访问页 |
+| `components/query-state-block.tsx` | 按中英文恢复动作区分主次按钮 |
+| `components/remote-search-select.test.tsx`、`components/remote-search-select.tsx` | 受控空值、未受控选中项与中英文反馈 |
+| `components/sort-action-group.tsx` | 业务提供无障碍名称、禁用状态及移除确认 |
+| `components/upload-file-validation.ts` | 保留通配符及移动端无 MIME 图片选择 |
+| `components/upload-form-item.browser.test.tsx`、`components/upload-form-item.test.tsx`、`components/upload-form-item.tsx` | 上传和替换失败时保留原字段值；错误、文件名和操作名称跟随后台语言 |
+| `components/upload-presentation.tsx` | 后台语言及卡片图标的业务动作名称 |
+| `components/video-player.test.tsx`、`components/video-player.tsx` | 视频的语言切换和播放位置 |
+| `hooks/use-standard-pagination.test.ts`、`hooks/use-standard-pagination.ts` | 分页选项本地化及 API 分页上限 |
+| `layout/app-shell.test.tsx`、`layout/app-shell.tsx` | 店铺导航、服务端权限、账户及开店指南 |
+| `template-kit/form/form-validation-scroll.test.ts`、`template-kit/form/form-validation-scroll.ts` | 区分表单校验与其他请求异常，保留原始拒绝值 |
+| `template-kit/form/index.ts` | 导出业务日期先后顺序校验 |
+| `template-kit/form/template-form-state-gate.test.tsx`、`template-kit/form/template-form-state-gate.tsx` | 本地会话权限、错误码和国际化 |
+| `template-kit/hooks/use-crud-form-navigation.ts` | 只读列表允许无表单路由 |
+| `template-kit/hooks/use-form-mode-access.test.ts`、`template-kit/hooks/use-form-mode-access.ts` | 使用实际业务的表单读写键与授权集合 |
+| `template-kit/list/modal-list-rules.ts`、`template-kit/list/standard-list-pagination.ts` | 分页选项与后台语言一致 |
+| `template-kit/list/template-list-content.test.tsx`、`template-kit/list/template-list-content.tsx`、`template-kit/list/template-list-filter-form.test.tsx`、`template-kit/list/template-list-filter-form.tsx` | 列表状态、筛选、重试与远程选择的本地化 |
+| `template-kit/list/use-template-list-controller.loop.test.tsx`、`template-kit/recipes/modal-list-page-recipe.test.tsx` | 使用本地 App 反馈上下文 |
+| `template-kit/list/use-template-list-controller.test.tsx`、`template-kit/list/use-template-list-controller.ts` | 同查询刷新失败保留旧行，查询变化清除旧行 |
+| `template-kit/recipes/crud-form-drawer-recipe.browser.test.tsx`、`template-kit/recipes/crud-form-drawer-recipe.test.tsx`、`template-kit/recipes/crud-form-drawer-recipe.tsx` | 抽屉内保留业务草稿，按当前语言显示 ApiError 和操作确认 |
+| `template-kit/recipes/crud-form-save-refresh-regression.test.tsx` | 跨组件保存与重新读取，按本机会话、错误及结果反馈验收 |
+| `template-kit/recipes/custom-page-recipe.test.tsx` | 不同页面状态下共享标题唯一 |
+| `template-kit/recipes/modal-list-page-recipe.tsx`、`template-kit/recipes/standard-list-page-recipe.test.tsx`、`template-kit/recipes/standard-list-page-recipe.tsx` | 业务筛选与内嵌工具、权限、分页和重读失败状态 |
+| `template-kit/specs/crud-form-drawer-spec.ts` | 保留后端结构化 ApiError |
+| `template-kit/specs/standard-list-page-spec.ts` | 已应用筛选、只读列表与自定义表单导航 |
+| `types/roles.ts` | 后台角色由共享业务合同提供 |
+| `utils/download.test.ts` | 验证真实 Axios 错误映射及业务错误边界 |
+
+Shoppp 独有的共享代码如下（相对 `src/shared/`）：
+
+- `content/content-media-select.test.tsx`、`content/content-media-select.tsx`、`content/structured-content-editor.test.tsx`、`content/structured-content-editor.tsx`、`content/suggest-english-slug.ts`：内容区块编辑、商品媒体选择和英文网址后缀。
+- `contexts/i18n-context.test.tsx`、`contexts/i18n-context.tsx`：后台语言、持久化和语言切换。
+- `hooks/use-form-dialog.ts`：业务抽屉表单的状态。
+- `i18n/api-error.test.ts`、`i18n/api-error.ts`、`i18n/format-currency.ts`、`i18n/translations.ts`：中英文词条、错误映射和币种格式。
+- `layout/app-shell.browser.test.tsx`：店铺后台导航的真实浏览器回归。
+- `navigation/setup-guide-return.test.tsx`、`navigation/setup-guide-return.tsx`：完成编辑后返回开店指南。
+- `template-kit/dashboard/analysis-ui.tsx`：业务仪表盘的图表和指标展示。
+- `template-kit/form/date-order-rule.ts`：表单日期先后校验。
+- `utils/date-order.test.ts`、`utils/date-order.ts`、`utils/time-zones.test.ts`、`utils/time-zones.ts`：日期顺序和店铺时区。
+
+示例页以固定提交的独立模板开发服务作为可操作对照。Shoppp 的商家后台只挂载业务路由。本仓示例与上游的差异如下（相对 `src/pages/templates/`）。
+
+| 示例文件 | Shoppp 适配 |
+| --- | --- |
+| `form/api.ts`、`list/api.ts` | 请求使用本仓客户端的 `/api` 基址，避免重复路径。 |
+| `form/basic-form-page.tsx`、`form/overlay-form-page.tsx` | 从会话读取实际商品读写权限。 |
+| `form/step-form-page.tsx` | 显式导入本仓 Rstest 使用的 React。 |
+| `form/basic-form-page.test.tsx`、`form/overlay-form-page.test.tsx`、`list/table-query-page.test.tsx`、`list/table-query-page.browser.test.tsx` | 使用本仓会话权限、组件测试环境及本地反馈约定。 |
+| `form/advanced-form-page.test.tsx`、`form/step-form-page.test.tsx` | 本地独有回归，分别覆盖示例成对的有效日期与分步表单的错误恢复。 |

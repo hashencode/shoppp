@@ -113,6 +113,13 @@ describe("approved public storefront compilation", () => {
       "productStructuredData(routeSeo.value.product, liveRelease.site.origin)",
     );
     expect(publicSeo).toContain('pageContract.value?.indexing === "noindex"');
+    expect(publicSeo).toContain("ogImage: shareImage");
+    expect(publicSeo).toContain("twitterImage: shareImage");
+    const previewSeo = source
+      .split("if (activeExperienceSnapshot && previewOrigin) {")[1]
+      ?.split("</script>")[0];
+    expect(previewSeo).toContain('robots: "noindex, nofollow"');
+    expect(previewSeo).not.toContain("ogImage:");
     expect(publicSeo).not.toContain("Private preview");
   });
 

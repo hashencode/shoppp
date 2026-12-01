@@ -98,6 +98,7 @@ const ADMIN_ROUTE_PERMISSIONS: readonly AdminRoutePermission[] = [
     permission: "privacy.manage",
   },
   { method: "GET", path: "/admin/catalog/products", permission: "catalog.read" },
+  { method: "GET", path: "/admin/catalog/categories", permission: "catalog.read" },
   { method: "GET", path: "/admin/catalog/reviews", permission: "reviews.moderate" },
   { method: "GET", path: "/admin/catalog/reviews/:id", permission: "reviews.moderate" },
   {

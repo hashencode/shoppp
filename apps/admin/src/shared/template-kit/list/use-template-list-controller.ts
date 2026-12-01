@@ -1,3 +1,4 @@
+// Shoppp: Keep rows on a same-query refresh error and clear them when the query changes.
 import { App } from 'antd'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Dispatch, SetStateAction } from 'react'

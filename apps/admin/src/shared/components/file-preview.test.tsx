@@ -1,5 +1,6 @@
-import { render } from '../../test/render-with-app'
+// Shoppp: Use the admin locale, feedback context and the caller’s title for the PDF frame.
 import React from 'react'
+import { render } from '../../test/render-with-app'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, rstest } from '@rstest/core'
 import { Button } from 'antd'
@@ -7,7 +8,9 @@ import { FilePreview } from './file-preview'
 
 void React
 
+let throwPdfPageRender = false
 let pdfPageErrorMode: 'load' | 'render' | null = null
+const pdfDocumentLoadErrorCallbacks: Array<(error: Error) => void> = []
 
 rstest.mock('react-pdf', () => ({
   pdfjs: {
@@ -23,32 +26,39 @@ rstest.mock('react-pdf', () => ({
     file?: string
     onLoadError?: (error: Error) => void
     onLoadSuccess?: (result: { numPages: number }) => void
-  }) => (
-    <div data-testid="pdf-document">
-      {file?.includes('broken') ? (
-        <button type="button" onClick={() => onLoadError?.(new Error('load failed'))}>
-          模拟 PDF 加载失败
-        </button>
-      ) : (
-        <>
-          <button
-            type="button"
-            onClick={() => {
-              pdfPageErrorMode = file?.includes('page-load-error')
-                ? 'load'
-                : file?.includes('page-render-error')
-                  ? 'render'
-                  : null
-              onLoadSuccess?.({ numPages: 2 })
-            }}
-          >
-            模拟 PDF 加载完成
+  }) => {
+    if (onLoadError && !pdfDocumentLoadErrorCallbacks.includes(onLoadError)) {
+      pdfDocumentLoadErrorCallbacks.push(onLoadError)
+    }
+
+    return (
+      <div data-testid="pdf-document">
+        {file?.includes('broken') ? (
+          <button type="button" onClick={() => onLoadError?.(new Error('load failed'))}>
+            模拟 PDF 加载失败
           </button>
-          {children}
-        </>
-      )}
-    </div>
-  ),
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                throwPdfPageRender = file === '/render-error.pdf'
+                pdfPageErrorMode = file?.includes('page-load-error')
+                  ? 'load'
+                  : file?.includes('page-render-error')
+                    ? 'render'
+                    : null
+                onLoadSuccess?.({ numPages: 2 })
+              }}
+            >
+              模拟 PDF 加载完成
+            </button>
+            {children}
+          </>
+        )}
+      </div>
+    )
+  },
   Page: ({
     onLoadError,
     onRenderError,
@@ -61,23 +71,29 @@ rstest.mock('react-pdf', () => ({
     onRenderSuccess?: () => void
     pageNumber: number
     width: number
-  }) => (
-    <div data-testid={`pdf-page-${pageNumber}`} data-width={width}>
-      <button type="button" onClick={() => onRenderSuccess?.()}>
-        模拟第 {pageNumber} 页渲染完成
-      </button>
-      {pageNumber === 1 && pdfPageErrorMode === 'load' ? (
-        <button type="button" onClick={() => onLoadError?.(new Error('page load failed'))}>
-          模拟 PDF 页面加载失败
+  }) => {
+    if (throwPdfPageRender) {
+      throw new Error('render failed')
+    }
+
+    return (
+      <div data-testid={`pdf-page-${pageNumber}`} data-width={width}>
+        <button type="button" onClick={() => onRenderSuccess?.()}>
+          模拟第 {pageNumber} 页渲染完成
         </button>
-      ) : null}
-      {pageNumber === 1 && pdfPageErrorMode === 'render' ? (
-        <button type="button" onClick={() => onRenderError?.(new Error('page render failed'))}>
-          模拟 PDF 页面渲染失败
-        </button>
-      ) : null}
-    </div>
-  ),
+        {pageNumber === 1 && pdfPageErrorMode === 'load' ? (
+          <button type="button" onClick={() => onLoadError?.(new Error('page load failed'))}>
+            模拟 PDF 页面加载失败
+          </button>
+        ) : null}
+        {pageNumber === 1 && pdfPageErrorMode === 'render' ? (
+          <button type="button" onClick={() => onRenderError?.(new Error('page render failed'))}>
+            模拟 PDF 页面渲染失败
+          </button>
+        ) : null}
+      </div>
+    )
+  },
 }))
 
 rstest.mock('./video-player', () => ({
@@ -140,7 +156,9 @@ const originalAnchorClick = HTMLAnchorElement.prototype.click
 const originalWindowOpen = window.open
 
 beforeEach(() => {
+  throwPdfPageRender = false
   pdfPageErrorMode = null
+  pdfDocumentLoadErrorCallbacks.length = 0
   fetchedUrl = ''
   fetchedCredentials = undefined
   anchorClickCalled = 0
@@ -185,50 +203,26 @@ afterEach(() => {
 })
 
 describe('FilePreview', () => {
-  it('keeps one PDF loading indicator until the first page renders and resets on source change', async () => {
+  it('keeps the same PDF loading indicator until the first page renders', async () => {
     const view = render(<FilePreview open title="课件预览" source="/courseware.pdf" />)
+
     const loading = screen.getByRole('status')
     const viewport = loading.parentElement as HTMLElement
+    expect(viewport.style.backgroundColor).not.toBe('')
     expect(viewport.getAttribute('aria-busy')).toBe('true')
 
-    fireEvent.click(await screen.findByRole('button', { name: '模拟 PDF 加载完成' }))
+    await screen.findByRole('button', { name: '模拟 PDF 加载完成' })
     expect(screen.getAllByRole('status')).toEqual([loading])
+    fireEvent.click(screen.getByRole('button', { name: '模拟 PDF 加载完成' }))
+    expect(screen.getAllByRole('status')).toEqual([loading])
+
     fireEvent.click(screen.getByRole('button', { name: '模拟第 2 页渲染完成' }))
     expect(screen.getAllByRole('status')).toEqual([loading])
     fireEvent.click(screen.getByRole('button', { name: '模拟第 1 页渲染完成' }))
     expect(screen.queryByRole('status')).toBeNull()
     expect(viewport.getAttribute('aria-busy')).toBe('false')
-
     view.rerender(<FilePreview open title="课件预览" source="/updated.pdf" />)
     expect(screen.getByRole('status').parentElement?.getAttribute('aria-busy')).toBe('true')
-  })
-
-  it('keeps the PDF viewport and loading through native fetch, then exposes failure recovery', async () => {
-    Object.defineProperty(navigator, 'pdfViewerEnabled', { configurable: true, value: true })
-    let resolveFetch: ((response: Response) => void) | undefined
-    globalThis.fetch = (() =>
-      new Promise<Response>((resolve) => {
-        resolveFetch = resolve
-      })) as typeof fetch
-    render(<FilePreview open title="课件预览" source="/broken.pdf" />)
-    const loading = screen.getByRole('status')
-    const viewport = loading.parentElement
-
-    fireEvent.click(await screen.findByRole('button', { name: '模拟 PDF 加载失败' }))
-    expect(resolveFetch).toBeDefined()
-    expect(screen.getAllByRole('status')).toEqual([loading])
-    expect(loading.parentElement).toBe(viewport)
-
-    await act(async () => {
-      resolveFetch!({ ok: true, blob: async () => new Blob(['pdf']) } as Response)
-    })
-    const frame = await screen.findByTitle('课件预览')
-    expect(frame.parentElement).toBe(viewport)
-    expect(screen.queryByRole('status')).toBeNull()
-    fireEvent.error(frame)
-    expect(await screen.findByText('PDF 预览加载失败')).toBeTruthy()
-    expect(screen.getByRole('button', { name: /下载文件/ })).toBeTruthy()
-    expect(screen.queryByRole('status')).toBeNull()
   })
 
   it('classifies image from trusted MIME before the file name', async () => {
@@ -248,7 +242,7 @@ describe('FilePreview', () => {
     expect(windowOpenCalled).toBe(0)
   })
 
-  it('renders PDF pages responsively and keeps download after a renderer failure', async () => {
+  it('renders PDF pages responsively and falls back to native preview after a document failure', async () => {
     const view = render(
       <FilePreview title="课件预览" source="/courseware.pdf?token=1" fileName="课程讲义.PDF" />
     )
@@ -267,38 +261,203 @@ describe('FilePreview', () => {
         trigger={<Button>查看课件</Button>}
       />
     )
+    Object.defineProperty(navigator, 'pdfViewerEnabled', {
+      configurable: true,
+      value: true,
+    })
     fireEvent.click(screen.getByRole('button', { name: '查看课件' }))
-    fireEvent.click(await screen.findByRole('button', { name: '模拟 PDF 加载失败' }))
 
-    expect(await screen.findByText('PDF 预览加载失败')).toBeTruthy()
+    fireEvent.click(await screen.findByRole('button', { name: '模拟 PDF 加载失败' }))
+    const nativePreview = await screen.findByTitle('课件预览')
+    expect(fetchedUrl).toBe('/broken.pdf')
+    expect(fetchedCredentials).toBe('include')
+    expect(nativePreview.getAttribute('src')).toBe('blob:file-preview-test#toolbar=0&navpanes=0')
     expect(screen.getByRole('button', { name: /下载文件/ })).toBeTruthy()
+
+    fireEvent.error(nativePreview)
+    await waitFor(() => expect(screen.queryByTitle('课件预览')).toBeNull())
+    expect(screen.getByText('PDF 预览加载失败')).toBeTruthy()
   })
 
-  it('falls back through native preview after PDF page failures', async () => {
-    Object.defineProperty(navigator, 'pdfViewerEnabled', { configurable: true, value: true })
-    const view = render(
+  it('falls back only once when PDF rendering throws', async () => {
+    Object.defineProperty(navigator, 'pdfViewerEnabled', {
+      configurable: true,
+      value: true,
+    })
+    render(<FilePreview title="课件预览" source="/render-error.pdf" fileName="渲染异常.pdf" />)
+
+    fireEvent.click(screen.getByRole('button', { name: '预览' }))
+    fireEvent.click(await screen.findByRole('button', { name: '模拟 PDF 加载完成' }))
+
+    expect(await screen.findByTitle('课件预览')).toBeTruthy()
+    expect(screen.getAllByTitle('课件预览')).toHaveLength(1)
+  })
+
+  it('falls back after a PDF page fails to load following document success', async () => {
+    Object.defineProperty(navigator, 'pdfViewerEnabled', {
+      configurable: true,
+      value: true,
+    })
+    render(
       <FilePreview title="课件预览" source="/page-load-error.pdf" fileName="页面加载异常.pdf" />
     )
+
     fireEvent.click(screen.getByRole('button', { name: '预览' }))
     fireEvent.click(await screen.findByRole('button', { name: '模拟 PDF 加载完成' }))
     fireEvent.click(screen.getByRole('button', { name: '模拟 PDF 页面加载失败' }))
-    expect(await screen.findByTitle('课件预览')).toBeTruthy()
-    expect(fetchedCredentials).toBe('include')
 
-    view.rerender(
-      <FilePreview title="课件预览" source="/page-render-error.pdf" fileName="页面渲染异常.pdf" />
-    )
-    fireEvent.click(await screen.findByRole('button', { name: '模拟 PDF 加载完成' }))
-    fireEvent.click(screen.getByRole('button', { name: '模拟 PDF 页面渲染失败' }))
     expect(await screen.findByTitle('课件预览')).toBeTruthy()
   })
 
-  it('aborts a pending native fetch and falls back after the bounded timeout', async () => {
-    Object.defineProperty(navigator, 'pdfViewerEnabled', { configurable: true, value: true })
+  it('falls back after a PDF page fails to render following document success', async () => {
+    Object.defineProperty(navigator, 'pdfViewerEnabled', {
+      configurable: true,
+      value: true,
+    })
+    render(
+      <FilePreview title="课件预览" source="/page-render-error.pdf" fileName="页面渲染异常.pdf" />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '预览' }))
+    fireEvent.click(await screen.findByRole('button', { name: '模拟 PDF 加载完成' }))
+    fireEvent.click(screen.getByRole('button', { name: '模拟 PDF 页面渲染失败' }))
+
+    expect(await screen.findByTitle('课件预览')).toBeTruthy()
+  })
+
+  it('falls back when the native PDF fetch rejects', async () => {
+    Object.defineProperty(navigator, 'pdfViewerEnabled', {
+      configurable: true,
+      value: true,
+    })
+    globalThis.fetch = (async () => {
+      throw new Error('cors blocked')
+    }) as typeof fetch
+    render(<FilePreview title="课件预览" source="/broken.pdf" fileName="课程讲义.pdf" />)
+
+    fireEvent.click(screen.getByRole('button', { name: '预览' }))
+    fireEvent.click(await screen.findByRole('button', { name: '模拟 PDF 加载失败' }))
+
+    expect(await screen.findByText('PDF 预览加载失败')).toBeTruthy()
+    expect(screen.queryByTitle('课件预览')).toBeNull()
+  })
+
+  it('does not treat a native iframe load event as proof that the PDF rendered', async () => {
+    Object.defineProperty(navigator, 'pdfViewerEnabled', {
+      configurable: true,
+      value: true,
+    })
+    let resolveFetch: ((response: Response) => void) | undefined
+    globalThis.fetch = (() =>
+      new Promise<Response>((resolve) => {
+        resolveFetch = resolve
+      })) as typeof fetch
+    render(<FilePreview title="课件预览" source="/broken.pdf" fileName="课程讲义.pdf" />)
+
+    fireEvent.click(screen.getByRole('button', { name: '预览' }))
+    const loading = screen.getByRole('status')
+    const viewport = loading.parentElement as HTMLElement
+    fireEvent.click(await screen.findByRole('button', { name: '模拟 PDF 加载失败' }))
+    await waitFor(() => expect(resolveFetch).toBeDefined())
+    expect(screen.getAllByRole('status')).toEqual([loading])
+    expect(viewport.getAttribute('aria-busy')).toBe('true')
+
+    await act(async () => {
+      resolveFetch?.({
+        ok: true,
+        blob: async () => new Blob(['pdf'], { type: 'application/pdf' }),
+      } as Response)
+    })
+    const nativePreview = await screen.findByTitle('课件预览')
+    expect(nativePreview.parentElement).toBe(viewport)
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(viewport.getAttribute('aria-busy')).toBe('false')
+    fireEvent.load(nativePreview)
+
+    expect(screen.getByTitle('课件预览')).toBe(nativePreview)
+    expect(screen.queryByText('PDF 预览加载失败')).toBeNull()
+  })
+
+  it('listens before assigning the native iframe source and observes a synchronous error', async () => {
+    Object.defineProperty(navigator, 'pdfViewerEnabled', {
+      configurable: true,
+      value: true,
+    })
+    const calls: string[] = []
+    const originalFrameSource = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'src')
+    const originalAddEventListener = HTMLIFrameElement.prototype.addEventListener
+    const addEventListenerSpy = rstest
+      .spyOn(HTMLIFrameElement.prototype, 'addEventListener')
+      .mockImplementation(function addEventListener(
+        this: HTMLIFrameElement,
+        type: string,
+        listener: EventListenerOrEventListenerObject,
+        options?: boolean | AddEventListenerOptions
+      ) {
+        if (type === 'error') calls.push('listener')
+        return originalAddEventListener.call(this, type, listener, options)
+      })
+    const frameSourceSpy = rstest
+      .spyOn(HTMLIFrameElement.prototype, 'src', 'set')
+      .mockImplementation(function setFrameSource(this: HTMLIFrameElement, value: string) {
+        calls.push('src')
+        originalFrameSource?.set?.call(this, value)
+        this.dispatchEvent(new Event('error'))
+      })
+
+    try {
+      render(<FilePreview title="课件预览" source="/broken.pdf" fileName="课程讲义.pdf" />)
+      fireEvent.click(screen.getByRole('button', { name: '预览' }))
+      fireEvent.click(await screen.findByRole('button', { name: '模拟 PDF 加载失败' }))
+
+      expect(await screen.findByText('PDF 预览加载失败')).toBeTruthy()
+      expect(calls).toEqual(['listener', 'src'])
+    } finally {
+      addEventListenerSpy.mockRestore()
+      frameSourceSpy.mockRestore()
+    }
+  })
+
+  it('aborts a pending native fetch without reporting a preview failure', async () => {
+    Object.defineProperty(navigator, 'pdfViewerEnabled', {
+      configurable: true,
+      value: true,
+    })
+    let rejectFetch: ((reason?: unknown) => void) | undefined
     let fetchSignal: AbortSignal | undefined
     globalThis.fetch = ((_: RequestInfo | URL, init?: RequestInit) => {
       fetchSignal = init?.signal ?? undefined
-      fetchedCredentials = init?.credentials
+      return new Promise<Response>((_, reject) => {
+        rejectFetch = reject
+      })
+    }) as typeof fetch
+    const view = render(
+      <FilePreview title="课件预览" source="/broken.pdf" fileName="课程讲义.pdf" />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '预览' }))
+    fireEvent.click(await screen.findByRole('button', { name: '模拟 PDF 加载失败' }))
+    await waitFor(() => expect(fetchSignal).toBeDefined())
+    view.unmount()
+
+    expect(fetchSignal?.aborted).toBe(true)
+    await act(async () => {
+      rejectFetch?.(new DOMException('Aborted', 'AbortError'))
+      await Promise.resolve()
+    })
+    expect(screen.queryByText('PDF 预览加载失败')).toBeNull()
+  })
+
+  it('aborts a pending native fetch and falls back after the bounded timeout', async () => {
+    Object.defineProperty(navigator, 'pdfViewerEnabled', {
+      configurable: true,
+      value: true,
+    })
+    let fetchSignal: AbortSignal | undefined
+    let fetchCredentials: RequestCredentials | undefined
+    globalThis.fetch = ((_: RequestInfo | URL, init?: RequestInit) => {
+      fetchSignal = init?.signal ?? undefined
+      fetchCredentials = init?.credentials
       return new Promise<Response>((_, reject) => {
         fetchSignal?.addEventListener('abort', () => {
           reject(new DOMException('Aborted', 'AbortError'))
@@ -308,20 +467,90 @@ describe('FilePreview', () => {
     render(<FilePreview title="课件预览" source="/broken.pdf" fileName="课程讲义.pdf" />)
 
     fireEvent.click(screen.getByRole('button', { name: '预览' }))
-    const failure = await screen.findByRole('button', { name: '模拟 PDF 加载失败' })
+    const documentFailure = await screen.findByRole('button', { name: '模拟 PDF 加载失败' })
     rstest.useFakeTimers()
     try {
-      fireEvent.click(failure)
+      fireEvent.click(documentFailure)
       expect(fetchSignal).toBeDefined()
-      expect(fetchedCredentials).toBe('include')
+      expect(fetchCredentials).toBe('include')
+
       await act(async () => {
         await rstest.advanceTimersByTimeAsync(15_000)
       })
+
       expect(fetchSignal?.aborted).toBe(true)
       expect(screen.getByText('PDF 预览加载失败')).toBeTruthy()
+      expect(screen.queryByTitle('课件预览')).toBeNull()
     } finally {
       rstest.useRealTimers()
     }
+  })
+
+  it('starts from PDF.js after A to B to A and ignores the old PDF.js error', async () => {
+    Object.defineProperty(navigator, 'pdfViewerEnabled', {
+      configurable: true,
+      value: true,
+    })
+    const view = render(
+      <FilePreview title="课件预览" source="/broken-a.pdf" fileName="课程讲义.pdf" />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '预览' }))
+    await screen.findByRole('button', { name: '模拟 PDF 加载失败' })
+    const delayedSourceAFailure = pdfDocumentLoadErrorCallbacks.at(-1)
+    fireEvent.click(screen.getByRole('button', { name: '模拟 PDF 加载失败' }))
+    await screen.findByTitle('课件预览')
+
+    view.rerender(<FilePreview title="课件预览" source="/broken-b.pdf" fileName="课程讲义.pdf" />)
+    fireEvent.click(await screen.findByRole('button', { name: '模拟 PDF 加载失败' }))
+    const sourceBNativePreview = await screen.findByTitle('课件预览')
+    act(() => delayedSourceAFailure?.(new Error('delayed source A failure')))
+    expect(screen.getByTitle('课件预览')).toBe(sourceBNativePreview)
+
+    view.rerender(<FilePreview title="课件预览" source="/broken-a.pdf" fileName="课程讲义.pdf" />)
+    expect(await screen.findByTestId('pdf-document')).toBeTruthy()
+    expect(screen.queryByTitle('课件预览')).toBeNull()
+  })
+
+  it('starts a fresh PDF.js session after a controlled same-source close and reopen', async () => {
+    Object.defineProperty(navigator, 'pdfViewerEnabled', {
+      configurable: true,
+      value: true,
+    })
+    const preview = (open: boolean) => (
+      <FilePreview
+        open={open}
+        onOpenChange={() => undefined}
+        trigger={null}
+        title="课件预览"
+        source="/broken.pdf"
+        fileName="课程讲义.pdf"
+      />
+    )
+    const view = render(preview(true))
+
+    await screen.findByRole('button', { name: '模拟 PDF 加载失败' })
+    const delayedLoadFailure = pdfDocumentLoadErrorCallbacks.at(-1)
+    fireEvent.click(screen.getByRole('button', { name: '模拟 PDF 加载失败' }))
+    await screen.findByTitle('课件预览')
+
+    view.rerender(preview(false))
+    view.rerender(preview(true))
+
+    expect(await screen.findByTestId('pdf-document')).toBeTruthy()
+    act(() => delayedLoadFailure?.(new Error('delayed load failed')))
+    expect(screen.queryByTitle('课件预览')).toBeNull()
+  })
+
+  it('skips native preview when the browser does not report PDF support', async () => {
+    render(<FilePreview title="课件预览" source="/broken.pdf" fileName="课程讲义.pdf" />)
+
+    fireEvent.click(screen.getByRole('button', { name: '预览' }))
+    fireEvent.click(await screen.findByRole('button', { name: '模拟 PDF 加载失败' }))
+
+    expect(await screen.findByText('PDF 预览加载失败')).toBeTruthy()
+    expect(screen.queryByTitle('课件预览')).toBeNull()
+    expect(screen.getByRole('button', { name: /下载文件/ })).toBeTruthy()
   })
 
   it('loads HLS and MP4-family video only after opening and clears errors on source change', async () => {

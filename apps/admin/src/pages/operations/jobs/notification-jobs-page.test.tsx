@@ -164,7 +164,7 @@ describe('NotificationJobsPage', () => {
         'Inspect bounded notification and provider attempts, then safely replay exhausted work.'
       )
     ).toBeNull()
-    expect(screen.getAllByRole('heading', { level: 4, name: 'Automation recovery' })).toHaveLength(
+    expect(screen.getAllByRole('heading', { level: 4, name: 'Task recovery' })).toHaveLength(
       1
     )
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Page Size' }))

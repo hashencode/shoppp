@@ -54,9 +54,9 @@ describe('merchant navigation in a native browser', () => {
     const menu = document.querySelector('.ant-menu-root')!
     expect(menu.querySelectorAll(':scope > .ant-menu-submenu')).toHaveLength(7)
 
-    await page.getByRole('menuitem', { name: 'Commerce dashboard', exact: true }).press('Enter')
+    await page.getByRole('menuitem', { name: /Home$/ }).press('Enter')
     await waitFor(() =>
-      expect(screen.getByTestId('native-route').textContent).toBe('/dashboard|Commerce dashboard')
+      expect(screen.getByTestId('native-route').textContent).toBe('/dashboard|Home')
     )
     expect(document.querySelector('.ant-breadcrumb')).toBeNull()
     await page.getByRole('menuitem', { name: /Content$/ }).press('Enter')
@@ -64,11 +64,9 @@ describe('merchant navigation in a native browser', () => {
     await page.getByRole('menuitem', { name: /Online store/ }).press('Enter')
     await page.getByRole('menuitem', { name: 'Store design', exact: true }).press('Enter')
     await waitFor(() =>
-      expect(screen.getByTestId('native-route').textContent).toBe(
-        '/storefront/themes|Storefront themes'
-      )
+      expect(screen.getByTestId('native-route').textContent).toBe('/storefront/themes|Store design')
     )
-    for (const name of ['Home', 'Content', 'Settings', 'Online store']) {
+    for (const name of ['Content', 'Settings', 'Online store']) {
       expect(
         screen.getByRole('menuitem', { name: new RegExp(`${name}$`) }).getAttribute('aria-expanded')
       ).toBe('true')

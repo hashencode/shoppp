@@ -1,11 +1,12 @@
+// Shoppp: Check the configured business permissions against grants from the current session.
 import { renderHook } from '@testing-library/react'
 import { describe, expect, it } from '@rstest/core'
 import type { FormPermissionContract } from '../contracts/page-permission-contract'
 import { useFormModeAccess } from './use-form-mode-access'
 
 const formPermissions: FormPermissionContract = {
-  read: 'form.read',
-  write: 'form.write',
+  read: 'catalog.read',
+  write: 'catalog.write',
 }
 
 describe('useFormModeAccess', () => {
@@ -13,10 +14,11 @@ describe('useFormModeAccess', () => {
     const { result } = renderHook(() =>
       useFormModeAccess({
         searchParams: new URLSearchParams('mode=readonly&id=1'),
-        role: 'viewer',
+        role: 'test_operator',
+        grantedPermissions: ['catalog.read', 'content.write'],
         permissions: {
           ...formPermissions,
-          read: 'form.write',
+          read: 'catalog.write',
         },
       })
     )
@@ -28,10 +30,11 @@ describe('useFormModeAccess', () => {
     const { result } = renderHook(() =>
       useFormModeAccess({
         searchParams: new URLSearchParams('mode=add'),
-        role: 'viewer',
+        role: 'test_operator',
+        grantedPermissions: ['catalog.read', 'content.write'],
         permissions: {
-          read: 'form.read',
-          write: 'dashboard.read',
+          read: 'catalog.read',
+          write: 'content.write',
         },
       })
     )
@@ -43,7 +46,8 @@ describe('useFormModeAccess', () => {
     const { result } = renderHook(() =>
       useFormModeAccess({
         searchParams: new URLSearchParams('mode=add'),
-        role: 'viewer',
+        role: 'test_operator',
+        grantedPermissions: ['catalog.read', 'content.write'],
         permissions: formPermissions,
       })
     )

@@ -1,3 +1,4 @@
+// Shoppp: Preserve playback position while switching the player and feedback language.
 import type { CSSProperties } from 'react'
 import React, { useEffect, useMemo, useRef } from 'react'
 import { DefaultPreset, Events, SimplePlayer, type IPlayerOptions } from 'xgplayer'

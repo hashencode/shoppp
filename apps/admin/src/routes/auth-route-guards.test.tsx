@@ -137,15 +137,17 @@ describe('auth-route-guards', () => {
 
   it('registers reusable Navigation behind its independent read permission', () => {
     expect(templateRoutes.find(({ key }) => key === 'storefront-navigation')).toMatchObject({
-      breadcrumb: ['Storefront', 'Navigation'],
+      breadcrumb: ['Online store', 'Navigation menus'],
       inMenu: true,
-      menuMode: 'standalone',
+      menuGroup: 'Online store',
       path: '/storefront/navigation',
       permission: 'navigation.read',
     })
   })
 
   it.each([
+    '/dashboard',
+    '/settings/policies/form',
     '/catalog/products/form',
     '/catalog/collections',
     '/content/pages/form',

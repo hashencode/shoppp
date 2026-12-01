@@ -1,3 +1,4 @@
+// Shoppp: Use the admin locale, feedback context and the caller’s title for the PDF frame.
 import React from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, rstest } from '@rstest/core'
@@ -43,7 +44,7 @@ describe('FilePreview PDF module loading failure', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '预览' }))
 
-    expect((await screen.findByTitle('PDF 原生预览')).getAttribute('src')).toBe(
+    expect((await screen.findByTitle('PDF 预览')).getAttribute('src')).toBe(
       'blob:pdf-module-load-error#toolbar=0&navpanes=0'
     )
     expect(screen.getByRole('button', { name: /下载文件/ })).toBeTruthy()

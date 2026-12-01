@@ -1,5 +1,5 @@
 import { Card, Form } from 'antd'
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import React, { useLayoutEffect, useRef, useState } from 'react'
 import { PageHeaderWithBack } from '../../components/form-page-header'
 import { FormSubmitToolbar } from '../../components/form-submit-toolbar'
 import {
@@ -34,7 +34,7 @@ export const BasicCrudFormRecipe = <TValues extends object>({
 }) => {
   const submitLock = useRef(false)
   const alive = useRef(true)
-  useEffect(() => {
+  useLayoutEffect(() => {
     alive.current = true
     return () => {
       alive.current = false
@@ -74,15 +74,16 @@ export const BasicCrudFormRecipe = <TValues extends object>({
       if (alive.current) setSubmitting(false)
     }
   }
-  const formActions = spec.modeView?.showActions ? (
-    <FormSubmitToolbar
-      submitHtmlType="submit"
-      submitLoading={busy}
-      submitDisabled={busy || spec.isReadonly}
-      resetDisabled={busy || spec.isReadonly}
-      onReset={spec.onResetAll}
-    />
-  ) : null
+  const formActions =
+    spec.modeView?.showActions ? (
+      <FormSubmitToolbar
+        submitHtmlType="submit"
+        submitLoading={busy}
+        submitDisabled={busy || spec.isReadonly}
+        resetDisabled={busy || spec.isReadonly}
+        onReset={spec.onResetAll}
+      />
+    ) : null
   const sections = spec.sections?.length ? spec.sections : null
 
   return (

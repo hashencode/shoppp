@@ -1,7 +1,8 @@
+// Shoppp: Use translated upload labels and the caller’s accessible name for the card trigger.
 import './upload-presentation.css'
 
 import { CloudUploadOutlined } from '@ant-design/icons'
-import { Button, Upload, theme } from 'antd'
+import { Button, ConfigProvider, Upload, theme } from 'antd'
 import type { UploadProps } from 'antd'
 import type { UploadRef } from 'antd/es/upload'
 import classNames from 'classnames'
@@ -30,6 +31,7 @@ export const UploadTrigger = ({
   describedBy?: string
 }) => {
   const { t } = useI18n()
+  const { componentDisabled } = ConfigProvider.useConfig()
   if (displayMode === 'dragger') {
     return (
       <div className="flex min-h-[120px] flex-col items-center justify-center text-center">
@@ -43,17 +45,21 @@ export const UploadTrigger = ({
   }
   if (displayMode === 'card') {
     return (
-      <>
-        {icon ?? (
-          <FileUp
-            aria-label={typeof text === 'string' ? text : t('Upload')}
-            color="currentColor"
-            size={30}
-            strokeWidth={1.5}
-          />
-        )}
-        {text}
-      </>
+      <button
+        type="button"
+        aria-label={typeof text === 'string' ? text : t('Upload')}
+        aria-describedby={describedBy}
+        className="flex h-full w-full cursor-inherit items-center justify-center border-0 bg-transparent p-0 text-current"
+        disabled={disabled ?? componentDisabled}
+        onKeyDown={(event) => {
+          // The native button generates a click; rc-upload also opens on a bubbling Enter.
+          if (event.key === 'Enter') event.stopPropagation()
+        }}
+      >
+        <span aria-hidden="true" className="inline-flex">
+          {icon ?? <FileUp color="currentColor" size={30} strokeWidth={1.5} />}
+        </span>
+      </button>
     )
   }
   return (

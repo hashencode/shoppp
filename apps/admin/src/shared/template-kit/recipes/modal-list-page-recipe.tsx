@@ -1,3 +1,4 @@
+// Shoppp: Use Shoppp’s applied filters, grants, localized pagination and refresh recovery.
 import { Form } from 'antd'
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { buildSearchGridProps } from '../list/build-search-grid-props'

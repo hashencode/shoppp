@@ -474,7 +474,6 @@ export const ContentEditorPage = ({ kind }: { kind: ContentKind }) => {
       },
     ],
     stateCopy: {
-      submitBlockedMessage: t('Readonly mode does not allow Content changes.'),
       submitSuccessMessage: t('Content draft saved'),
     },
     title:

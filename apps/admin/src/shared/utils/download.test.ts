@@ -1,3 +1,4 @@
+// Shoppp: Exercise transport and business errors from Shoppp’s API client.
 import { AxiosError, AxiosHeaders } from 'axios'
 import { normalizeApiError } from '../../infrastructure/http/api-client'
 import { afterEach, beforeEach, describe, expect, it } from '@rstest/core'

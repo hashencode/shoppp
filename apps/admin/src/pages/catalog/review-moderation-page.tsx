@@ -118,7 +118,7 @@ export function ReviewModerationPage() {
   }
 
   return (
-    <CustomPageRecipe title={t('Review moderation')}>
+    <CustomPageRecipe title={t('Reviews')}>
       {error ? <Alert showIcon type="error" title={error} /> : null}
       {notice ? <Alert showIcon type="info" title={notice} /> : null}
       <Card variant="borderless" styles={{ body: { padding: 16 } }}>

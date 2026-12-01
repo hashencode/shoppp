@@ -286,8 +286,8 @@ export const OrderReportPage = () => {
     >
   >(
     () => ({
-      pageTitle: t('Order revenue report'),
-      cardTitle: t('Order revenue report'),
+      pageTitle: t('Revenue report'),
+      cardTitle: t('Revenue report'),
       tableId: 'order-revenue-report-list',
       initialFilters: toFilters(entryBaseline),
       initialFormValues: entryBaseline,

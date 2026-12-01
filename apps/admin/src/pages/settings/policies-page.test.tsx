@@ -3,11 +3,12 @@ import dayjs from 'dayjs'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
 import { setupServer } from 'msw/node'
-import { MemoryRouter } from 'react-router-dom'
+import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from '@rstest/core'
 
 import { AuthTestProvider } from '../../test/auth-context-fixture'
 import { renderInLocale } from '../../test/render-in-locale'
+import { PolicyFormPage } from './policy-form-page'
 import { PoliciesPage } from './policies-page'
 
 void React
@@ -34,8 +35,164 @@ const policy = {
   version: 1,
 }
 
+const reviewData = (current: typeof policy) => ({
+  data: {
+    current,
+    previous: null,
+    previousRenderedText: null,
+    digest: 'a'.repeat(64),
+    renderedText: current.sections.map((s) => s.text).join('\n'),
+  },
+})
+const PolicyRoutes = () => (
+  <Routes>
+    <Route path="/settings/policies/form" element={<PolicyFormPage />} />
+    <Route path="/settings/policies" element={<PoliciesPage />} />
+  </Routes>
+)
+
+const CurrentQuery = () => <output data-testid="policy-query">{useLocation().search}</output>
+
+const viewPolicy = (mode: string) => (
+  <MemoryRouter
+    initialEntries={[
+      `/settings/policies/form?mode=${mode}&id=policy.returns${mode === 'readonly' ? '&version=1' : ''}`,
+    ]}
+  >
+    <PolicyRoutes />
+  </MemoryRouter>
+)
+
 describe('PoliciesPage', () => {
-  it('keeps a failed approval reason, cancels without writes and locks pending confirmation', async () => {
+  it('retains the cursor on an incremental read failure and opens the selected version with guide provenance', async () => {
+    const cursors: (string | null)[] = []
+    let approved = false
+    const after = { ...policy, id: 'policy.shipping', title: 'Shipping rules', version: 3 }
+    server.use(
+      http.get('*/admin/settings/policies', ({ request }) => {
+        const cursor = new URL(request.url).searchParams.get('cursor')
+        cursors.push(cursor)
+        if (cursors.length === 2) return HttpResponse.json({}, { status: 503 })
+        return HttpResponse.json(
+          cursor
+            ? { data: [{ ...after, status: approved ? 'approved' : 'draft' }] }
+            : { data: [policy], meta: { nextCursor: 'returns:policy.returns' } }
+        )
+      })
+    )
+    renderInLocale(
+      <AuthTestProvider permissions={['policies.read', 'policies.approve']}>
+        <MemoryRouter initialEntries={['/settings/policies?from=setup-guide']}>
+          <PoliciesPage />
+          <CurrentQuery />
+        </MemoryRouter>
+      </AuthTestProvider>
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Load more policies' }))
+    await screen.findByText('Only partial data is available')
+    expect(screen.getByText('Returns policy')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Reload' }))
+    await screen.findByText('Shipping rules')
+    expect(cursors).toEqual([null, 'returns:policy.returns', 'returns:policy.returns'])
+    server.use(
+      http.get('*/admin/settings/policies/policy.shipping/review', ({ request }) => {
+        expect(new URL(request.url).searchParams.get('version')).toBe('3')
+        return HttpResponse.json(reviewData({ ...after, status: approved ? 'approved' : 'draft' }))
+      })
+    )
+    const table = screen.getByRole('table')
+    fireEvent.click(
+      within(screen.getByText('Shipping rules').closest('tr')!).getByRole('button', {
+        name: 'Review policy',
+      })
+    )
+    await screen.findByText('Policy content')
+    expect(screen.getByTestId('policy-query').textContent).toBe(
+      '?from=setup-guide&review=policy.shipping&version=3'
+    )
+    const drawer = document.querySelector('.ant-drawer') as HTMLElement
+    expect(drawer.querySelector('.ant-drawer-content-wrapper')?.getAttribute('style')).toContain(
+      '720px'
+    )
+    server.use(
+      http.post('*/admin/settings/policies/policy.shipping/approve', async ({ request }) => {
+        expect(await request.json()).toEqual({
+          confirm: true,
+          expectedVersion: 3,
+          reason: 'Reviewed content',
+        })
+        approved = true
+        return HttpResponse.json({ data: { ...after, status: 'approved' } })
+      })
+    )
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Approve exact version' }))
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Transition reason' }), {
+      target: { value: 'Reviewed content' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(within(table).getByText('approved')).toBeTruthy())
+    expect(cursors).toEqual([
+      null,
+      'returns:policy.returns',
+      'returns:policy.returns',
+      null,
+      'returns:policy.returns',
+    ])
+    fireEvent.click(
+      within(drawer.querySelector<HTMLElement>('.ant-drawer-footer')!).getByRole('button', {
+        name: 'Close',
+      })
+    )
+    await waitFor(() => expect(document.querySelector('.ant-drawer')).toBeNull())
+    expect(screen.getByRole('table')).toBe(table)
+    expect(cursors).toHaveLength(5)
+    expect(screen.getByTestId('policy-query').textContent).toBe('?from=setup-guide')
+    expect(screen.queryByRole('link', { name: 'Edit' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'New policy' })).toBeNull()
+  })
+
+  it('retries the pinned review inside the drawer and closes an old direct link back to its source list', async () => {
+    const versions: (string | null)[] = []
+    const previous = { ...policy, status: 'published', version: 1 }
+    const current = { ...policy, version: 3 }
+    server.use(
+      http.get('*/admin/settings/policies/policy.returns/review', ({ request }) => {
+        versions.push(new URL(request.url).searchParams.get('version'))
+        if (versions.length === 1) return HttpResponse.json({}, { status: 503 })
+        return HttpResponse.json({
+          data: {
+            ...reviewData(current).data,
+            previous,
+            previousRenderedText: 'Earlier published content',
+          },
+        })
+      })
+    )
+    renderInLocale(
+      <AuthTestProvider permissions={['policies.read']}>
+        <MemoryRouter
+          initialEntries={[
+            '/settings/policies/form?mode=readonly&resourceKey=policy.returns&version=3&from=setup-guide',
+          ]}
+        >
+          <PolicyRoutes />
+          <CurrentQuery />
+        </MemoryRouter>
+      </AuthTestProvider>
+    )
+    await screen.findByText('Form details could not be loaded')
+    const drawer = document.querySelector<HTMLElement>('.ant-drawer')!
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Retry' }))
+    await screen.findByText('Earlier published content')
+    expect(versions).toEqual(['3', '3'])
+    expect(within(drawer).getByText('Returns in 30 days.')).toBeTruthy()
+    expect(within(drawer).queryByRole('button', { name: 'Approve exact version' })).toBeNull()
+    fireEvent.click(drawer.querySelector('.ant-drawer-close')!)
+    await waitFor(() => expect(document.querySelector('.ant-drawer')).toBeNull())
+    expect(screen.getByTestId('policy-query').textContent).toBe('?from=setup-guide')
+  })
+
+  it('keeps a failed approval reason and locks pending confirmation', async () => {
     let attempts = 0
     let release!: () => void
     const pending = new Promise<void>((resolve) => {
@@ -65,16 +222,10 @@ describe('PoliciesPage', () => {
     )
     renderInLocale(
       <AuthTestProvider permissions={['policies.read', 'policies.approve']}>
-        <MemoryRouter>
-          <PoliciesPage />
-        </MemoryRouter>
+        {viewPolicy('readonly')}
       </AuthTestProvider>
     )
-    fireEvent.click(await screen.findByRole('button', { name: 'Review policy' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Approve exact version' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
-    expect(attempts).toBe(0)
-    fireEvent.click(screen.getByRole('button', { name: 'Approve exact version' }))
     const reason = await screen.findByRole('textbox', { name: 'Transition reason' })
     fireEvent.change(reason, { target: { value: '   ' } })
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
@@ -128,19 +279,22 @@ describe('PoliciesPage', () => {
     )
     renderInLocale(
       <AuthTestProvider permissions={['policies.read', 'policies.approve']}>
-        <MemoryRouter>
-          <PoliciesPage />
+        <MemoryRouter
+          initialEntries={['/settings/policies/form?mode=readonly&id=policy.returns&version=1']}
+        >
+          <Link to="/settings/policies/form?mode=readonly&id=policy.privacy&version=2">
+            Open next policy
+          </Link>
+          <PolicyRoutes />
         </MemoryRouter>
       </AuthTestProvider>
     )
-    const buttons = await screen.findAllByRole('button', { name: 'Review policy' })
-    fireEvent.click(buttons[0]!)
     await waitFor(() => expect(started).toBe(true))
-    fireEvent.click(buttons[1]!)
-    await screen.findByText('Policy review')
+    fireEvent.click(screen.getByRole('link', { name: 'Open next policy' }))
+    await screen.findByText('Policy content')
     await waitFor(() =>
       expect(
-        within(screen.getByText('Policy review').closest<HTMLElement>('.ant-card')!).getByText('2')
+        within(document.querySelector<HTMLElement>('.ant-drawer-body')!).getByText('2')
       ).toBeTruthy()
     )
     await act(async () => {
@@ -149,18 +303,18 @@ describe('PoliciesPage', () => {
     })
     await waitFor(() =>
       expect(
-        within(screen.getByText('Policy review').closest<HTMLElement>('.ant-card')!).queryByText(
-          '1'
-        )
+        within(document.querySelector<HTMLElement>('.ant-drawer-body')!).queryByText('1')
       ).toBeNull()
     )
-    expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe('Privacy policy')
+    expect(document.querySelector('.ant-drawer-title')?.textContent).toBe('Privacy policy')
   })
 
   it('resets edits and validation to the last loaded policy without writing', async () => {
     let writes = 0
     server.use(
-      http.get('*/admin/settings/policies', () => HttpResponse.json({ data: [policy] })),
+      http.get('*/admin/settings/policies/policy.returns/review', () =>
+        HttpResponse.json(reviewData(policy))
+      ),
       http.put('*/admin/settings/policies/policy.returns', () => {
         writes += 1
         return HttpResponse.json({ data: policy })
@@ -168,17 +322,12 @@ describe('PoliciesPage', () => {
     )
     renderInLocale(
       <AuthTestProvider permissions={['policies.read', 'policies.write']}>
-        <MemoryRouter>
-          <PoliciesPage />
-        </MemoryRouter>
+        {viewPolicy('modify')}
       </AuthTestProvider>
     )
     await screen.findByDisplayValue('Returns policy')
     fireEvent.change(screen.getByLabelText('Title'), { target: { value: '' } })
-    fireEvent.change(screen.getByLabelText('Notes (optional)'), {
-      target: { value: 'Unsaved note' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() =>
       expect(screen.getByLabelText('Title').getAttribute('aria-invalid')).toBe('true')
     )
@@ -187,7 +336,7 @@ describe('PoliciesPage', () => {
     await waitFor(() =>
       expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe('Returns policy')
     )
-    expect((screen.getByLabelText('Notes (optional)') as HTMLInputElement).value).toBe('')
+    expect(screen.queryByLabelText('Notes (optional)')).toBeNull()
     expect(screen.getByLabelText('Title').getAttribute('aria-invalid')).not.toBe('true')
     expect(screen.getByDisplayValue('Returns in 30 days.')).toBeTruthy()
     expect(writes).toBe(0)
@@ -195,18 +344,17 @@ describe('PoliciesPage', () => {
   it('keeps historical deployment inclusion in version details without claiming current storefront state', async () => {
     let writes = 0
     server.use(
-      http.get('*/admin/settings/policies', () =>
+      http.get('*/admin/settings/policies/policy.returns/review', () =>
         HttpResponse.json({
-          data: [{ ...policy, status: 'published', inclusion: { candidate: true, live: true } }],
+          data: {
+            ...reviewData(policy).data,
+            current: { ...policy, status: 'published', inclusion: { candidate: true, live: true } },
+          },
         })
       )
     )
     renderInLocale(
-      <AuthTestProvider permissions={['policies.read']}>
-        <MemoryRouter>
-          <PoliciesPage />
-        </MemoryRouter>
-      </AuthTestProvider>
+      <AuthTestProvider permissions={['policies.read']}>{viewPolicy('readonly')}</AuthTestProvider>
     )
     server.use(
       http.put('*/admin/settings/policies/policy.returns', () => {
@@ -214,25 +362,54 @@ describe('PoliciesPage', () => {
         return HttpResponse.json({ data: policy })
       })
     )
-    const title = await screen.findByDisplayValue('Returns policy')
+    const title = await screen.findByText('Policy content')
     await act(async () => {
       fireEvent.submit(title.closest('form')!)
     })
     expect(writes).toBe(0)
-    expect(screen.queryByRole('button', { name: 'Save draft' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
     expect(screen.queryByText(/Deployed to storefront/)).toBeNull()
     const history = screen.getByText('Deployment history includes this version.')
     expect(history.closest('details')?.open).toBe(false)
     expect(
-      screen.getByText('Included in a private preview candidate.').closest('details')
+      screen.getByText('This version was included in a private preview.').closest('details')
     ).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Publish' })).toBeNull()
   })
+  it('keeps the reviewed link destination available even when rendered text omits it', async () => {
+    const link = {
+      id: 'section.help',
+      kind: 'link',
+      link: {
+        label: 'Return form',
+        target: { kind: 'external', url: 'https://example.test/returns' },
+      },
+    }
+    server.use(
+      http.get('*/admin/settings/policies/policy.returns/review', () =>
+        HttpResponse.json({
+          data: {
+            ...reviewData(policy).data,
+            current: { ...policy, sections: [link] },
+            renderedText: '',
+          },
+        })
+      )
+    )
+    renderInLocale(
+      <AuthTestProvider permissions={['policies.read']}>{viewPolicy('readonly')}</AuthTestProvider>
+    )
+    const destination = await screen.findByDisplayValue('https://example.test/returns')
+    expect(destination.closest('details')).toBeNull()
+    expect((destination as HTMLInputElement).disabled).toBe(true)
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
+  })
+
   it('associates an empty section submit error with the labelled content group', async () => {
     let submitted = false
     server.use(
-      http.get('*/admin/settings/policies', () =>
-        HttpResponse.json({ data: [{ ...policy, sections: [] }] })
+      http.get('*/admin/settings/policies/policy.returns/review', () =>
+        HttpResponse.json(reviewData({ ...policy, sections: [] }))
       ),
       http.put('*/admin/settings/policies/policy.returns', () => {
         submitted = true
@@ -241,13 +418,11 @@ describe('PoliciesPage', () => {
     )
     renderInLocale(
       <AuthTestProvider permissions={['policies.read', 'policies.write']}>
-        <MemoryRouter>
-          <PoliciesPage />
-        </MemoryRouter>
+        {viewPolicy('modify')}
       </AuthTestProvider>
     )
     await screen.findByDisplayValue('Returns policy')
-    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     const error = await screen.findByText(/(?:sections|Structured content).*required/i)
     const group = screen.getByRole('group', { name: 'Structured content' })
     expect(group.id).toBeTruthy()
@@ -261,7 +436,9 @@ describe('PoliciesPage', () => {
   it('saves a Policy draft without handwritten notes', async () => {
     let submitted: unknown
     server.use(
-      http.get('*/admin/settings/policies', () => HttpResponse.json({ data: [policy] })),
+      http.get('*/admin/settings/policies/policy.returns/review', () =>
+        HttpResponse.json(reviewData(policy))
+      ),
       http.put('*/admin/settings/policies/policy.returns', async ({ request }) => {
         submitted = await request.json()
         return HttpResponse.json({ data: { ...policy, version: 2 } })
@@ -269,13 +446,11 @@ describe('PoliciesPage', () => {
     )
     renderInLocale(
       <AuthTestProvider permissions={['policies.read', 'policies.write']}>
-        <MemoryRouter>
-          <PoliciesPage />
-        </MemoryRouter>
+        {viewPolicy('modify')}
       </AuthTestProvider>
     )
     await screen.findByDisplayValue('Returns policy')
-    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() =>
       expect(submitted).toEqual({
         effectiveDate: '2026-10-01',
@@ -287,6 +462,48 @@ describe('PoliciesPage', () => {
         title: 'Returns policy',
       })
     )
+  })
+
+  it('keeps a conflicted draft until discard is confirmed and retries only the read', async () => {
+    let reads = 0
+    let writes = 0
+    server.use(
+      http.get('*/admin/settings/policies/policy.returns/review', () => {
+        reads++
+        return HttpResponse.json(
+          reviewData(
+            reads === 1 ? policy : { ...policy, title: 'Newer returns policy', version: 2 }
+          )
+        )
+      }),
+      http.put('*/admin/settings/policies/policy.returns', () => {
+        writes++
+        return HttpResponse.json(
+          { error: { code: 'policy_conflict', message: 'The policy changed.' } },
+          { status: 409 }
+        )
+      })
+    )
+    renderInLocale(
+      <AuthTestProvider permissions={['policies.read', 'policies.write']}>
+        {viewPolicy('modify')}
+      </AuthTestProvider>
+    )
+    const title = await screen.findByDisplayValue('Returns policy')
+    fireEvent.change(title, { target: { value: 'My draft' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    const reload = await screen.findByRole('button', { name: 'Reload' })
+    fireEvent.click(reload)
+    expect((title as HTMLInputElement).value).toBe('My draft')
+    expect(reads).toBe(1)
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true)
+    const confirm = (
+      await screen.findByText('Unsaved changes will be discarded.')
+    ).closest<HTMLElement>('.ant-modal')!
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Reload' }))
+    await screen.findByDisplayValue('Newer returns policy')
+    expect(reads).toBe(2)
+    expect(writes).toBe(1)
   })
 
   it('reviews exact rendered bytes before exposing separately permitted approval', async () => {
@@ -313,16 +530,15 @@ describe('PoliciesPage', () => {
     )
     renderInLocale(
       <AuthTestProvider permissions={['policies.read', 'policies.approve']}>
-        <MemoryRouter>
-          <PoliciesPage />
-        </MemoryRouter>
+        {viewPolicy('readonly')}
       </AuthTestProvider>
     )
-    fireEvent.click(await screen.findByRole('button', { name: 'Review policy' }))
     expect(await screen.findByText('Returns in 30 days.')).toBeTruthy()
     expect(reviewedVersion).toBe('1')
     expect(screen.getByText('a'.repeat(64))).toBeTruthy()
-    expect(screen.getByText('2026-10-01')).toBeTruthy()
+    expect(
+      within(document.querySelector<HTMLElement>('.ant-drawer-body')!).getByText('2026-10-01')
+    ).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Approve exact version' }))
     fireEvent.change(await screen.findByRole('textbox', { name: 'Transition reason' }), {
       target: { value: 'Legal reviewed the exact version' },
@@ -363,12 +579,9 @@ describe('PoliciesPage', () => {
     )
     renderInLocale(
       <AuthTestProvider permissions={['policies.read', 'policies.approve']}>
-        <MemoryRouter>
-          <PoliciesPage />
-        </MemoryRouter>
+        {viewPolicy('readonly')}
       </AuthTestProvider>
     )
-    fireEvent.click(await screen.findByRole('button', { name: 'Review policy' }))
     expect(await screen.findByText('Returns in 30 days.')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Approve exact version' }))
     fireEvent.change(await screen.findByRole('textbox', { name: 'Transition reason' }), {
@@ -376,10 +589,10 @@ describe('PoliciesPage', () => {
     })
     fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }))
 
-    await screen.findByText('Policy review')
+    await screen.findByText('Policy content')
     await waitFor(() =>
       expect(
-        within(screen.getByText('Policy review').closest<HTMLElement>('.ant-card')!).getByText('2')
+        within(document.querySelector<HTMLElement>('.ant-drawer-body')!).getByText('2')
       ).toBeTruthy()
     )
     expect(submitted).toEqual({
@@ -442,12 +655,9 @@ describe('PoliciesPage', () => {
       )
       renderInLocale(
         <AuthTestProvider permissions={['policies.read', permission]}>
-          <MemoryRouter>
-            <PoliciesPage />
-          </MemoryRouter>
+          {viewPolicy('readonly')}
         </AuthTestProvider>
       )
-      fireEvent.click(await screen.findByRole('button', { name: 'Review policy' }))
       await screen.findByText('Returns in 30 days.')
       fireEvent.click(screen.getByRole('button', { name: button }))
       fireEvent.change(await screen.findByRole('textbox', { name: 'Transition reason' }), {
@@ -477,19 +687,16 @@ describe('PoliciesPage', () => {
     )
     renderInLocale(
       <AuthTestProvider permissions={['policies.read', 'policies.write']}>
-        <MemoryRouter>
-          <PoliciesPage />
-        </MemoryRouter>
+        {viewPolicy('add')}
       </AuthTestProvider>
     )
-    fireEvent.click(await screen.findByRole('button', { name: 'New policy' }))
     fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'New privacy policy' } })
-    fireEvent.change(screen.getByLabelText('Slug'), { target: { value: 'privacy' } })
+    fireEvent.change(screen.getByLabelText('URL suffix'), { target: { value: 'privacy' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add Paragraph' }))
     fireEvent.change(screen.getByRole('textbox', { name: 'Paragraph 1' }), {
       target: { value: 'Reviewed privacy text.' },
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() =>
       expect(submitted).toEqual({
         effectiveDate,
@@ -509,7 +716,9 @@ describe('PoliciesPage', () => {
   })
 })
 
-const server = setupServer()
+const server = setupServer(
+  http.get('*/admin/settings/policies', () => HttpResponse.json({ data: [policy] }))
+)
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
 afterEach(() => server.resetHandlers())
 afterAll(() => server.close())

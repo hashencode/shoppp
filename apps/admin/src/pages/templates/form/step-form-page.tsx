@@ -1,3 +1,4 @@
+// Shoppp's isolated page tests compile JSX with React in scope.
 import {
   Alert,
   Button,
@@ -11,7 +12,7 @@ import {
   Statistic,
   theme,
 } from 'antd'
-import { useState } from 'react'
+import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   isFormValidationError,
@@ -20,6 +21,8 @@ import {
   validateFieldsWithScroll,
 } from '../../../shared/template-kit/form'
 import { stepFormInitialValues, stepFormPayAccountOptions } from '../../../infrastructure/msw/handlers/form'
+
+void React
 
 type StepValues = {
   payAccount: string

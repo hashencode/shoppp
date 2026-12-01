@@ -10,7 +10,8 @@ import type { ApiEnvironment } from "../http/context";
 import { ApiError } from "../http/errors";
 import { prepareConditionalAuditEvent, recordAuditEvent } from "../iam/audit";
 import { actorTypeForPrincipal } from "../iam/permissions";
-import type { ProductDraftInput } from "./schemas";
+import { catalogMediaUrl } from "../media/library";
+import type { ProductDraftInput, ProductUpdateInput } from "./schemas";
 import type { ProductOptionDefinitionsInput } from "./schemas";
 import type { ProductPresentationInput } from "./schemas";
 
@@ -42,32 +43,54 @@ export async function listProducts(context: CatalogContext) {
   );
   const where: string[] = [];
   const bindings: unknown[] = [];
+  const name = "COALESCE(json_extract(revision.content_json, '$.name'), p.name)";
+  const source = `FROM products p
+    LEFT JOIN product_revisions revision ON revision.id = (
+      SELECT r.id FROM product_revisions r
+       WHERE p.status = 'published' AND r.product_id = p.id AND r.status = 'published'
+       ORDER BY r.published_at DESC, r.id DESC LIMIT 1
+    )`;
   if (query) {
-    where.push("(name LIKE ? OR slug LIKE ?)");
+    where.push(`(${name} LIKE ? OR p.slug LIKE ?)`);
     bindings.push(`%${query}%`, `%${query}%`);
   }
   if (status) {
-    where.push("status = ?");
+    where.push("p.status = ?");
     bindings.push(status);
   }
   const predicate = where.length > 0 ? ` WHERE ${where.join(" AND ")}` : "";
-  const count = await context.env.DB.prepare(`SELECT COUNT(*) AS total FROM products${predicate}`)
+  const count = await context.env.DB.prepare(
+    `SELECT COUNT(*) AS total ${query ? source : "FROM products p"}${predicate}`,
+  )
     .bind(...bindings)
     .first<{ total: number }>();
   const rows = await context.env.DB.prepare(
-    `SELECT p.id, p.slug, p.name, p.status, p.scheduled_at, p.updated_at, p.version,
-            (SELECT cr.status FROM catalog_releases cr WHERE cr.product_id = p.id ORDER BY cr.created_at DESC LIMIT 1) AS build_status,
-            (SELECT cr.build_correlation_id FROM catalog_releases cr WHERE cr.product_id = p.id ORDER BY cr.created_at DESC LIMIT 1) AS build_correlation_id
-       FROM products p${predicate
-         .replaceAll("name", "p.name")
-         .replaceAll("slug", "p.slug")
-         .replaceAll("status", "p.status")}
-      ORDER BY updated_at DESC, id ASC LIMIT ? OFFSET ?`,
+    `SELECT p.id, p.slug, ${name} AS name, p.status, p.scheduled_at, p.updated_at, p.version,
+            CASE WHEN revision.id IS NULL THEN (
+              SELECT pm.r2_key FROM product_media_assets a
+              JOIN product_media pm ON pm.id = a.id AND pm.product_id = a.product_id
+               WHERE a.product_id = p.id
+               ORDER BY pm.position, pm.id LIMIT 1
+            ) ELSE (
+              SELECT a.r2_key FROM product_media_assets a WHERE a.product_id = p.id
+                 AND a.id = json_extract(revision.content_json, '$.media[0].id')
+                 AND a.r2_key = json_extract(revision.content_json, '$.media[0].r2Key')
+            ) END AS thumbnail_key,
+            latest_release.status AS build_status, latest_release.build_correlation_id
+       ${source}
+       LEFT JOIN catalog_releases latest_release ON latest_release.id = (
+         SELECT cr.id FROM catalog_releases cr WHERE cr.product_id = p.id AND cr.purpose = 'public'
+          ORDER BY cr.created_at DESC, cr.id DESC LIMIT 1
+       )${predicate}
+      ORDER BY p.updated_at DESC, p.id ASC LIMIT ? OFFSET ?`,
   )
     .bind(...bindings, pageSize, (page - 1) * pageSize)
     .all();
   return {
-    data: rows.results,
+    data: rows.results.map(({ thumbnail_key, ...row }) => ({
+      ...row,
+      thumbnail_url: catalogMediaUrl(context.env.MEDIA_PUBLIC_ORIGIN, thumbnail_key),
+    })),
     meta: {
       page,
       pageSize,
@@ -215,6 +238,13 @@ async function appendTaxonomyStatements(
   }
 }
 
+export async function listProductTags(db: D1Database) {
+  const tags = await db
+    .prepare("SELECT name, slug FROM categories ORDER BY name COLLATE NOCASE, slug")
+    .all<{ name: string; slug: string }>();
+  return tags.results;
+}
+
 export async function createProduct(context: CatalogContext, input: ProductDraftInput) {
   if (input.collections.length) {
     throw new ApiError(
@@ -356,7 +386,7 @@ export async function createProduct(context: CatalogContext, input: ProductDraft
 export async function updateProduct(
   context: CatalogContext,
   productId: string,
-  input: ProductDraftInput,
+  input: ProductUpdateInput,
 ) {
   await assertMediaExists(context.env.MEDIA, input);
   const existing = await context.env.DB.prepare(
@@ -429,12 +459,50 @@ export async function updateProduct(
       return id ? [id] : [];
     }),
   );
-  const retainedMediaIds = new Set(
-    input.media.flatMap(({ r2Key }) => {
-      const id = mediaIdsByKey.get(r2Key);
-      return id ? [id] : [];
-    }),
-  );
+  const currentMediaIds = new Set(mediaIdsByKey.values());
+  const replacements = new Map<string, string>();
+  const savedIdsByKey = new Map<string, string>();
+  const newKeys = input.media.map(({ r2Key }) => r2Key).filter((key) => !mediaIdsByKey.has(key));
+  if (newKeys.some((key) => !catalogMediaUrl(context.env.MEDIA_PUBLIC_ORIGIN, key))) {
+    throw new ApiError(422, "unsafe_media_key", "Choose a Product image.");
+  }
+  if (
+    newKeys.length &&
+    (await context.env.DB.prepare(
+      "SELECT 1 FROM product_media_assets WHERE r2_key IN (SELECT value FROM json_each(?)) LIMIT 1",
+    )
+      .bind(JSON.stringify(newKeys))
+      .first())
+  ) {
+    throw new ApiError(
+      422,
+      "product_media_identity_mismatch",
+      "Choose a new image for this Product.",
+    );
+  }
+  for (const { id, r2Key } of input.media) {
+    const existingId = mediaIdsByKey.get(r2Key);
+    const oldId = id ?? existingId;
+    if (
+      savedIdsByKey.has(r2Key) ||
+      (oldId &&
+        (!currentMediaIds.has(oldId) ||
+          replacements.has(oldId) ||
+          (existingId && oldId !== existingId)))
+    ) {
+      throw new ApiError(
+        422,
+        "product_media_identity_mismatch",
+        "The selected image does not match this Product row.",
+      );
+    }
+    // Each file keeps its immutable asset identity; only this Product's references follow an explicit replacement.
+    const savedId = existingId ?? crypto.randomUUID();
+    savedIdsByKey.set(r2Key, savedId);
+    if (oldId) replacements.set(oldId, savedId);
+  }
+  const retainedMediaIds = new Set(savedIdsByKey.values());
+  let presentationJson = existing.presentation_json;
   if (existing.presentation_json) {
     const presentation = productPresentationSchema.parse(JSON.parse(existing.presentation_json));
     const issues: Array<{ message: string; path: Array<number | string> }> = [];
@@ -444,11 +512,27 @@ export async function updateProduct(
         path: ["presentation", "defaultVariantId"],
       });
     }
-    if (presentation.detailMediaId && !retainedMediaIds.has(presentation.detailMediaId)) {
-      issues.push({
-        message: "The edited media set would remove the presentation detail media.",
-        path: ["presentation", "detailMediaId"],
-      });
+    let referencesChanged = false;
+    const remapMedia = (id: string, path: string[]) => {
+      const replacement = replacements.get(id);
+      if (!replacement) {
+        issues.push({
+          message: "The edited media would remove an image used by this Product.",
+          path,
+        });
+      } else if (replacement !== id) referencesChanged = true;
+      return replacement ?? id;
+    };
+    if (presentation.detailMediaId) {
+      presentation.detailMediaId = remapMedia(presentation.detailMediaId, [
+        "presentation",
+        "detailMediaId",
+      ]);
+    }
+    for (const [color, ids] of Object.entries(presentation.colorMediaIds ?? {})) {
+      presentation.colorMediaIds![color] = ids.map((id) =>
+        remapMedia(id, ["presentation", "colorMediaIds", color]),
+      );
     }
     if (issues.length) {
       throw new ApiError(
@@ -457,6 +541,9 @@ export async function updateProduct(
         "Update Product presentation before removing one of its selected references.",
         issues,
       );
+    }
+    if (referencesChanged) {
+      presentationJson = JSON.stringify(presentation);
     }
   }
   const now = new Date().toISOString();
@@ -587,7 +674,7 @@ export async function updateProduct(
   }
   input.media.forEach((media, position) => {
     const retainedMediaId = mediaIdsByKey.get(media.r2Key);
-    const mediaId = retainedMediaId ?? crypto.randomUUID();
+    const mediaId = savedIdsByKey.get(media.r2Key)!;
     statements.push(
       retainedMediaId
         ? context.env.DB.prepare(
@@ -633,13 +720,14 @@ export async function updateProduct(
   statements.push(
     context.env.DB.prepare(
       `UPDATE products
-          SET slug = ?, name = ?, description = ?, option_definitions_json = ?, status = ?, scheduled_at = ?, seo_title = ?, seo_description = ?, version = version + 1, updated_at = ?
+          SET slug = ?, name = ?, description = ?, option_definitions_json = ?, presentation_json = ?, status = ?, scheduled_at = ?, seo_title = ?, seo_description = ?, version = version + 1, updated_at = ?
         WHERE id = ? AND version = ? AND status IN ('draft', 'scheduled')`,
     ).bind(
       input.slug,
       input.name,
       input.description,
       JSON.stringify(optionDefinitions),
+      presentationJson,
       input.publicationStatus,
       input.scheduledAt,
       input.seoTitle,
@@ -776,14 +864,20 @@ export async function updateProductPresentation(
       .all<{ id: string }>(),
   ]);
   const issues: Array<{ message: string; path: Array<number | string> }> = [];
-  if (
-    input.presentation.detailMediaId &&
-    !media.results.some(({ id }) => id === input.presentation.detailMediaId)
-  ) {
+  const ownedMedia = new Set(media.results.map(({ id }) => id));
+  if (input.presentation.detailMediaId && !ownedMedia.has(input.presentation.detailMediaId)) {
     issues.push({
       message: "Detail media must belong to the current Product.",
       path: ["presentation", "detailMediaId"],
     });
+  }
+  for (const [color, ids] of Object.entries(input.presentation.colorMediaIds ?? {})) {
+    if (ids.some((id) => !ownedMedia.has(id))) {
+      issues.push({
+        message: "Color gallery images must belong to the current Product.",
+        path: ["presentation", "colorMediaIds", color],
+      });
+    }
   }
   if (
     input.presentation.defaultVariantId &&

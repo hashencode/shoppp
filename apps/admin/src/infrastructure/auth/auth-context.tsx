@@ -1,3 +1,4 @@
+// Restore the server session and its grants for the Shoppp administrator.
 import React, {
   createContext,
   useCallback,

@@ -1,3 +1,4 @@
+import { RoutePageMetaProvider } from '../../shared/layout/route-page-meta-context'
 import React from 'react'
 import { App, ConfigProvider } from 'antd'
 import type { ContactSettings, UpdateContactSettingsRequest } from '@shoppp/contracts'
@@ -91,7 +92,9 @@ const renderPage = (writable = true, locale: 'en-US' | 'zh-CN' = 'en-US') =>
       <MemoryRouter>
         <ConfigProvider theme={{ token: { motion: false } }}>
           <App>
-            <ContactSettingsPage />
+            <RoutePageMetaProvider value={{ title: 'Contact settings', breadcrumbItems: [] }}>
+              <ContactSettingsPage />
+            </RoutePageMetaProvider>
           </App>
         </ConfigProvider>
       </MemoryRouter>
@@ -140,7 +143,9 @@ describe('ContactSettingsPage', () => {
     const noAccess = renderInLocale(
       <AuthTestProvider permissions={[]}>
         <MemoryRouter>
-          <ContactSettingsPage />
+          <RoutePageMetaProvider value={{ title: 'Contact settings', breadcrumbItems: [] }}>
+            <ContactSettingsPage />
+          </RoutePageMetaProvider>
         </MemoryRouter>
       </AuthTestProvider>
     )
@@ -167,13 +172,23 @@ describe('ContactSettingsPage', () => {
     expect(screen.getByRole('heading', { level: 4, name: 'Contact settings' })).toBeTruthy()
   })
 
-  it('places publication guidance inside Global contact channels', async () => {
+  it('aligns settings cards with the fixed actions and leaves email visibility to the public switches', async () => {
     const { container } = renderPage()
     await screen.findByLabelText('Support email')
-    const guidance = screen.getByText(
-      'New storefront previews and versions use these public channels. Saving later changes leaves existing versions unchanged.'
-    )
-    expect(guidance.closest('.ant-card')?.textContent).toContain('Global contact channels')
+    for (const [email, visibility] of [
+      ['Support email', 'Show support email publicly'],
+      ['Privacy contact email', 'Show privacy email publicly'],
+    ]) {
+      const emailGroup = screen.getByLabelText(email).closest('.ant-form-item')?.parentElement
+      expect(emailGroup?.contains(screen.getByRole('switch', { name: visibility }))).toBe(true)
+    }
+    expect(screen.queryByLabelText('Time zone')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Add service hours' }))
+    const hoursSection = screen.getByText('Service hours', { exact: true }).closest('.ant-card')
+    expect(hoursSection?.contains(screen.getByLabelText('Time zone'))).toBe(true)
+    expect(hoursSection?.contains(screen.getByLabelText('Start weekday'))).toBe(true)
+    expect(hoursSection?.querySelector('.ant-card')).toBeNull()
+    expect(hoursSection?.contains(screen.getByLabelText('Public phone'))).toBe(false)
 
     const pageRoot = container.querySelector('.space-y-4.pb-20')
     expect(pageRoot?.className).not.toContain('max-w-5xl')
@@ -182,8 +197,8 @@ describe('ContactSettingsPage', () => {
     const cardBodyClassName = (title: string) =>
       screen.getByText(title).closest('.ant-card')?.querySelector('.ant-card-body')?.className
 
-    expect(cardBodyClassName('Global contact channels')).toContain('max-w-[800px]')
-    expect(cardBodyClassName('Global contact channels')).toContain('admin-form-content-align')
+    expect(cardBodyClassName('Contact channels')).toContain('max-w-[800px]')
+    expect(cardBodyClassName('Contact channels')).toContain('admin-form-content-align')
     expect(cardBodyClassName('Physical locations')).toContain('max-w-[800px]')
     expect(cardBodyClassName('Physical locations')).toContain('admin-form-content-align')
     expect(cardBodyClassName('Social links')).toContain('max-w-[800px]')

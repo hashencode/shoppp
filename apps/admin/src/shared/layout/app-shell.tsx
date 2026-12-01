@@ -1,3 +1,4 @@
+// Shoppp: Use Shoppp’s server permissions, account menu, setup guide and route hierarchy.
 import {
   AlignLeftOutlined,
   CodeOutlined,
@@ -12,8 +13,9 @@ import {
 } from '@ant-design/icons'
 import { Avatar, Breadcrumb, Dropdown, Layout, Menu, App, theme, Typography } from 'antd'
 import type { MenuProps } from 'antd'
-import React, { useMemo, useState, type CSSProperties, type ReactNode } from 'react'
-import { matchRoutes, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import React, { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { Link, matchRoutes, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { fetchStoreIdentity, STORE_IDENTITY_UPDATED } from '../../services/platform/api'
 import { SetupGuideReturn } from '../navigation/setup-guide-return'
 import { useAuth } from '../../infrastructure/auth/use-auth'
 import { hasPermission } from '../../infrastructure/auth/permissions'
@@ -67,6 +69,30 @@ type AppShellProps = {
   headerExtra?: ReactNode
 }
 
+const StoreName = () => {
+  const { t } = useI18n()
+  const [name, setName] = useState('')
+  useEffect(() => {
+    let useInitialName = true
+    void fetchStoreIdentity()
+      .then((identity) => {
+        if (useInitialName) setName(identity?.storefrontName.trim() ?? '')
+      })
+      // The store name is optional in the header. The settings page owns recovery.
+      .catch(() => undefined)
+    const onSaved = (event: Event) => {
+      useInitialName = false
+      setName((event as CustomEvent<{ displayName: string }>).detail.displayName.trim())
+    }
+    window.addEventListener(STORE_IDENTITY_UPDATED, onSaved)
+    return () => {
+      useInitialName = false
+      window.removeEventListener(STORE_IDENTITY_UPDATED, onSaved)
+    }
+  }, [])
+  return name || t('Store admin')
+}
+
 export const AppShell = ({ routes = [], headerExtra }: AppShellProps) => {
   const { message } = App.useApp()
   const navigate = useNavigate()
@@ -81,13 +107,14 @@ export const AppShell = ({ routes = [], headerExtra }: AppShellProps) => {
   const [passwordModalOpen, setPasswordModalOpen] = useState(false)
 
   const menuRoutes = useMemo(() => {
-    return routes.filter(
-      (contract) =>
-        contract.inMenu &&
-        contract.path !== '*' &&
-        isMenuVisibleInCurrentEnv(contract) &&
-        (contract.permission === null || hasPermission(role, contract.permission, permissions))
-    )
+    const guide = routes.find(({ path, permission }) => path === '/welcome' && permission === null)
+    return routes.flatMap((route) => {
+      if (!route.inMenu || route.path === '*' || !isMenuVisibleInCurrentEnv(route)) return []
+      if (route.permission === null || hasPermission(role, route.permission, permissions))
+        return [route]
+      if (route.path === '/dashboard' && guide) return [{ ...route, path: guide.path }]
+      return []
+    })
   }, [permissions, role, routes])
 
   const showDevMenuGroup =
@@ -156,6 +183,8 @@ export const AppShell = ({ routes = [], headerExtra }: AppShellProps) => {
   const selectedRoute = useMemo(() => {
     const exactMatch = menuRoutes.find((route) => route.path === location.pathname)
     if (exactMatch) return exactMatch
+    if (location.pathname === '/welcome')
+      return menuRoutes.find(({ path }) => path === '/dashboard')
 
     const prefixMatches = menuRoutes
       .filter((route) => route.path !== '/' && location.pathname.startsWith(`${route.path}/`))
@@ -190,7 +219,7 @@ export const AppShell = ({ routes = [], headerExtra }: AppShellProps) => {
   )
   const currentRouteTitle = useMemo(() => {
     if (location.pathname === '/') {
-      return t('Welcome')
+      return t('Home')
     }
 
     const title = currentRoute?.title ?? selectedRoute?.title
@@ -410,16 +439,24 @@ export const AppShell = ({ routes = [], headerExtra }: AppShellProps) => {
           }}
         >
           <div className="flex min-w-0 items-center">
-            <div
-              className="flex cursor-pointer items-center gap-2.5 pr-4"
+            <Link
+              className="truncate pr-4 text-base tracking-[0.2px]"
               style={{ color: token.colorText }}
-              onClick={() => navigate('/')}
+              to="/"
             >
-              <span className="text-base tracking-[0.2px]">Shoppp Operations</span>
-            </div>
+              {hasPermission(role, 'identity.read', permissions) ? (
+                <StoreName key={accountName} />
+              ) : (
+                t('Store admin')
+              )}
+            </Link>
           </div>
 
           <div className="flex items-center gap-2">
+            {location.pathname === '/dashboard' &&
+              routes.some(({ path }) => path === '/welcome') && (
+                <Link to="/welcome">{t('Store setup guide')}</Link>
+              )}
             {headerExtra}
             <Dropdown
               menu={{ items: userMenuItems, onClick: handleUserMenuClick, expandIcon: null }}

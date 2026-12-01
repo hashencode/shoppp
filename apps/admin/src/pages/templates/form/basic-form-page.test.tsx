@@ -1,10 +1,12 @@
+// Shoppp tests supply the local session and Ant Design App context.
 import React from 'react'
-import { act, fireEvent, render, screen, waitFor } from '../../../test/render-with-antd-app'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { render } from '../../../test/render-with-app'
 import { describe, expect, it, beforeAll, afterAll, afterEach, beforeEach } from '@rstest/core'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { AuthContext } from '../../../infrastructure/auth/auth-context'
+import { AuthTestProvider } from '../../../test/auth-context-fixture'
 import { templateHandlers } from '../../../infrastructure/msw/handlers/template-handlers'
 import { LIST_REFRESH_EVENT } from '../../../shared/constants/list-refresh-channel'
 import { BasicFormPage } from './basic-form-page'
@@ -72,23 +74,11 @@ beforeEach(() => {
 const renderPage = (entry: string) => {
   return render(
     <MemoryRouter initialEntries={[entry]}>
-      <AuthContext.Provider
-        value={{
-          isAuthenticated: true,
-          role: 'admin',
-          displayName: '管理员',
-          accountName: 'admin',
-          setRole: () => undefined,
-          setDisplayName: () => undefined,
-          setAccountName: () => undefined,
-          login: () => undefined,
-          logout: () => undefined,
-        }}
-      >
+      <AuthTestProvider permissions={['catalog.read', 'catalog.write']}>
         <Routes>
           <Route path="/template/list/table/form" element={<BasicFormPage />} />
         </Routes>
-      </AuthContext.Provider>
+      </AuthTestProvider>
     </MemoryRouter>
   )
 }

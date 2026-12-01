@@ -1,3 +1,4 @@
+// Shoppp: Translate form errors and render Shoppp’s forbidden and missing-record states.
 import React from 'react'
 import type { ReactNode } from 'react'
 import { ForbiddenPage } from '../../../pages/forbidden-page'

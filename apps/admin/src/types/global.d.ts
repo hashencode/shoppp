@@ -1,3 +1,5 @@
+declare const __ENABLE_TEMPLATE_ROUTES__: boolean
+
 declare module '*.css'
 
 interface ImportMetaEnv {

@@ -24,7 +24,8 @@ layouts, and the custom-page exception list. Files in `docs/ai/` other than `bus
 template copies; put Shoppp changes in `shoppp-local-rules.md`, never in those copies.
 
 For legacy-page migration, follow the read order in
-`docs/ai/legacy-page-migration-workflow.md` instead.
+`docs/ai/legacy-page-migration-workflow.md`, then apply the action and form layout checks in
+[the Shoppp page layout rules](docs/ai/shoppp-local-rules.md#8-页面版式).
 
 ## Unified form contract
 

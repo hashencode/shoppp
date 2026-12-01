@@ -1,3 +1,4 @@
+// Shoppp: Accept caller-provided action names, disabled states and removal confirmations.
 import { ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined } from '@ant-design/icons'
 import { Button, Popconfirm, Space } from 'antd'
 import React from 'react'

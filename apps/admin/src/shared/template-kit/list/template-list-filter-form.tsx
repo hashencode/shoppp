@@ -1,3 +1,4 @@
+// Shoppp: Translate list and filter feedback in the active admin locale.
 import React, { useEffect, useMemo, useState } from 'react'
 import {
   Button,

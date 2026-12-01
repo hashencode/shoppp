@@ -34,7 +34,7 @@ const identity = {
 }
 
 describe('StoreIdentityPage', () => {
-  it('shows the newly saved published source and keeps deployment history in details', async () => {
+  it('saves store details and resets later edits to the saved values', async () => {
     let submitted: unknown
     const current = { ...identity, inclusion: { candidate: true, live: true } }
     server.use(
@@ -56,20 +56,10 @@ describe('StoreIdentityPage', () => {
       </AntApp>
     )
     const name = await screen.findByLabelText('Storefront name')
-    expect(screen.getByText('Published store details · version 1')).toBeTruthy()
-    const history = screen.getByText('Deployment history includes this version.')
-    expect(history.closest('details')?.open).toBe(false)
-    expect(
-      screen.queryByText('This exact saved version is included in the deployed Release.')
-    ).toBeNull()
-    expect(
-      screen.getByText(
-        'Saving creates a published source version for the next store preview. Existing storefront versions stay unchanged.'
-      )
-    ).toBeTruthy()
+    expect(screen.queryByLabelText('Notes (optional)')).toBeNull()
     fireEvent.change(name, { target: { value: 'Updated Shoppp' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save identity' }))
-    expect(await screen.findByText('Published store details · version 2')).toBeTruthy()
+    await waitFor(() => expect(submitted).toBeTruthy())
     expect(submitted).toEqual({
       expectedVersion: 1,
       faviconAssetId: null,
@@ -90,7 +80,6 @@ describe('StoreIdentityPage', () => {
         'Updated Shoppp'
       )
     )
-    expect(screen.getByText('Published store details · version 2')).toBeTruthy()
   })
 
   it('offers a read retry without exposing a writable blank form after a load failure', async () => {
@@ -202,18 +191,16 @@ describe('StoreIdentityPage', () => {
     const name = await screen.findByLabelText('Storefront name')
     fireEvent.change(name, { target: { value: 'Unsaved Shoppp' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save identity' }))
-    expect(
-      (await screen.findByRole('link', { name: 'Repair draft.logo' })).getAttribute('href')
-    ).toBe('/storefront/themes/draft.logo')
+    expect((await screen.findByRole('link', { name: 'Open design 1' })).getAttribute('href')).toBe(
+      '/storefront/themes/draft.logo'
+    )
     expect((name as HTMLInputElement).value).toBe('Unsaved Shoppp')
-    fireEvent.change(screen.getByLabelText('Notes (optional)'), { target: { value: 'Draft note' } })
     fireEvent.click(screen.getByRole('button', { name: 'Reset changes' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }))
     await waitFor(() =>
       expect((screen.getByLabelText('Storefront name') as HTMLInputElement).value).toBe('Shoppp')
     )
-    expect((screen.getByLabelText('Notes (optional)') as HTMLInputElement).value).toBe('')
-    expect(screen.queryByRole('link', { name: 'Repair draft.logo' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Open design 1' })).toBeNull()
   })
 
   it('hides mutation controls with read-only domain permission', async () => {

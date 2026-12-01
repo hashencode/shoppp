@@ -1,3 +1,4 @@
+// Shoppp: Localize page size choices and respect Shoppp’s API page-size cap.
 import { useCallback, useMemo, useState } from 'react'
 import type { TablePaginationConfig } from 'antd'
 import { translateMessage, useI18n, type AppLocale } from '../contexts/i18n-context'

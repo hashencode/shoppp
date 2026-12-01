@@ -36,7 +36,12 @@ import {
   runtimeCommercePortKey,
   toRuntimeProductState,
 } from "./theme-engine/runtime-commerce";
-import { canonicalUrl, productStructuredData, resolveReleasedContentSeo } from "./utils/seo";
+import {
+  canonicalUrl,
+  productStructuredData,
+  resolveReleasedContentSeo,
+  storefrontShareImage,
+} from "./utils/seo";
 import { catalogSearchIndexKey } from "./theme-engine/search";
 import {
   storefrontPlatformPresentationKey,
@@ -252,8 +257,11 @@ if (activeExperienceSnapshot && liveRelease?.schemaVersion === 3) {
 }
 
 if (activeExperienceSnapshot && liveRelease && !previewOrigin) {
+  const shareImage = () => storefrontShareImage(liveRelease, routeSeo.value.product);
   useSeoMeta({
     description: () => routeSeo.value.description,
+    ogImage: shareImage,
+    twitterImage: shareImage,
     robots: () => (pageContract.value?.indexing === "noindex" ? "noindex, nofollow" : undefined),
     title: () => routeSeo.value.title,
   });

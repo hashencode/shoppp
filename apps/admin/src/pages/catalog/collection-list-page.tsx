@@ -186,7 +186,7 @@ export const CollectionListPage = () => {
       initialFilters: {},
       mapError: normalizeApiError,
       openFormPage,
-      pageTitle: t('Collections'),
+      pageTitle: t('Product collections'),
       pagination: { includeAllDataOption: false, maxPageSize: 100 },
       request: fetchCatalogCollections,
       renderBeforeFilter: handoffProductId ? (

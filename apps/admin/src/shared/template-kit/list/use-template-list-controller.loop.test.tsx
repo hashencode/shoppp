@@ -1,3 +1,4 @@
+// Shoppp: Render with the same App feedback provider as Shoppp’s lists.
 import { render } from '../../../test/render-with-app'
 import React from 'react'
 import { useCallback, useEffect, useMemo } from 'react'

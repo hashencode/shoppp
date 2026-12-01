@@ -1,3 +1,4 @@
+// Shoppp: Use Shoppp’s applied filters, grants, localized pagination and refresh recovery.
 import { Button, Card, Form, theme, Typography } from 'antd'
 import type { ColumnGroupType, ColumnType, ColumnsType } from 'antd/es/table'
 import React, { useCallback, useEffect, useMemo, useState } from 'react'

@@ -74,6 +74,7 @@ export type ProductOptionDefinition = {
 
 export type ProductPresentation = {
   brand?: string
+  colorMediaIds?: Record<string, string[]>
   purchaseStatus?: 'unverified'
   defaultVariantId?: string
   detail?: {
@@ -101,6 +102,7 @@ export type CatalogProductListItem = {
   status: ProductStatus
   updated_at: string
   version: number
+  thumbnail_url?: string | null
   build_status?: string | null
   build_correlation_id?: string | null
 }
@@ -110,6 +112,7 @@ export type ProductDraftPayload = {
   collections?: Array<{ name: string; slug: string }>
   description: string
   media: Array<{
+    id?: string
     altText: string
     height: number
     r2Key: string
@@ -177,6 +180,7 @@ export type ProductDetail = {
     height: number
     id: string
     r2_key: string
+    url?: string | null
     width: number
   }>
 }
@@ -201,6 +205,7 @@ export type PublishedProductRevision = {
   basePublishedRevisionId: string | null
   content: PublishedProductRevisionContent
   id: string
+  mediaUrls?: Record<string, string>
   status: 'draft' | 'building' | 'published' | 'failed'
   version: number
 }
@@ -304,6 +309,13 @@ export const updateCatalogCollection = async (
   return response.data.data
 }
 
+export const fetchCatalogTags = async (): Promise<Array<{ name: string; slug: string }>> => {
+  const response = await apiClient.get<{ data: Array<{ name: string; slug: string }> }>(
+    '/admin/catalog/categories'
+  )
+  return response.data.data
+}
+
 export const fetchCatalogProducts = async (
   filters: CatalogListFilters
 ): Promise<CatalogListResponse> => {
@@ -382,12 +394,13 @@ export const publishPublishedProductRevision = async (
     expectedPublishedRevisionId: string | null
     reason: string
     revisionId: string | null
-  }
+  },
+  idempotencyKey = `catalog-revision-${id}-${crypto.randomUUID()}`
 ): Promise<{ buildCorrelationId: string; releaseId: string; status: string }> => {
   const response = await apiClient.post<{
     data: { buildCorrelationId: string; releaseId: string; status: string }
   }>(`/admin/catalog/products/${id}/revisions/publish`, input, {
-    headers: { 'Idempotency-Key': `catalog-revision-${id}-${crypto.randomUUID()}` },
+    headers: { 'Idempotency-Key': idempotencyKey },
   })
   return response.data.data
 }

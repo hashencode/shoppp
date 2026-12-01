@@ -49,6 +49,7 @@ describe("store identity", () => {
     await env.DB.batch([
       env.DB.prepare("DELETE FROM catalog_release_sources"),
       env.DB.prepare("DELETE FROM store_identity_logo_assets"),
+      env.DB.prepare("DELETE FROM store_identity_media"),
       env.DB.prepare("DELETE FROM store_identity_versions"),
       env.DB.prepare("DELETE FROM audit_events"),
       env.DB.prepare("DELETE FROM storefront_experience_drafts"),
@@ -87,6 +88,59 @@ describe("store identity", () => {
          VALUES ('asset.identity.compact', 'product.identity-assets', 'catalog/identity-compact.svg', ?)`,
       ).bind(now),
     ]);
+  });
+
+  test("uploads and selects brand images before any product exists and protects their bytes", async () => {
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM product_media_assets"),
+      env.DB.prepare("DELETE FROM products"),
+    ]);
+    const png = Uint8Array.from(
+      atob(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+y5ZkAAAAASUVORK5CYII=",
+      ),
+      (ch) => ch.charCodeAt(0),
+    );
+    const path = "/admin/settings/store-identity/media?name=Shop%20logo&width=1&height=1";
+    const headers = { "Content-Type": "image/png", "Content-Length": String(png.length) };
+    const uploaded = await app.fetch(request(path, { method: "POST", headers, body: png }), env);
+    expect(uploaded.status, await uploaded.clone().text()).toBe(201);
+    const { data: asset } = await uploaded.json<{
+      data: { id: string; key: string; alt: string };
+    }>();
+    expect(asset.alt).toBe("Shop logo");
+    expect(await (await env.MEDIA.get(asset.key))?.arrayBuffer()).toEqual(png.buffer);
+    const listed = await app.fetch(request("/admin/settings/store-identity/media?query=Shop"), env);
+    expect(await listed.json()).toMatchObject({ data: [{ id: asset.id }], meta: { total: 1 } });
+    const catalog = await app.fetch(request("/admin/catalog/collections/media?query=Shop"), env);
+    expect(await catalog.json()).toMatchObject({ data: [] });
+    const saved = await app.fetch(
+      request("/admin/settings/store-identity", {
+        method: "PUT",
+        body: JSON.stringify({
+          ...identityInput,
+          logoAssets: [{ assetId: asset.id, variant: "primary" }],
+          faviconAssetId: asset.id,
+          socialShareAssetId: asset.id,
+        }),
+      }),
+      env,
+    );
+    expect(saved.status, await saved.clone().text()).toBe(200);
+    const overwrite = await app.fetch(
+      request(`/admin/media/${asset.key}`, { method: "PUT", headers, body: png }),
+      env,
+    );
+    expect(overwrite.status).toBe(422);
+    const badFile = await app.fetch(
+      request(path, {
+        method: "POST",
+        headers: { ...headers, "Content-Length": "4" },
+        body: "text",
+      }),
+      env,
+    );
+    expect(badFile.status).toBe(415);
   });
 
   test("saves optimistically, audits the reason, and rejects stale or server-owned fields", async () => {
@@ -243,6 +297,11 @@ describe("store identity", () => {
           subject: `${domain}-media`,
         }),
       });
+      const deniedUpload = await reader.fetch(
+        request("/admin/settings/store-identity/media", { method: "POST", body: "image" }),
+        env,
+      );
+      expect(deniedUpload.status).toBe(403);
       const response = await reader.fetch(request(`${path}?page=1&pageSize=1&query=logo`), env);
       expect(response.status).toBe(200);
       expect(await response.json()).toMatchObject({

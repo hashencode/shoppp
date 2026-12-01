@@ -915,6 +915,7 @@ export const catalogReleaseV3Schema = z
         ),
         seo: z.record(z.string(), z.unknown()),
         socialShareAssetId: z.string().nullable(),
+        socialShareMedia: catalogMediaSchema.omit({ id: true }).optional(),
         storefrontName: z.string().trim().min(1).max(120),
         tagline: z.string().max(240),
         version: z.int().positive(),

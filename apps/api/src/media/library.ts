@@ -6,6 +6,8 @@ export interface CatalogMediaListInput {
   page: number;
   pageSize: number;
   query: string;
+  identityMedia?: boolean;
+  selectedId?: string | undefined;
 }
 
 interface CatalogMediaRow {
@@ -15,6 +17,17 @@ interface CatalogMediaRow {
   product_name: string;
   r2_key: string;
   width: number;
+}
+
+export function catalogMediaUrl(origin: string, key: unknown, includeIdentityMedia = false) {
+  const parsed = catalogAssetKeySchema.safeParse(key);
+  if (
+    !parsed.success ||
+    (!includeIdentityMedia && parsed.data.startsWith("catalog/store-identity/"))
+  ) {
+    return null;
+  }
+  return `${origin.replace(/\/+$/, "")}/${parsed.data}`;
 }
 
 export async function listCatalogMedia(env: ApiBindings, input: CatalogMediaListInput) {
@@ -54,6 +67,7 @@ export async function listCatalogMedia(env: ApiBindings, input: CatalogMediaList
       UNION ALL
       SELECT id, r2_key, alt_text, width, height, product_name, created_at, position
         FROM revision_media
+      ${input.identityMedia ? "UNION ALL SELECT id, r2_key, alt_text, width, height, '', created_at, 0 FROM store_identity_media" : ""}
     )`;
   const where = `(? = '' OR alt_text LIKE ? ESCAPE '\\' OR product_name LIKE ? ESCAPE '\\')`;
   const count = await env.DB.prepare(
@@ -67,25 +81,29 @@ export async function listCatalogMedia(env: ApiBindings, input: CatalogMediaList
     `${mediaSources}
      SELECT id, r2_key, alt_text, width, height, product_name FROM catalog_media
       WHERE ${where}
-      ORDER BY created_at DESC, position, r2_key
+      ORDER BY (id = ?) DESC, created_at DESC, position, r2_key
       LIMIT ? OFFSET ?`,
   )
-    .bind(...bindings, input.pageSize, (input.page - 1) * input.pageSize)
+    .bind(...bindings, input.selectedId ?? "", input.pageSize, (input.page - 1) * input.pageSize)
     .all<CatalogMediaRow>();
-  const origin = env.MEDIA_PUBLIC_ORIGIN.replace(/\/+$/, "");
   return {
-    data: rows.results
-      .filter(({ r2_key }) => catalogAssetKeySchema.safeParse(r2_key).success)
-      .map((row) => ({
-        alt: row.alt_text,
-        height: row.height,
-        id: row.id,
-        key: row.r2_key,
-        kind: "catalog" as const,
-        productName: row.product_name,
-        src: `${origin}/${row.r2_key}`,
-        width: row.width,
-      })),
+    data: rows.results.flatMap((row) => {
+      const src = catalogMediaUrl(env.MEDIA_PUBLIC_ORIGIN, row.r2_key, input.identityMedia);
+      return src
+        ? [
+            {
+              alt: row.alt_text,
+              height: row.height,
+              id: row.id,
+              key: row.r2_key,
+              kind: "catalog" as const,
+              productName: row.product_name,
+              src,
+              width: row.width,
+            },
+          ]
+        : [];
+    }),
     page: input.page,
     pageSize: input.pageSize,
     total: count?.total ?? 0,

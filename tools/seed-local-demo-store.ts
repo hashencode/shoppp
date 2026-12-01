@@ -908,11 +908,17 @@ async function main() {
         moderated_by, moderation_reason, consent_accepted_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
+  const updateLegacyReviewId = db.prepare(
+    "UPDATE product_reviews SET id = ? WHERE id = ? AND product_id = ?",
+  );
   reviews.forEach((review, index) => {
     const submitted = daysAgo(10 - index, 14);
+    const productId = records.get(review.product)!.id;
+    const reviewId = `review_shopppdemo${String(index + 1).padStart(12, "0")}`;
+    updateLegacyReviewId.run(reviewId, `review_local_demo_${index + 1}`, productId);
     insertReview.run(
-      `review_local_demo_${index + 1}`,
-      records.get(review.product)!.id,
+      reviewId,
+      productId,
       review.rating,
       review.name,
       review.body,

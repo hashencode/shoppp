@@ -1,3 +1,4 @@
+// The merchant console mounts authenticated commerce routes; template examples run separately.
 import { Navigate, createBrowserRouter } from 'react-router-dom'
 import { LoginPage } from '../pages/auth/login-page'
 import { ForgotPasswordPage } from '../pages/auth/forgot-password-page'

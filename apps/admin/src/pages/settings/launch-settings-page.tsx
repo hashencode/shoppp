@@ -2,6 +2,7 @@ import type {
   LaunchConfiguration,
   LaunchConfigurationStatus,
   OperationalHealth,
+  ShippingZoneConfiguration,
 } from '@shoppp/contracts'
 import {
   Alert,
@@ -22,7 +23,9 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { hasPermission } from '../../infrastructure/auth/permissions'
 import { useAuth } from '../../infrastructure/auth/use-auth'
 import { normalizeApiError, type ApiError } from '../../infrastructure/http/api-client'
-import { getFormModeViewModel } from '../../routes/form-route-contract'
+import { ForbiddenPage } from '../forbidden-page'
+import { QueryStateBlock } from '../../shared/components/query-state-block'
+import { fetchShippingZones } from '../../services/shipping/api'
 import {
   fetchLaunchConfiguration,
   fetchOperationalHealth,
@@ -31,17 +34,17 @@ import {
 import { useCurrentTranslate, useI18n } from '../../shared/contexts/i18n-context'
 import { useLocalizedApiError } from '../../shared/i18n/api-error'
 import { FormSubmitToolbar } from '../../shared/components/form-submit-toolbar'
-import { FORM_ERROR_SCROLL_OPTIONS, TemplateFormStateGate } from '../../shared/template-kit/form'
+import { FORM_ERROR_SCROLL_OPTIONS } from '../../shared/template-kit/form'
 import { FORM_CARD_BODY_WIDTH_CLASS_NAME } from '../../shared/template-kit/form/form-content-width'
-import { CustomPageRecipe } from '../../shared/template-kit/recipes/custom-page-recipe'
+import { SettingsFormLayout } from './settings-form-layout'
 
 void React
 
 type FormValues = LaunchConfiguration & { reason: string }
 const HEALTH_FAILURE_LABEL: Record<keyof OperationalHealth['failures'], string> = {
-  catalogBuilds: 'Catalog build failures',
-  deadLetterJobs: 'Dead-letter jobs',
-  paymentEvents: 'Payment event failures',
+  catalogBuilds: 'Failed catalog updates',
+  deadLetterJobs: 'Tasks requiring attention',
+  paymentEvents: 'Failed payment updates',
   reportExports: 'Report export failures',
 }
 const SECTION_IDS = ['sales', 'payment', 'policies']
@@ -66,6 +69,10 @@ export const LaunchSettingsPage = () => {
   const [healthError, setHealthError] = useState<ApiError | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const mutationLock = useRef(false)
+  const [zones, setZones] = useState<ShippingZoneConfiguration[] | null>(null)
+  const [shippingLoading, setShippingLoading] = useState(true)
+  const [shippingError, setShippingError] = useState(false)
+  const shippingRequest = useRef(0)
   const configurationRequest = useRef(0)
   const healthRequest = useRef(0)
   const hasUserEdits = useRef(false)
@@ -101,19 +108,37 @@ export const LaunchSettingsPage = () => {
       if (request === healthRequest.current) setHealthLoading(false)
     }
   }, [])
+  const loadShipping = useCallback(async () => {
+    const request = ++shippingRequest.current
+    setShippingLoading(true)
+    setShippingError(false)
+    try {
+      const nextZones = await fetchShippingZones()
+      if (request === shippingRequest.current) setZones(nextZones)
+    } catch {
+      if (request === shippingRequest.current) {
+        setShippingError(true)
+        setZones(null)
+      }
+    } finally {
+      if (request === shippingRequest.current) setShippingLoading(false)
+    }
+  }, [])
   useEffect(() => {
     const timer = window.setTimeout(() => {
       if (canRead) {
         void loadConfiguration()
         void loadHealth()
+        void loadShipping()
       }
     }, 0)
     return () => {
       window.clearTimeout(timer)
       configurationRequest.current += 1
       healthRequest.current += 1
+      shippingRequest.current += 1
     }
-  }, [canRead, loadConfiguration, loadHealth])
+  }, [canRead, loadConfiguration, loadHealth, loadShipping])
   useEffect(() => {
     if (loading || !status) return
     const id = location.hash.slice(1)
@@ -153,22 +178,35 @@ export const LaunchSettingsPage = () => {
     </Link>
   )
 
-  const mode = canWrite ? 'modify' : 'readonly'
-  const modeView = getFormModeViewModel(mode)
+  const methods = (zones ?? []).flatMap((zone) =>
+    zone.methods.map((method) => ({
+      value: method.id,
+      label: t('{method} ({zone})', { method: method.name, zone: zone.name }),
+      available: zone.status === 'active' && method.status === 'active',
+    }))
+  )
+
   return (
-    <CustomPageRecipe
-      title={t('Commercial settings')}
-      extra={canRead ? ownerLink('/settings/contact', 'Contact settings') : null}
-    >
-      <TemplateFormStateGate
-        parsedMode={{ ok: true, mode, resourceKey: 'commercial-configuration' }}
-        modeView={modeView}
-        permissionDenied={!canRead}
-        detailLoading={loading}
-        detailError={configurationError}
-        onBackToList={() => navigate('/')}
-        onRetryDetail={() => void loadConfiguration()}
-      >
+    <SettingsFormLayout>
+      {!canRead ? (
+        <ForbiddenPage />
+      ) : loading ? (
+        <QueryStateBlock state="loading" title={t('Loading business settings…')} />
+      ) : configurationError ? (
+        <QueryStateBlock
+          state={configurationError.status === 404 ? 'empty' : 'error'}
+          title={t(
+            configurationError.status === 404
+              ? 'Business settings have not been set up.'
+              : 'Business settings could not be loaded.'
+          )}
+          description={
+            configurationError.status === 404 ? undefined : localizeError(configurationError)
+          }
+          primaryActionLabel={t('Retry')}
+          onPrimaryAction={() => void loadConfiguration()}
+        />
+      ) : (
         <Form<FormValues>
           form={form}
           layout="vertical"
@@ -202,7 +240,6 @@ export const LaunchSettingsPage = () => {
         >
           <Card
             title={<span id="sales">{t('Sales and inventory')}</span>}
-            extra={ownerLink('/settings/shipping', 'Shipping settings')}
             classNames={{ body: FORM_CARD_BODY_WIDTH_CLASS_NAME.compact }}
           >
             <Form.Item
@@ -235,17 +272,43 @@ export const LaunchSettingsPage = () => {
             </Form.Item>
             <Form.Item
               name="shippingMethodIds"
-              label={t('Enabled shipping method IDs')}
+              label={t('Available shipping methods')}
               rules={[{ required: true }]}
+              extra={
+                <Space wrap>
+                  {shippingError && <span>{t('Shipping methods could not be loaded.')}</span>}
+                  {shippingError && (
+                    <Button size="small" disabled={false} onClick={() => void loadShipping()}>
+                      {t('Retry')}
+                    </Button>
+                  )}
+                  {ownerLink('/settings/shipping', 'Manage shipping methods')}
+                </Space>
+              }
             >
-              <Select mode="tags" tokenSeparators={[',']} />
+              <Select
+                mode="multiple"
+                virtual={false}
+                loading={shippingLoading}
+                disabled={!canWrite || submitting || !zones}
+                options={methods.filter((method) => method.available)}
+                showSearch={{ optionFilterProp: 'label' }}
+                notFoundContent={t('No available shipping methods.')}
+                labelRender={({ value }) => {
+                  const method = methods.find((item) => item.value === value)
+                  if (method?.available) return method.label
+                  if (method) return t('{method} (disabled)', { method: method.label })
+                  if (!zones) return t('Previously selected method')
+                  return t('Unavailable shipping method')
+                }}
+              />
             </Form.Item>
             <Form.Item name="oversellPolicy" label={t('Oversell policy')}>
               <Select options={['deny', 'limited'].map((value) => ({ label: t(value), value }))} />
             </Form.Item>
             <Form.Item
               name="reservationTtlMinutes"
-              label={t('Reservation TTL (minutes)')}
+              label={t('Stock reservation (minutes)')}
               rules={[{ required: true }]}
             >
               <InputNumber min={5} max={120} className="w-full" />
@@ -272,18 +335,17 @@ export const LaunchSettingsPage = () => {
             </Form.Item>
             <Space wrap>
               <span>
-                {t('Provider credential')}:{' '}
+                {t('Payment provider connection')}:{' '}
                 <Tag>{t(status?.configuration.providerConfigured ? 'configured' : 'missing')}</Tag>
               </span>
               <span>
-                {t('Webhook credential')}:{' '}
+                {t('Payment notifications')}:{' '}
                 <Tag>{t(status?.configuration.webhookConfigured ? 'configured' : 'missing')}</Tag>
               </span>
             </Space>
           </Card>
           <Card
             title={<span id="policies">{t('Policies')}</span>}
-            extra={canReadPolicies ? ownerLink('/settings/policies', 'Edit policy content') : null}
             classNames={{ body: FORM_CARD_BODY_WIDTH_CLASS_NAME.compact }}
           >
             {(['privacy', 'terms', 'shipping', 'returns', 'contact', 'cookies'] as const).map(
@@ -292,13 +354,25 @@ export const LaunchSettingsPage = () => {
                   key={policy}
                   name={['policies', policy]}
                   label={t('{policy} policy URL', { policy: t(policy) })}
+                  extra={
+                    policy === 'contact'
+                      ? ownerLink('/settings/contact', 'Manage contact information')
+                      : undefined
+                  }
                   rules={[{ required: true, type: 'url' }]}
                 >
                   <Input />
                 </Form.Item>
               )
             )}
-            <Form.Item name="legalApproved" label={t('Legal approval')} valuePropName="checked">
+            <Form.Item
+              name="legalApproved"
+              label={t('Legal approval')}
+              valuePropName="checked"
+              extra={
+                canReadPolicies ? ownerLink('/settings/policies', 'Edit policy content') : undefined
+              }
+            >
               <Switch />
             </Form.Item>
           </Card>
@@ -306,19 +380,17 @@ export const LaunchSettingsPage = () => {
             <Form.Item
               name="reason"
               label={t('Change reason')}
+              extra={canWrite ? t('Changes apply to future checkouts.') : undefined}
               rules={[{ required: true, min: 3, max: 500 }]}
             >
               <Input.TextArea rows={3} maxLength={500} />
             </Form.Item>
           </Card>
-          {modeView.showActions ? (
+          {canWrite ? (
             <FormSubmitToolbar
               submitHtmlType="submit"
               submitLoading={submitting}
               submitDisabled={submitting || !canWrite}
-              submitDescription={t(
-                'Changes apply to new checkout requests in the current environment.'
-              )}
               onReset={() => {
                 if (canWrite && status) {
                   form.setFieldsValue({ ...status.configuration, reason: '' })
@@ -328,21 +400,21 @@ export const LaunchSettingsPage = () => {
             />
           ) : null}
         </Form>
-      </TemplateFormStateGate>
+      )}
       {canRead ? (
         <Card
-          title={t('Checkout-impacting health')}
+          title={t('Checkout status')}
           classNames={{ body: FORM_CARD_BODY_WIDTH_CLASS_NAME.compact }}
         >
           {healthLoading ? (
-            <p>{t('Loading operational health…')}</p>
+            <p>{t('Checking checkout status…')}</p>
           ) : healthError ? (
             <Alert
               type="warning"
               showIcon
-              title={t('Operational health could not be loaded')}
+              title={t('Checkout status could not be loaded')}
               description={localizeError(healthError)}
-              action={<Button onClick={() => void loadHealth()}>{t('Retry health check')}</Button>}
+              action={<Button onClick={() => void loadHealth()}>{t('Retry status check')}</Button>}
             />
           ) : health ? (
             <Descriptions
@@ -368,6 +440,6 @@ export const LaunchSettingsPage = () => {
           ) : null}
         </Card>
       ) : null}
-    </CustomPageRecipe>
+    </SettingsFormLayout>
   )
 }

@@ -715,7 +715,7 @@ export const NavigationPage = () => {
     )
   }, [])
   return (
-    <CustomPageRecipe title={t('Navigation')}>
+    <CustomPageRecipe title={t('Navigation menus')}>
       <Card
         className="navigation-card"
         styles={{ body: { padding: 0 } }}

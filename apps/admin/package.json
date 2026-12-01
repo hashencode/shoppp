@@ -8,7 +8,7 @@
     "dev": "bun ../../tools/build-storefront-editor.ts && bun --env-file=../../.env.development --env-file=../../.env.development.local ../../tools/dev-admin-local.ts",
     "dev:staging": "bun ../../tools/build-storefront-editor.ts && bun --env-file=../../.env.test ../../tools/dev-admin.ts",
     "dev:test": "bun run dev:staging",
-    "lint": "eslint .",
+    "lint": "bun run qa:conformance && eslint .",
     "typecheck": "tsc -b",
     "build:test": "bun ../../tools/build-storefront-editor.ts && tsc -b && rsbuild build --env-mode test && rm -f dist/mockServiceWorker.js",
     "build:production": "bun ../../tools/build-storefront-editor.ts && tsc -b && rsbuild build --env-mode production && rm -f dist/mockServiceWorker.js && wrangler deploy --dry-run --outdir worker-dist --env=\"\"",
@@ -16,6 +16,7 @@
     "test:watch": "rstest watch",
     "test:browser": "rstest run -c rstest.browser.config.ts",
     "test:e2e": "playwright test",
+    "qa:conformance": "bun run src/test/page-conformance-audit.ts",
     "qa:table-widths": "bun run src/test/table-width-audit.ts",
     "qa:screenshots": "playwright test -c playwright.capture.config.ts"
   },

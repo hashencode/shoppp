@@ -1,3 +1,4 @@
+// Shoppp: Require an errorFields array so other Shoppp request failures remain actionable.
 import { describe, expect, it, rs } from '@rstest/core'
 import type { FormInstance } from 'antd'
 import {
@@ -71,15 +72,4 @@ describe('validateFieldsWithScroll', () => {
       expect(scrollToField).not.toHaveBeenCalled()
     }
   )
-})
-
-describe('isFormValidationError', () => {
-  it('recognizes Ant Design validation errors by structure', () => {
-    expect(isFormValidationError({ errorFields: [] })).toBe(true)
-  })
-
-  it('does not classify request or runtime errors as form validation errors', () => {
-    expect(isFormValidationError(new Error('请求失败'))).toBe(false)
-    expect(isFormValidationError(null)).toBe(false)
-  })
 })

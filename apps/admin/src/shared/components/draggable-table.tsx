@@ -1,3 +1,4 @@
+// Shoppp localizes the drag handle and resets row order before rendering replacement data.
 import type { DragEndEvent } from '@dnd-kit/core'
 import { DndContext, PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
 import { restrictToVerticalAxis } from '@dnd-kit/modifiers'
@@ -11,7 +12,8 @@ import { CSS } from '@dnd-kit/utilities'
 import { HolderOutlined } from '@ant-design/icons'
 import { Button, Table } from 'antd'
 import type { TableColumnsType, TableProps } from 'antd'
-import React, { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useContext, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useI18n } from '../contexts/i18n-context'
 
 void React
 
@@ -62,21 +64,23 @@ const DraggableRow = (props: DraggableRowProps) => {
 
 const DragHandle = () => {
   const context = useContext(DraggableRowContext)
+  const { t } = useI18n()
 
   if (!context) {
     return null
   }
 
+  const { setActivatorNodeRef, attributes, listeners } = context
   return (
     <Button
-      ref={context.setActivatorNodeRef}
+      ref={setActivatorNodeRef}
       type="text"
       size="small"
       className="!cursor-grab active:!cursor-grabbing"
-      aria-label="拖拽排序"
+      aria-label={t('Drag to reorder')}
       icon={<HolderOutlined aria-hidden />}
-      {...context.attributes}
-      {...context.listeners}
+      {...attributes}
+      {...listeners}
     />
   )
 }
@@ -119,7 +123,11 @@ export const DraggableTable = <T extends object>({
   scroll,
   ...tableProps
 }: DraggableTableProps<T>) => {
-  const [sortedDataSource, setSortedDataSource] = useState<T[]>(dataSource)
+  const [order, setOrder] = useState({ source: dataSource, rows: dataSource })
+  if (order.source !== dataSource) {
+    setOrder({ source: dataSource, rows: dataSource })
+  }
+  const sortedDataSource = order.rows
   const sortedDataSourceRef = useRef(dataSource)
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -129,9 +137,8 @@ export const DraggableTable = <T extends object>({
     })
   )
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     sortedDataSourceRef.current = dataSource
-    setSortedDataSource(dataSource)
   }, [dataSource])
 
   const resolvedRowKey = rowKey ?? 'key'
@@ -177,7 +184,7 @@ export const DraggableTable = <T extends object>({
 
     const next = arrayMove(current, activeIndex, overIndex)
     sortedDataSourceRef.current = next
-    setSortedDataSource(next)
+    setOrder({ source: dataSource, rows: next })
     onSort?.(next)
   }
 

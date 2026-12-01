@@ -466,46 +466,34 @@ async function planCandidateMedia(
 ): Promise<FrozenMedia[]> {
   const prefix = `${mediaOrigin.replace(/\/$/, "")}/`;
   const ledger = new Map<string, FrozenMedia>();
-  for (const product of manifest.products) {
-    for (const media of product.media) {
-      if (!media.src.startsWith(prefix)) {
-        lifecycleError("catalog_media_origin_invalid", `Media ${media.id} has an invalid origin.`);
-      }
-      const sourceKey = decodeURIComponent(media.src.slice(prefix.length));
+  const mediaItems = [
+    ...manifest.products.flatMap((product) => product.media),
+    ...manifest.identity.logoAssets.flatMap((logo) => (logo.media ? [logo.media] : [])),
+    ...(manifest.identity.faviconMedia ? [manifest.identity.faviconMedia] : []),
+    ...(manifest.identity.socialShareMedia ? [manifest.identity.socialShareMedia] : []),
+  ];
+  for (const media of mediaItems) {
+    if (!media.src.startsWith(prefix)) {
+      lifecycleError("catalog_media_origin_invalid", "The image has an invalid origin.");
+    }
+    const sourceKey = decodeURIComponent(media.src.slice(prefix.length));
+    let frozen = ledger.get(sourceKey);
+    if (!frozen) {
       const source = await bucket.get(sourceKey);
-      if (!source) lifecycleError("catalog_media_missing", `Media ${media.id} is unavailable.`);
+      if (!source) lifecycleError("catalog_media_missing", `Media ${sourceKey} is unavailable.`);
       const bytes = await source.arrayBuffer();
       const digest = await sha256Bytes(bytes);
-      const frozenKey = `catalog-release-media/sha256/${digest}`;
-      media.src = `${prefix}${frozenKey}`;
-      ledger.set(sourceKey, {
+      frozen = {
         bytes,
         byteSize: bytes.byteLength,
         digest,
-        frozenKey,
+        frozenKey: `catalog-release-media/sha256/${digest}`,
         ...(source.httpMetadata ? { httpMetadata: source.httpMetadata } : {}),
         sourceKey,
-      });
+      };
+      ledger.set(sourceKey, frozen);
     }
-  }
-  const frozenSource = (assetId: string) =>
-    manifest.products.flatMap(({ media }) => media).find(({ id }) => id === assetId)?.src;
-  for (const logo of manifest.identity.logoAssets) {
-    if (logo.media) {
-      const src = frozenSource(logo.assetId);
-      if (!src)
-        lifecycleError(
-          "catalog_identity_logo_media_missing",
-          `Logo ${logo.assetId} is unavailable.`,
-        );
-      logo.media.src = src;
-    }
-  }
-  if (manifest.identity.faviconAssetId && manifest.identity.faviconMedia) {
-    const src = frozenSource(manifest.identity.faviconAssetId);
-    if (!src)
-      lifecycleError("catalog_identity_favicon_media_missing", "Favicon media is unavailable.");
-    manifest.identity.faviconMedia.src = src;
+    media.src = `${prefix}${frozen.frozenKey}`;
   }
   return [...ledger.values()];
 }
@@ -700,21 +688,47 @@ async function assembleCandidateManifest(
     )
     .bind(identityAuthority.id, identityAuthority.version)
     .all<{ assetId: string; variant: "primary" | "light" | "dark" | "compact" }>();
-  const identityMedia = (assetId: string, kind: "logo" | "favicon") => {
-    const media = v2.products.flatMap((product) => product.media).find(({ id }) => id === assetId);
-    if (!media) {
-      lifecycleError(
-        `catalog_identity_${kind}_media_missing`,
-        `Store Identity ${kind} ${assetId} is absent from the frozen product media release.`,
-      );
-    }
-    const { id: _id, ...frozenMedia } = media;
-    return frozenMedia;
-  };
   const faviconAssetId =
     typeof identityAuthority.row.favicon_asset_id === "string"
       ? identityAuthority.row.favicon_asset_id
       : null;
+  const socialShareAssetId =
+    typeof identityAuthority.row.social_share_asset_id === "string"
+      ? identityAuthority.row.social_share_asset_id
+      : null;
+  const assetIds = identityLogos.results.map(({ assetId }) => assetId);
+  if (faviconAssetId) assetIds.push(faviconAssetId);
+  if (socialShareAssetId) assetIds.push(socialShareAssetId);
+  const mediaById = new Map(
+    v2.products.flatMap(({ media }) => media).map(({ id, ...media }) => [id, media]),
+  );
+  if (assetIds.length) {
+    const brandMedia = await db
+      .prepare(
+        `SELECT id, r2_key, alt_text, width, height FROM store_identity_media
+       WHERE id IN (${assetIds.map(() => "?").join(", ")})`,
+      )
+      .bind(...assetIds)
+      .all<{ id: string; r2_key: string; alt_text: string; width: number; height: number }>();
+    for (const { id, r2_key, alt_text, width, height } of brandMedia.results) {
+      mediaById.set(id, {
+        src: `${mediaOrigin.replace(/\/+$/, "")}/${r2_key}`,
+        alt: alt_text,
+        width,
+        height,
+      });
+    }
+  }
+  const identityMedia = (assetId: string, kind: "logo" | "favicon" | "social_share") => {
+    const media = mediaById.get(assetId);
+    if (!media) {
+      lifecycleError(
+        `catalog_identity_${kind}_media_missing`,
+        "A store image is unavailable. Select another image in Store details and retry.",
+      );
+    }
+    return { ...media };
+  };
   const frozenIdentity = {
     faviconAssetId,
     ...(faviconAssetId ? { faviconMedia: identityMedia(faviconAssetId, "favicon") } : {}),
@@ -724,10 +738,10 @@ async function assembleCandidateManifest(
       media: identityMedia(logo.assetId, "logo"),
     })),
     seo: JSON.parse(String(identityAuthority.row.seo_json)),
-    socialShareAssetId:
-      typeof identityAuthority.row.social_share_asset_id === "string"
-        ? identityAuthority.row.social_share_asset_id
-        : null,
+    socialShareAssetId,
+    ...(socialShareAssetId
+      ? { socialShareMedia: identityMedia(socialShareAssetId, "social_share") }
+      : {}),
     storefrontName: String(identityAuthority.row.storefront_name),
     tagline: String(identityAuthority.row.tagline),
     version: identityAuthority.version,

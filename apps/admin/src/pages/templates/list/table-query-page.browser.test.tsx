@@ -1,3 +1,4 @@
+// Shoppp tests use a session fixture to avoid contacting the real session API.
 import React from 'react'
 import { App } from 'antd'
 import { AxiosHeaders } from 'axios'
@@ -6,7 +7,7 @@ import { cleanup, render, waitFor } from '@testing-library/react'
 import { page } from '@rstest/browser'
 import { afterEach, describe, expect, it, rs } from '@rstest/core'
 import { MemoryRouter } from 'react-router-dom'
-import { AuthProvider } from '../../../infrastructure/auth/auth-context'
+import { AuthTestProvider } from '../../../test/auth-context-fixture'
 import { ThemeProvider } from '../../../shared/contexts/theme-context'
 import { TableQueryPage } from './table-query-page'
 import '../../../index.css'
@@ -40,13 +41,13 @@ describe('TableQueryPage desktop detail drawer', () => {
     })
     render(
       <MemoryRouter>
-        <AuthProvider>
+        <AuthTestProvider>
           <ThemeProvider>
             <App>
               <TableQueryPage />
             </App>
           </ThemeProvider>
-        </AuthProvider>
+        </AuthTestProvider>
       </MemoryRouter>
     )
     await expect.element(page.getByRole('button', { name: '桌面示例规则完整名称' })).toBeVisible()

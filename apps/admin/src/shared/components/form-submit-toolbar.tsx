@@ -1,3 +1,4 @@
+// Shoppp: Use the active admin locale for labels, actions and accessible names.
 import { Button, Popconfirm } from 'antd'
 import type { ButtonHTMLType } from 'antd/es/button'
 import React from 'react'

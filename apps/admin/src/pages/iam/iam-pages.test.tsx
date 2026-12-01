@@ -767,7 +767,7 @@ describe('IAM management pages', () => {
       screen.queryByText('Manage human accounts, activation, status, and role assignment.')
     ).toBeNull()
     expect(
-      screen.getAllByRole('heading', { level: 4, name: 'Users and invitations' })
+      screen.getAllByRole('heading', { level: 4, name: 'Staff' })
     ).toHaveLength(1)
   })
 

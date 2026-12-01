@@ -1,7 +1,9 @@
+// Shoppp: Keep validation messages in the active locale without changing the selected files.
 import '../../index.css'
 
 import React, { useState } from 'react'
 import { Button, ConfigProvider, Upload, theme } from 'antd'
+import { ImagePlus } from 'lucide-react'
 import type { UploadFile, UploadProps } from 'antd'
 import { page } from '@rstest/browser'
 import { afterEach, beforeEach, describe, expect, it, rstest } from '@rstest/core'
@@ -10,6 +12,7 @@ import { render } from '../../test/render-with-app'
 import { I18nProvider, useI18n, LANGUAGE_STORAGE_KEY } from '../contexts/i18n-context'
 import { FilePicker, type FilePickerProps } from './file-picker'
 import { ListExcelActions } from './list-excel-actions'
+import { UploadPresentation, UploadTrigger } from './upload-presentation'
 
 void React
 
@@ -329,6 +332,43 @@ describe('ListExcelActions native FilePicker Browser Mode', () => {
 })
 
 describe('FilePicker custom trigger Browser Mode', () => {
+  it('keeps an icon-only card named and opens the chooser once per keyboard activation', async () => {
+    const card = (name: string, disabled?: boolean) => (
+      <>
+        <button type="button">Before</button>
+        <UploadPresentation displayMode="card" uploadProps={{ listType: 'picture-card', disabled }}>
+          <UploadTrigger
+            displayMode="card"
+            text={name}
+            icon={<ImagePlus aria-label="decorative icon" role="img" size={30} />}
+            disabled={disabled}
+          />
+        </UploadPresentation>
+      </>
+    )
+    const { container, rerender } = render(card('选择图片'))
+    const choose = rstest.spyOn(inputOf(container), 'click').mockImplementation(() => undefined)
+    await page.getByRole('button', { name: 'Before' }).press('Tab')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: '选择图片' }))
+    expect(screen.queryByText('选择图片')).toBeNull()
+    expect(screen.queryByRole('img', { name: 'decorative icon' })).toBeNull()
+    await page.getByRole('button', { name: '选择图片' }).press('Enter')
+    expect(choose).toHaveBeenCalledTimes(1)
+
+    rerender(card('Choose image'))
+    await page.getByRole('button', { name: 'Choose image' }).press('Space')
+    expect(choose).toHaveBeenCalledTimes(2)
+
+    rerender(card('Choose image', true))
+    const disabled = screen.getByRole<HTMLButtonElement>('button', { name: 'Choose image' })
+    expect(disabled.disabled).toBe(true)
+    disabled.click()
+    expect(choose).toHaveBeenCalledTimes(2)
+    rerender(<ConfigProvider componentDisabled>{card('Choose image')}</ConfigProvider>)
+    expect(screen.getByRole('button', { name: 'Choose image' })).toHaveProperty('disabled', true)
+    expect(inputOf(container).disabled).toBe(true)
+  })
+
   it.each(['local', 'native'] as const)(
     'opens the file input from a custom %s trigger and respects disabled and hidden states',
     async (mode) => {

@@ -1,3 +1,4 @@
+// Shoppp: Check the configured business permissions against grants from the current session.
 import { useMemo } from 'react'
 import { hasPermission, type PermissionKey } from '../../../infrastructure/auth/permissions'
 import {

@@ -1,3 +1,4 @@
+// Shoppp reads the Worker error envelope and retains commerce and administrator error codes.
 import axios, { AxiosError } from 'axios'
 import { adminAuthErrorCodeSchema, type AdminAuthErrorCode } from '@shoppp/contracts'
 
@@ -15,6 +16,18 @@ const LOCAL_API_ERROR_CODES = [
   // Theme editor request errors from service.ts, build.ts and catalog-resources.ts.
   'catalog_release_unavailable',
   'catalog_release_invalid',
+  'idempotency_in_progress',
+  'idempotency_unavailable',
+  'catalog_identity_logo_media_missing',
+  'catalog_identity_favicon_media_missing',
+  'catalog_identity_social_share_media_missing',
+  'store_identity_conflict',
+  'store_identity_asset_invalid',
+  'store_identity_logo_in_use',
+  'invalid_brand_image_size',
+  'unsupported_brand_image',
+  'brand_image_unreadable',
+  'invalid_brand_image',
   'storefront_theme_version_invalid',
   'storefront_theme_package_invalid',
   'storefront_theme_incompatible',
@@ -40,6 +53,8 @@ const LOCAL_API_ERROR_CODES = [
   'fashion_u8_operator_catalog_release_mismatch',
   'fashion_u8_operator_approval_conflict',
   'policy_conflict',
+  'policy_slug_conflict',
+  'policy_referenced',
   'content_conflict',
   'content_media_invalid',
   'content_referenced',
@@ -87,22 +102,8 @@ export type ApiError = Error & {
   cause?: unknown
 }
 
-const API_ERROR_CODES: readonly ApiErrorCode[] = [
-  'QUERY_TIMEOUT',
-  'QUERY_SERVER_ERROR',
-  'RESOURCE_NOT_FOUND',
-  'ROUTE_PARAM_INVALID',
-  'ROUTE_PARAM_MISSING_ID',
-  'UNKNOWN_ERROR',
-]
-
-const parseApiErrorCode = (value: unknown): ApiErrorCode | undefined =>
-  typeof value === 'string' && API_ERROR_CODES.includes(value as ApiErrorCode)
-    ? (value as ApiErrorCode)
-    : undefined
-
 const isApiError = (error: unknown): error is ApiError =>
-  error instanceof Error && parseApiErrorCode((error as Partial<ApiError>).code) !== undefined
+  error instanceof Error && !axios.isAxiosError(error) && parseApiErrorCode((error as Partial<ApiError>).code) !== undefined
 
 const toApiError = ({
   message,

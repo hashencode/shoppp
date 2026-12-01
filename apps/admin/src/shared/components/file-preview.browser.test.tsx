@@ -1,3 +1,4 @@
+// Shoppp: Use the admin locale, feedback context and the caller’s title for the PDF frame.
 import { render } from '../../test/render-with-app'
 import '../../index.css'
 import { ConfigProvider, theme } from 'antd'
@@ -21,7 +22,7 @@ const HLS_SOURCE =
 const INVALID_PDF_SOURCE = 'data:application/pdf;base64,bm90IGEgcGRm'
 const OTHER_INVALID_PDF_SOURCE = 'data:application/pdf;base64,c3RpbGwgbm90IGEgcGRm'
 const PDF_BYTES = (() => {
-  const stream = 'BT /F1 14 Tf 40 100 Td (PDF loading preview) Tj ET'
+  const stream = 'BT /F1 16 Tf 30 150 Td (PDF preview test) Tj ET'
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',
@@ -70,7 +71,7 @@ afterEach(() => {
 
 describe('FilePreview browser rendering', () => {
   it.each(['light', 'dark'] as const)(
-    'keeps a single centered loading state and stable PDF viewport in %s theme',
+    'keeps one centered PDF loading state through a delayed request in %s',
     async (mode) => {
       const originalFetch = window.fetch
       let resolvePdf: ((response: Response) => void) | undefined
@@ -82,6 +83,7 @@ describe('FilePreview browser rendering', () => {
         }
         return originalFetch(input, init)
       })
+
       try {
         render(
           <ConfigProvider
@@ -97,26 +99,28 @@ describe('FilePreview browser rendering', () => {
         const viewport = loading.parentElement as HTMLElement
         const bounds = viewport.getBoundingClientRect()
         const background = getComputedStyle(viewport).backgroundColor
+
         await waitFor(() => expect(resolvePdf).toBeDefined())
         expect(screen.getAllByRole('status')).toEqual([loading])
+        expect(viewport.getAttribute('aria-busy')).toBe('true')
+        expect(viewport.getBoundingClientRect().toJSON()).toEqual(bounds.toJSON())
         expect(bounds.height).toBeGreaterThanOrEqual(480)
-        expect(viewport.getBoundingClientRect().height).toBe(bounds.height)
         expect(background).toBe(mode === 'dark' ? 'rgb(0, 0, 0)' : 'rgb(245, 245, 245)')
+        expect(getComputedStyle(viewport).backgroundColor).toBe(background)
         const spinner = loading.querySelector('.ant-spin')!.getBoundingClientRect()
-        expect(Math.abs(spinner.x + spinner.width / 2 - bounds.x - bounds.width / 2)).toBeLessThan(
-          2
-        )
-        expect(
-          Math.abs(spinner.y + spinner.height / 2 - bounds.y - bounds.height / 2)
-        ).toBeLessThan(2)
+        expect(Math.abs(spinner.x + spinner.width / 2 - bounds.x - bounds.width / 2)).toBeLessThan(2)
+        expect(Math.abs(spinner.y + spinner.height / 2 - bounds.y - bounds.height / 2)).toBeLessThan(2)
 
         resolvePdf!(new Response(PDF_BYTES, { headers: { 'Content-Type': 'application/pdf' } }))
         await waitFor(() => expect(screen.queryByRole('status')).toBeNull(), { timeout: 10_000 })
         expect(viewport.getAttribute('aria-busy')).toBe('false')
-        expect(viewport.getBoundingClientRect().height).toBe(bounds.height)
+        expect(viewport.getBoundingClientRect().toJSON()).toEqual(bounds.toJSON())
         expect(getComputedStyle(viewport).backgroundColor).toBe(background)
         expect(viewport.querySelectorAll('canvas')).toHaveLength(2)
-        expect(viewport.querySelector('canvas')!.width).toBeGreaterThan(0)
+        const canvas = viewport.querySelector('canvas')!
+        expect(canvas.width).toBeGreaterThan(0)
+        expect(getComputedStyle(canvas).display).not.toBe('none')
+        expect(canvas.getBoundingClientRect().height).toBeGreaterThan(0)
       } finally {
         fetchSpy.mockRestore()
       }
@@ -145,7 +149,12 @@ describe('FilePreview browser rendering', () => {
   it('keeps unsupported feedback readable in a responsive dark-theme modal', async () => {
     render(
       <ConfigProvider theme={{ algorithm: theme.darkAlgorithm }}>
-        <FilePreview title="附件预览" source="/uploads/archive.zip" fileName="资料.zip" />
+        <FilePreview
+          title="附件预览"
+          source="/uploads/archive.zip"
+          fileName="资料.zip"
+          modalStyles={{ body: { backgroundColor: 'rgb(1, 2, 3)' } }}
+        />
       </ConfigProvider>
     )
 
@@ -156,12 +165,15 @@ describe('FilePreview browser rendering', () => {
     await expect.element(page.getByText('暂不支持在线预览', { exact: true })).toBeVisible()
 
     const modal = document.querySelector<HTMLElement>('.ant-modal')
+    const modalBody = document.querySelector<HTMLElement>('.ant-modal-body')
     expect(modal).toBeTruthy()
+    expect(modalBody).toBeTruthy()
     expect(modal?.getBoundingClientRect().width).toBeLessThanOrEqual(window.innerWidth)
     expect(getComputedStyle(modal as HTMLElement).color).not.toBe('')
+    expect(getComputedStyle(modalBody as HTMLElement).backgroundColor).toBe('rgb(1, 2, 3)')
   })
 
-  it('recreates native PDF resources across source changes and a controlled reopen', async () => {
+  it('recreates native PDF resources across source changes and a controlled same-source reopen', async () => {
     Object.defineProperty(Promise, 'withResolvers', {
       configurable: true,
       writable: true,
@@ -201,20 +213,96 @@ describe('FilePreview browser rendering', () => {
       })
       expect(secondFrame).not.toBe(firstFrame)
       await waitFor(() => expect(revokedObjectUrls.length).toBeGreaterThanOrEqual(1))
+      fireEvent.error(firstFrame)
+      expect(screen.getByTitle('PDF 会话预览')).toBe(secondFrame)
 
-      view.rerender(preview(false, OTHER_INVALID_PDF_SOURCE))
+      view.rerender(preview(true, INVALID_PDF_SOURCE))
+      const returnedSourceFrame = await screen.findByTitle('PDF 会话预览', undefined, {
+        timeout: 10_000,
+      })
+      expect(returnedSourceFrame).not.toBe(firstFrame)
+
+      view.rerender(preview(false, INVALID_PDF_SOURCE))
       await waitFor(() => expect(screen.queryByTitle('PDF 会话预览')).toBeNull())
+      await waitFor(() => expect(revokedObjectUrls.length).toBeGreaterThanOrEqual(3))
+      fireEvent.error(returnedSourceFrame)
 
-      view.rerender(preview(true, OTHER_INVALID_PDF_SOURCE))
+      view.rerender(preview(true, INVALID_PDF_SOURCE))
       const reopenedFrame = await screen.findByTitle('PDF 会话预览', undefined, {
         timeout: 10_000,
       })
-      expect(reopenedFrame).not.toBe(secondFrame)
+      expect(reopenedFrame).not.toBe(returnedSourceFrame)
       expect(screen.queryByText('PDF 预览加载失败')).toBeNull()
     } finally {
       window.URL.revokeObjectURL = originalRevokeObjectURL
     }
   }, 30_000)
+
+  it('keeps one live native error listener and one failure result in StrictMode', async () => {
+    Object.defineProperty(Promise, 'withResolvers', {
+      configurable: true,
+      writable: true,
+      value: undefined,
+    })
+    Object.defineProperty(navigator, 'pdfViewerEnabled', {
+      configurable: true,
+      value: true,
+    })
+    const originalAddEventListener = HTMLIFrameElement.prototype.addEventListener
+    const originalRemoveEventListener = HTMLIFrameElement.prototype.removeEventListener
+    const activeErrorListeners = new Set<EventListenerOrEventListenerObject>()
+    const addEventListenerSpy = rstest
+      .spyOn(HTMLIFrameElement.prototype, 'addEventListener')
+      .mockImplementation(function addEventListener(
+        this: HTMLIFrameElement,
+        type: string,
+        listener: EventListenerOrEventListenerObject,
+        options?: boolean | AddEventListenerOptions
+      ) {
+        if (type === 'error') activeErrorListeners.add(listener)
+        return originalAddEventListener.call(this, type, listener, options)
+      })
+    const removeEventListenerSpy = rstest
+      .spyOn(HTMLIFrameElement.prototype, 'removeEventListener')
+      .mockImplementation(function removeEventListener(
+        this: HTMLIFrameElement,
+        type: string,
+        listener: EventListenerOrEventListenerObject,
+        options?: boolean | EventListenerOptions
+      ) {
+        if (type === 'error') activeErrorListeners.delete(listener)
+        return originalRemoveEventListener.call(this, type, listener, options)
+      })
+
+    try {
+      render(
+        <React.StrictMode>
+          <FilePreview
+            open
+            onOpenChange={() => undefined}
+            trigger={null}
+            title="StrictMode PDF 预览"
+            source={INVALID_PDF_SOURCE}
+            fileName="严格模式课件.pdf"
+          />
+        </React.StrictMode>
+      )
+
+      const nativeFrame = await screen.findByTitle('StrictMode PDF 预览', undefined, {
+        timeout: 10_000,
+      })
+      expect(activeErrorListeners.size).toBe(1)
+      fireEvent.error(nativeFrame)
+
+      await waitFor(() => {
+        expect(screen.queryAllByText('PDF 预览加载失败')).toHaveLength(1)
+        expect(activeErrorListeners.size).toBe(0)
+      })
+    } finally {
+      addEventListenerSpy.mockRestore()
+      removeEventListenerSpy.mockRestore()
+    }
+  }, 20_000)
 
   it('mounts the video player only while open and destroys it after close', async () => {
     render(

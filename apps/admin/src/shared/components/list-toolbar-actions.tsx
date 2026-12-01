@@ -1,3 +1,4 @@
+// Shoppp: Use the active admin locale for labels, actions and accessible names.
 import type { DragEndEvent } from '@dnd-kit/core'
 import { DndContext, PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
 import { restrictToVerticalAxis } from '@dnd-kit/modifiers'

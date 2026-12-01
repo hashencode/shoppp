@@ -160,7 +160,7 @@ describe('ReviewModerationPage', () => {
       </MemoryRouter>
     )
 
-    expect(screen.getByRole('heading', { level: 4, name: '评价审核' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 4, name: '评价' })).toBeTruthy()
     expect(screen.getAllByRole('heading', { level: 4 })).toHaveLength(1)
     expect(
       screen.queryByText('Only approved reviews can be included in a later Catalog release.')

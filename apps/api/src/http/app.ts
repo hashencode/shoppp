@@ -104,6 +104,7 @@ import {
 import {
   createProduct,
   getProduct,
+  listProductTags,
   listProducts,
   updateProduct,
   updateProductOptionDefinitions,
@@ -129,6 +130,7 @@ import {
 } from "../catalog/published-revisions";
 import {
   productDraftSchema,
+  productUpdateSchema,
   productOptionDefinitionsInputSchema,
   productPresentationInputSchema,
   publishedProductRevisionInputSchema,
@@ -195,8 +197,8 @@ import {
 } from "../iam/password-auth";
 import { adjustInventory, getInventoryHistory, listInventory } from "../inventory/adjustments";
 import { createCartReservation } from "../inventory/reservations";
-import { serveLocalCatalogMedia, uploadCatalogMedia } from "../media/uploads";
-import { listCatalogMedia } from "../media/library";
+import { serveLocalCatalogMedia, uploadCatalogMedia, uploadStoreIdentityMedia } from "../media/uploads";
+import { catalogMediaUrl, listCatalogMedia } from "../media/library";
 import {
   getCanonicalDeployedCatalogRelease,
   listStorefrontCatalogResources,
@@ -2403,6 +2405,8 @@ export function createApp(options: CreateAppOptions = {}) {
     const result = await listCatalogMedia(context.env, {
       page,
       pageSize,
+      identityMedia: true,
+      selectedId: context.req.query("selected"),
       query: context.req.query("query") ?? "",
     });
     return context.json({
@@ -2410,6 +2414,10 @@ export function createApp(options: CreateAppOptions = {}) {
       meta: { page: result.page, pageSize: result.pageSize, total: result.total },
     });
   });
+
+  app.post("/admin/settings/store-identity/media", async (context) =>
+    context.json({ data: await uploadStoreIdentityMedia(context) }, 201),
+  );
 
   app.put(
     "/admin/settings/store-identity",
@@ -2923,6 +2931,13 @@ export function createApp(options: CreateAppOptions = {}) {
     await requirePermission(context, "catalog.read", { type: "product" });
     return context.json(await listProducts(context));
   });
+  app.get("/admin/catalog/categories", async (context) => {
+    await requirePermission(context, "catalog.read", { type: "category" });
+    return context.json({
+      data: await listProductTags(context.env.DB),
+      meta: { requestId: context.get("requestId") },
+    });
+  });
   app.get("/admin/catalog/collections", async (context) => {
     await requirePermission(context, "catalog.read", { type: "collection" });
     const input = validatedQuery(context, collectionListQuerySchema);
@@ -2985,8 +3000,15 @@ export function createApp(options: CreateAppOptions = {}) {
       id: context.req.param("id"),
       type: "product",
     });
+    const detail = await getProduct(context.env.DB, context.req.param("id"));
     return context.json({
-      data: await getProduct(context.env.DB, context.req.param("id")),
+      data: {
+        ...detail,
+        media: detail.media.map((row) => ({
+          ...row,
+          url: catalogMediaUrl(context.env.MEDIA_PUBLIC_ORIGIN, row.r2_key),
+        })),
+      },
       meta: { requestId: context.get("requestId") },
     });
   });
@@ -3004,7 +3026,7 @@ export function createApp(options: CreateAppOptions = {}) {
   app.put("/admin/catalog/products/:id", async (context) => {
     const productId = context.req.param("id");
     await requirePermission(context, "catalog.write", { id: productId, type: "product" });
-    const input = await parseJson(context, productDraftSchema);
+    const input = await parseJson(context, productUpdateSchema);
     return context.json({
       data: await updateProduct(context, productId, input),
       meta: { requestId: context.get("requestId") },
@@ -3032,7 +3054,11 @@ export function createApp(options: CreateAppOptions = {}) {
     const productId = context.req.param("id");
     await requirePermission(context, "catalog.read", { id: productId, type: "product" });
     return context.json({
-      data: await getPublishedProductRevisions(context.env.DB, productId),
+      data: await getPublishedProductRevisions(
+        context.env.DB,
+        productId,
+        context.env.MEDIA_PUBLIC_ORIGIN,
+      ),
       meta: { requestId: context.get("requestId") },
     });
   });

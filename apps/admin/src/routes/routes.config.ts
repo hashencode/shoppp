@@ -1,3 +1,4 @@
+// Shoppp menus and route permissions follow the commerce modules.
 import {
   DatabaseOutlined,
   ExclamationCircleOutlined,
@@ -6,7 +7,7 @@ import {
   ReloadOutlined,
   ShoppingCartOutlined,
   ShoppingOutlined,
-  DollarOutlined,
+  HomeOutlined,
   AuditOutlined,
   SafetyCertificateOutlined,
   SettingOutlined,
@@ -41,13 +42,12 @@ const commerceRoutes: TemplateRoute[] = [
   {
     key: 'commerce-dashboard',
     path: '/dashboard',
-    title: 'Commerce dashboard',
-    icon: createElement(DollarOutlined),
+    title: 'Home',
+    icon: createElement(HomeOutlined),
     permission: 'reporting.read',
     inMenu: true,
-    menuGroup: 'Home',
     menuMode: 'standalone',
-    breadcrumb: ['Commerce dashboard'],
+    breadcrumb: ['Home'],
     component: () =>
       lazyPage(() =>
         import('../pages/dashboard/dashboard-page').then((m) => ({
@@ -61,9 +61,7 @@ const commerceRoutes: TemplateRoute[] = [
     title: 'Store setup guide',
     icon: createElement(SmileOutlined),
     permission: null,
-    inMenu: true,
-    menuGroup: 'Home',
-    menuMode: 'standalone',
+    inMenu: false,
     component: () =>
       lazyPage(() =>
         import('../pages/home/welcome-page').then((m) => ({ default: m.WelcomePage }))
@@ -77,7 +75,6 @@ const commerceRoutes: TemplateRoute[] = [
     permission: 'orders.read',
     inMenu: true,
     menuGroup: 'Orders',
-    menuMode: 'standalone',
     breadcrumb: ['Orders'],
     component: () =>
       lazyPage(() =>
@@ -104,14 +101,12 @@ const commerceRoutes: TemplateRoute[] = [
   {
     key: 'fulfillment',
     path: '/fulfillment',
-    title: 'Fulfillment',
+    title: 'Order fulfillment',
     icon: createElement(ShoppingCartOutlined),
     permission: 'orders.fulfill',
     inMenu: true,
     menuGroup: 'Orders',
-    menuTitle: 'Shipping and fulfillment',
-    menuMode: 'standalone',
-    breadcrumb: ['Fulfillment'],
+    breadcrumb: ['Orders', 'Order fulfillment'],
     component: () =>
       lazyPage(() =>
         import('../pages/fulfillment/fulfillment-page').then((m) => ({
@@ -122,14 +117,12 @@ const commerceRoutes: TemplateRoute[] = [
   {
     key: 'catalog-products',
     path: '/catalog/products',
-    title: 'Catalog',
+    title: 'Products',
     icon: createElement(ShoppingOutlined),
     permission: 'catalog.read',
     inMenu: true,
     menuGroup: 'Products',
-    menuTitle: 'Products',
-    menuMode: 'standalone',
-    breadcrumb: ['Catalog', 'Products'],
+    breadcrumb: ['Products'],
     component: () =>
       lazyPage(() =>
         import('../pages/catalog/catalog-list-page').then((m) => ({
@@ -140,11 +133,11 @@ const commerceRoutes: TemplateRoute[] = [
   {
     key: 'catalog-product-form',
     path: '/catalog/products/form',
-    title: 'Product',
+    title: 'Product form',
     icon: createElement(FormOutlined),
     permission: 'catalog.read',
     inMenu: false,
-    breadcrumb: ['Catalog', 'Products', 'Product'],
+    breadcrumb: ['Products', 'Product form'],
     component: () =>
       lazyPage(() =>
         import('../pages/catalog/catalog-form-page').then((m) => ({
@@ -155,13 +148,12 @@ const commerceRoutes: TemplateRoute[] = [
   {
     key: 'catalog-collections',
     path: '/catalog/collections',
-    title: 'Collections',
+    title: 'Product collections',
     icon: createElement(ShoppingOutlined),
     permission: 'catalog.read',
     inMenu: true,
     menuGroup: 'Products',
-    menuTitle: 'Product collections',
-    breadcrumb: ['Catalog', 'Collections'],
+    breadcrumb: ['Products', 'Product collections'],
     component: () =>
       lazyPage(() =>
         import('../pages/catalog/collection-list-page').then((m) => ({
@@ -176,7 +168,7 @@ const commerceRoutes: TemplateRoute[] = [
     icon: createElement(FormOutlined),
     permission: 'catalog.read',
     inMenu: false,
-    breadcrumb: ['Catalog', 'Collections', 'Collection'],
+    breadcrumb: ['Products', 'Product collections', 'Collection'],
     component: () =>
       lazyPage(() =>
         import('../pages/catalog/collection-form-page').then((m) => ({
@@ -192,8 +184,7 @@ const commerceRoutes: TemplateRoute[] = [
     permission: 'inventory.read',
     inMenu: true,
     menuGroup: 'Products',
-    menuMode: 'standalone',
-    breadcrumb: ['Inventory'],
+    breadcrumb: ['Products', 'Inventory'],
     component: () =>
       lazyPage(() =>
         import('../pages/inventory/inventory-page').then((m) => ({
@@ -209,8 +200,7 @@ const commerceRoutes: TemplateRoute[] = [
     permission: 'reviews.moderate',
     inMenu: true,
     menuGroup: 'Products',
-    menuMode: 'standalone',
-    breadcrumb: ['Catalog', 'Reviews'],
+    breadcrumb: ['Products', 'Reviews'],
     component: () =>
       lazyPage(() =>
         import('../pages/catalog/review-moderation-page').then((m) => ({
@@ -279,34 +269,14 @@ const commerceRoutes: TemplateRoute[] = [
       ),
   },
   {
-    key: 'storefront-navigation',
-    path: '/storefront/navigation',
-    title: 'Navigation',
-    icon: createElement(GlobalOutlined),
-    permission: 'navigation.read',
-    inMenu: true,
-    menuGroup: 'Content',
-    menuTitle: 'Navigation menus',
-    menuMode: 'standalone',
-    breadcrumb: ['Storefront', 'Navigation'],
-    component: () =>
-      lazyPage(() =>
-        import('../pages/storefront/navigation-page').then((m) => ({
-          default: m.NavigationPage,
-        }))
-      ),
-  },
-  {
     key: 'storefront-themes',
     path: '/storefront/themes',
-    title: 'Storefront themes',
+    title: 'Store design',
     icon: createElement(SkinOutlined),
     permission: 'themes.read',
     inMenu: true,
     menuGroup: 'Online store',
-    menuTitle: 'Store design',
-    menuMode: 'standalone',
-    breadcrumb: ['Storefront', 'Themes'],
+    breadcrumb: ['Online store', 'Store design'],
     component: () =>
       lazyPage(() =>
         import('../pages/storefront/themes-page').then((m) => ({
@@ -321,11 +291,27 @@ const commerceRoutes: TemplateRoute[] = [
     icon: createElement(SkinOutlined),
     permission: 'themes.read',
     inMenu: false,
-    breadcrumb: ['Storefront', 'Themes', 'Editor'],
+    breadcrumb: ['Online store', 'Store design', 'Theme editor'],
     component: () =>
       lazyPage(() =>
         import('../pages/storefront/theme-editor-page').then((m) => ({
           default: m.ThemeEditorPage,
+        }))
+      ),
+  },
+  {
+    key: 'storefront-navigation',
+    path: '/storefront/navigation',
+    title: 'Navigation menus',
+    icon: createElement(GlobalOutlined),
+    permission: 'navigation.read',
+    inMenu: true,
+    menuGroup: 'Online store',
+    breadcrumb: ['Online store', 'Navigation menus'],
+    component: () =>
+      lazyPage(() =>
+        import('../pages/storefront/navigation-page').then((m) => ({
+          default: m.NavigationPage,
         }))
       ),
   },
@@ -337,8 +323,7 @@ const commerceRoutes: TemplateRoute[] = [
     permission: 'reporting.read',
     inMenu: true,
     menuGroup: 'Analytics',
-    menuMode: 'standalone',
-    breadcrumb: ['Reports', 'Order revenue'],
+    breadcrumb: ['Analytics', 'Revenue report'],
     component: () =>
       lazyPage(() =>
         import('../pages/reports/order-report-page').then((m) => ({
@@ -349,13 +334,12 @@ const commerceRoutes: TemplateRoute[] = [
   {
     key: 'store-identity',
     path: '/settings/identity',
-    title: 'Store identity',
+    title: 'Store details',
     icon: createElement(IdcardOutlined),
     permission: 'identity.read',
     inMenu: true,
     menuGroup: 'Settings',
-    menuTitle: 'Store details',
-    breadcrumb: ['Store settings', 'Store identity'],
+    breadcrumb: ['Settings', 'Store details'],
     component: () =>
       lazyPage(() =>
         import('../pages/settings/store-identity-page').then((m) => ({
@@ -366,13 +350,12 @@ const commerceRoutes: TemplateRoute[] = [
   {
     key: 'contact-settings',
     path: '/settings/contact',
-    title: 'Contact settings',
+    title: 'Contact information',
     icon: createElement(SettingOutlined),
     permission: 'settings.read',
     inMenu: true,
     menuGroup: 'Settings',
-    menuTitle: 'Contact information',
-    breadcrumb: ['Store settings', 'Contact settings'],
+    breadcrumb: ['Settings', 'Contact information'],
     component: () =>
       lazyPage(() =>
         import('../pages/settings/contact-settings-page').then((m) => ({
@@ -383,13 +366,12 @@ const commerceRoutes: TemplateRoute[] = [
   {
     key: 'launch-settings',
     path: '/settings/launch',
-    title: 'Commercial settings',
+    title: 'Business settings',
     icon: createElement(SettingOutlined),
     permission: 'settings.read',
     inMenu: true,
     menuGroup: 'Settings',
-    menuTitle: 'Business settings',
-    breadcrumb: ['Store settings', 'Commercial settings'],
+    breadcrumb: ['Settings', 'Business settings'],
     component: () =>
       lazyPage(() =>
         import('../pages/settings/launch-settings-page').then((m) => ({
@@ -400,12 +382,12 @@ const commerceRoutes: TemplateRoute[] = [
   {
     key: 'shipping-settings',
     path: '/settings/shipping',
-    title: 'Shipping settings',
+    title: 'Shipping',
     icon: createElement(GlobalOutlined),
     permission: 'settings.read',
     inMenu: true,
     menuGroup: 'Settings',
-    breadcrumb: ['Store settings', 'Shipping settings'],
+    breadcrumb: ['Settings', 'Shipping'],
     component: () =>
       lazyPage(() =>
         import('../pages/settings/shipping-settings-page').then((m) => ({
@@ -421,7 +403,7 @@ const commerceRoutes: TemplateRoute[] = [
     permission: 'policies.read',
     inMenu: true,
     menuGroup: 'Settings',
-    breadcrumb: ['Store settings', 'Policies'],
+    breadcrumb: ['Settings', 'Policies'],
     component: () =>
       lazyPage(() =>
         import('../pages/settings/policies-page').then((m) => ({
@@ -430,14 +412,29 @@ const commerceRoutes: TemplateRoute[] = [
       ),
   },
   {
+    key: 'policy-form',
+    path: '/settings/policies/form',
+    title: 'Policy form',
+    icon: createElement(FileProtectOutlined),
+    permission: 'policies.read',
+    inMenu: false,
+    breadcrumb: ['Settings', 'Policies', 'Policy form'],
+    component: () =>
+      lazyPage(() =>
+        import('../pages/settings/policy-form-page').then((m) => ({
+          default: m.PolicyFormPage,
+        }))
+      ),
+  },
+  {
     key: 'iam-users',
     path: '/access/users',
-    title: 'Users & invitations',
+    title: 'Staff',
     icon: createElement(TeamOutlined),
     permission: 'iam.users.read',
     inMenu: true,
-    menuGroup: 'Settings',
-    breadcrumb: ['Access management', 'Users & invitations'],
+    menuGroup: 'Staff and system',
+    breadcrumb: ['Staff and system', 'Staff'],
     component: () =>
       lazyPage(() => import('../pages/iam/users-page').then((m) => ({ default: m.UsersPage }))),
   },
@@ -448,7 +445,7 @@ const commerceRoutes: TemplateRoute[] = [
     icon: createElement(TeamOutlined),
     permission: 'iam.users.read',
     inMenu: false,
-    breadcrumb: ['Access management', 'Users & invitations', 'User access'],
+    breadcrumb: ['Staff and system', 'Staff', 'User access'],
     component: () =>
       lazyPage(() =>
         import('../pages/iam/user-detail-page').then((m) => ({ default: m.UserDetailPage }))
@@ -457,13 +454,12 @@ const commerceRoutes: TemplateRoute[] = [
   {
     key: 'iam-roles',
     path: '/access/roles',
-    title: 'Roles',
+    title: 'Roles and permissions',
     icon: createElement(KeyOutlined),
     permission: 'iam.roles.read',
     inMenu: true,
-    menuGroup: 'Settings',
-    menuTitle: 'Roles and permissions',
-    breadcrumb: ['Access management', 'Roles'],
+    menuGroup: 'Staff and system',
+    breadcrumb: ['Staff and system', 'Roles and permissions'],
     component: () =>
       lazyPage(() => import('../pages/iam/roles-page').then((m) => ({ default: m.RolesPage }))),
   },
@@ -474,7 +470,7 @@ const commerceRoutes: TemplateRoute[] = [
     icon: createElement(KeyOutlined),
     permission: 'iam.roles.read',
     inMenu: false,
-    breadcrumb: ['Access management', 'Roles', 'Role'],
+    breadcrumb: ['Staff and system', 'Roles and permissions', 'Role'],
     component: () =>
       lazyPage(() =>
         import('../pages/iam/role-detail-page').then((m) => ({ default: m.RoleDetailPage }))
@@ -487,9 +483,8 @@ const commerceRoutes: TemplateRoute[] = [
     icon: createElement(SafetyCertificateOutlined),
     permission: 'privacy.manage',
     inMenu: true,
-    menuGroup: 'Settings',
-    menuMode: 'standalone',
-    breadcrumb: ['Operations', 'Privacy requests'],
+    menuGroup: 'Staff and system',
+    breadcrumb: ['Staff and system', 'Privacy requests'],
     component: () =>
       lazyPage(() =>
         import('../pages/privacy/privacy-page').then((m) => ({
@@ -500,14 +495,12 @@ const commerceRoutes: TemplateRoute[] = [
   {
     key: 'audit',
     path: '/audit',
-    title: 'Audit trail',
+    title: 'Activity log',
     icon: createElement(AuditOutlined),
     permission: 'audit.read',
     inMenu: true,
-    menuGroup: 'Settings',
-    menuTitle: 'Audit log',
-    menuMode: 'standalone',
-    breadcrumb: ['Operations', 'Audit'],
+    menuGroup: 'Staff and system',
+    breadcrumb: ['Staff and system', 'Activity log'],
     component: () =>
       lazyPage(() =>
         import('../pages/audit/audit-page').then((m) => ({
@@ -518,14 +511,12 @@ const commerceRoutes: TemplateRoute[] = [
   {
     key: 'notification-recovery',
     path: '/operations/jobs',
-    title: 'Automation recovery',
+    title: 'Task recovery',
     icon: createElement(ReloadOutlined),
     permission: 'operations.jobs.read',
     inMenu: true,
-    menuGroup: 'Settings',
-    menuTitle: 'Automated task recovery',
-    menuMode: 'standalone',
-    breadcrumb: ['Operations', 'Automation recovery'],
+    menuGroup: 'Staff and system',
+    breadcrumb: ['Staff and system', 'Task recovery'],
     component: () =>
       lazyPage(() =>
         import('../pages/operations/jobs/notification-jobs-page').then((m) => ({

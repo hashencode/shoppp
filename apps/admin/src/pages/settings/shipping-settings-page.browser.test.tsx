@@ -107,9 +107,7 @@ describe('Shipping zone desktop Drawer', () => {
     const footer = document.querySelector('.ant-drawer-footer') as HTMLElement
     expect(footer.getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight + 1)
     await page.getByRole('button', { name: 'Save', exact: true }).click()
-    await expect
-      .element(page.getByRole('dialog', { name: 'Shipping zone saved and audited.' }))
-      .toBeVisible()
+    await expect.element(page.getByRole('dialog', { name: 'Shipping zone saved.' })).toBeVisible()
     await waitFor(() => expect(document.querySelector('.ant-drawer')).toBeNull())
     const writes = transport.requests.filter((request) => request.method === 'put')
     expect(writes).toHaveLength(1)

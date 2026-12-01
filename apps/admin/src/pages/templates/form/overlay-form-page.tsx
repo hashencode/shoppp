@@ -1,3 +1,4 @@
+// Shoppp reference forms use catalog permissions granted by the current session.
 import { Alert, App, Button, Form, Input, Modal, Table } from 'antd'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { hasPermission } from '../../../infrastructure/auth/permissions'
@@ -32,7 +33,6 @@ type DemoApi = {
 }
 
 // 仅用于模板演示；业务项目必须使用自己的权限与接口合同。
-// Shoppp: example pages use real catalog permission keys; the template's form.* keys do not exist here.
 const DEMO_PERMISSIONS = { read: 'catalog.read', write: 'catalog.write' } satisfies FormPermissionContract
 // 全可达组合：查看/编辑/更名 = 28×3 + 17×2 + middle余量16 = 134px。
 const ACTION_LAYOUT = resolveActionColumnLayout([[28], [28, 28, 28]], 'middle')
@@ -61,7 +61,7 @@ const RecordDrawer = ({
   onSaved: () => Promise<void>
 }) => {
   const [form] = Form.useForm<Values>()
-  const { role } = useAuth()
+  const { role, permissions } = useAuth()
   const searchParams = useMemo(
     () =>
       new URLSearchParams({
@@ -74,6 +74,7 @@ const RecordDrawer = ({
     searchParams,
     role,
     permissions: DEMO_PERMISSIONS,
+    grantedPermissions: permissions,
   })
   const controller = useTemplateFormController<Values, RecordItem, Values, ApiError>({
     form,
@@ -142,7 +143,7 @@ const RenameModal = ({
   onSaved: () => Promise<void>
 }) => {
   const { message, modal } = App.useApp()
-  const { role } = useAuth()
+  const { role, permissions } = useAuth()
   const [form] = Form.useForm<Values>()
   const [open, setOpen] = useState(true)
   const [submitting, setSubmitting] = useState(false)
@@ -154,7 +155,7 @@ const RenameModal = ({
     () => ({ ok: true, mode: 'modify', resourceKey: record.resourceKey }),
     [record.resourceKey]
   )
-  const canWrite = hasPermission(role, DEMO_PERMISSIONS.write)
+  const canWrite = hasPermission(role, DEMO_PERMISSIONS.write, permissions)
   const controller = useTemplateFormController<Values, RecordItem, Values, ApiError>({
     form,
     parsedMode,
@@ -293,7 +294,7 @@ const RenameModal = ({
 }
 
 export const OverlayFormPage = () => {
-  const { role } = useAuth()
+  const { role, permissions } = useAuth()
   const initialRecords: RecordItem[] = [
     { resourceKey: '1', title: '示例记录', note: '用于日常维护的示例备注' },
   ]
@@ -334,7 +335,7 @@ export const OverlayFormPage = () => {
     setSession({ key: ++nextSession.current, mode, resourceKey })
   }
   const busy = Boolean(session || rename)
-  const canWrite = hasPermission(role, DEMO_PERMISSIONS.write)
+  const canWrite = hasPermission(role, DEMO_PERMISSIONS.write, permissions)
   return (
     <CustomPageRecipe title="弹层表单">
       <div className="space-y-4">

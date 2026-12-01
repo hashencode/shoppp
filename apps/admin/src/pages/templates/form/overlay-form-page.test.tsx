@@ -1,10 +1,10 @@
+// Shoppp reference tests exercise explicit read and write grants.
 import React from 'react'
 import { App, ConfigProvider } from 'antd'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from '@rstest/core'
 import { MemoryRouter } from 'react-router-dom'
-import { AuthProvider } from '../../../infrastructure/auth/auth-context'
-import { useAuth } from '../../../infrastructure/auth/use-auth'
+import { AuthTestProvider } from '../../../test/auth-context-fixture'
 import { OverlayFormPage } from './overlay-form-page'
 
 void React
@@ -29,22 +29,16 @@ if (!window.ResizeObserver) {
   } as unknown as typeof ResizeObserver
 }
 
-const RoleSwitch = () => {
-  const { setRole } = useAuth()
-  return <button onClick={() => setRole('viewer')}>切换只读用户</button>
-}
-
-const renderPage = () =>
+const renderPage = (canWrite = true) =>
   render(
     <MemoryRouter>
-      <AuthProvider>
+      <AuthTestProvider permissions={canWrite ? ['catalog.read', 'catalog.write'] : ['catalog.read']}>
         <ConfigProvider theme={{ token: { motion: false } }}>
           <App>
-            <RoleSwitch />
             <OverlayFormPage />
           </App>
         </ConfigProvider>
-      </AuthProvider>
+      </AuthTestProvider>
     </MemoryRouter>
   )
 
@@ -87,8 +81,7 @@ describe('OverlayFormPage', () => {
   }, 12000)
 
   it('reuses readonly fields and hides ordinary writes for the demo viewer', async () => {
-    renderPage()
-    fireEvent.click(screen.getByRole('button', { name: '切换只读用户' }))
+    renderPage(false)
     expect(screen.queryByRole('button', { name: '新增记录' })).toBeNull()
     expect(screen.queryByRole('button', { name: '编辑' })).toBeNull()
     expect(screen.queryByRole('button', { name: '更名' })).toBeNull()

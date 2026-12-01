@@ -1,3 +1,4 @@
+// Shoppp: Keep validation messages in the active locale without changing the selected files.
 import React, { useState } from 'react'
 import { Button, ConfigProvider } from 'antd'
 import { describe, expect, it, rstest } from '@rstest/core'

@@ -87,8 +87,11 @@ async function assertAssetsExist(db: D1Database, assetIds: readonly string[]): P
   if (assetIds.length === 0) return;
   const placeholders = assetIds.map(() => "?").join(", ");
   const result = await db
-    .prepare(`SELECT id FROM product_media_assets WHERE id IN (${placeholders})`)
-    .bind(...assetIds)
+    .prepare(
+      `SELECT id FROM product_media_assets WHERE id IN (${placeholders})
+              UNION SELECT id FROM store_identity_media WHERE id IN (${placeholders})`,
+    )
+    .bind(...assetIds, ...assetIds)
     .all<{ id: string }>();
   const found = new Set(result.results.map(({ id }) => id));
   const missing = assetIds.filter((id) => !found.has(id));

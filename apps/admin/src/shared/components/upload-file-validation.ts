@@ -1,3 +1,4 @@
+// Shoppp: Accept wildcard and extension-only images selected by Shoppp’s media pickers.
 import type { UploadProps } from 'antd'
 
 const IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.gif', '.webp']

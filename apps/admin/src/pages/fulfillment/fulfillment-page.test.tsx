@@ -116,7 +116,7 @@ describe('FulfillmentPage', () => {
       </AuthTestProvider>
     )
 
-    expect(screen.getByRole('heading', { level: 4, name: 'Fulfillment' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 4, name: 'Order fulfillment' })).toBeTruthy()
     expect(screen.getAllByRole('heading', { level: 4 })).toHaveLength(1)
     expect(screen.queryByText('Paid orders waiting for the next warehouse transition.')).toBeNull()
     expect(await screen.findByText('ORD-FULFILL')).toBeTruthy()

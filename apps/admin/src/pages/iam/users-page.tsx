@@ -633,7 +633,7 @@ export const UsersPage = () => {
   ]
 
   return (
-    <CustomPageRecipe title={t('Users and invitations')} extra={pageExtra}>
+    <CustomPageRecipe title={t('Staff')} extra={pageExtra}>
       {canWrite && !canReadRoles ? (
         <Alert
           type="info"

@@ -1,5 +1,5 @@
 import { Alert, Space } from 'antd'
-import React, { useCallback, useState } from 'react'
+import React, { useCallback, useMemo, useState } from 'react'
 
 import { normalizeApiError, type ApiError } from '../../infrastructure/http/api-client'
 import {
@@ -17,6 +17,9 @@ export const ContentMediaSelect = ({
   allowClear = false,
   disabled = false,
   id,
+  initialSelection,
+  onMediaAvailability,
+  retryVersion = 0,
   onChange,
   source = 'content',
   value,
@@ -25,6 +28,9 @@ export const ContentMediaSelect = ({
   allowClear?: boolean
   disabled?: boolean
   id?: string
+  initialSelection?: ContentMediaAsset
+  onMediaAvailability?: (fieldId: string, available: boolean) => void
+  retryVersion?: number
   onChange?: (value: string | undefined) => void
   source?: ContentMediaSource
   value?: string
@@ -32,22 +38,36 @@ export const ContentMediaSelect = ({
   const { t } = useI18n()
   const [error, setError] = useState<ApiError | null>(null)
 
+  const defaultOptions = useMemo(
+    () =>
+      initialSelection
+        ? [{ value: initialSelection.id, label: initialSelection.alt, raw: initialSelection }]
+        : undefined,
+    [initialSelection]
+  )
+
   const fetchOptions = useCallback(
     async (query: string, page = 1) => {
       setError(null)
-      const items = await fetchContentMedia(query, source, page)
+      const items = await fetchContentMedia(
+        query,
+        source,
+        page,
+        source === 'identity' ? value : undefined
+      )
+      if (id) onMediaAvailability?.(id, true)
       return items.map((item) => ({
-        label: `${item.productName} · ${item.alt}`,
+        label: item.productName ? `${item.productName} · ${item.alt}` : item.alt,
         value: item.id,
         raw: item,
       }))
     },
-    [source]
+    [id, onMediaAvailability, source, value]
   )
 
   return (
     <Space orientation="vertical" className="w-full">
-      {error ? (
+      {error && !onMediaAvailability ? (
         <Alert
           type="error"
           title={t('Media could not be loaded')}
@@ -55,16 +75,25 @@ export const ContentMediaSelect = ({
         />
       ) : null}
       <RemoteSearchSelect<ContentMediaAsset, string>
-        key={source}
+        key={`${source}-${retryVersion}`}
         {...fieldAria}
         allowClear={allowClear}
         id={id}
         className="w-full"
         disabled={disabled}
+        defaultOptions={defaultOptions}
+        labelRender={
+          source === 'identity' ? ({ label }) => label ?? t('Selected image') : undefined
+        }
         fetchOptions={fetchOptions}
         loadOnOpen={Boolean(error)}
-        onFetchError={(reason) => setError(normalizeApiError(reason))}
-        placeholder={t('Select approved Catalog media')}
+        onFetchError={(reason) => {
+          setError(normalizeApiError(reason))
+          if (id) onMediaAvailability?.(id, false)
+        }}
+        placeholder={
+          source === 'identity' ? t('Select an image') : t('Select approved Catalog media')
+        }
         showSearch
         value={value || undefined}
         onChange={onChange}

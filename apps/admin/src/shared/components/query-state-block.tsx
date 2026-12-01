@@ -1,3 +1,4 @@
+// Shoppp: Recognize recovery actions in both supported admin languages.
 import React from 'react'
 import { Alert, Button, Empty, Result, Spin } from 'antd'
 import type { ButtonProps } from 'antd'
@@ -7,7 +8,6 @@ void React
 
 export type QueryState = 'loading' | 'empty' | 'error' | 'partial'
 
-// Shoppp renders these labels in the current language, so both languages are listed.
 const DEFAULT_ERROR_ACTION_LABELS = new Set(['重试', '重新加载', 'Retry', 'Reload'])
 const DEFAULT_EMPTY_ACTION_LABELS = new Set(['重置筛选', '重新筛选', 'Reset filters'])
 

@@ -1,3 +1,4 @@
+// Shoppp: Translate list and filter feedback in the active admin locale.
 import React from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it } from '@rstest/core'

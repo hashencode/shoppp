@@ -80,7 +80,7 @@ it(
       'en-US'
     )
     expect(await screen.findByRole('combobox', { name: 'Primary Logo' })).toBeTruthy()
-    await page.getByText('asset.old', { exact: true }).click()
+    await page.getByLabel('Primary Logo', { exact: true }).click()
     await page.getByLabel('Primary Logo', { exact: true }).fill('Archive')
     await page.getByText('Archive brand · Primary logo', { exact: true }).click()
     const light = screen.getByRole('combobox', { name: 'Light Logo' })
@@ -161,17 +161,13 @@ it(
     await page.getByRole('button', { name: 'Save identity', exact: true }).click()
     await waitFor(() => expect(name.getAttribute('aria-invalid')).toBe('true'))
     await waitFor(() => expect(document.activeElement).toBe(name))
-    await page
-      .getByRole('textbox', { name: 'Notes (optional)', exact: true })
-      .fill('Unsubmitted note')
+    await page.getByRole('textbox', { name: 'Tagline', exact: true }).fill('Unsubmitted tagline')
     await page.getByText('Brand · Saved logo', { exact: true }).click()
     await page.getByText('Brand · Draft logo', { exact: true }).click()
     const reads = transport.requests.filter((request) => request.method === 'get').length
     await switchBrowserLocale()
     await switchBrowserLocale()
-    expect((screen.getByLabelText('Notes (optional)') as HTMLInputElement).value).toBe(
-      'Unsubmitted note'
-    )
+    expect((screen.getByLabelText('Tagline') as HTMLInputElement).value).toBe('Unsubmitted tagline')
     expect(transport.requests.filter((request) => request.method === 'get')).toHaveLength(reads)
     await page.getByRole('button', { name: 'Reset changes', exact: true }).click()
     await page.getByRole('button', { name: 'Confirm', exact: true }).click()
@@ -180,7 +176,7 @@ it(
         'Saved Shop'
       )
     )
-    expect((screen.getByLabelText('Notes (optional)') as HTMLInputElement).value).toBe('')
+    expect((screen.getByLabelText('Tagline') as HTMLInputElement).value).toBe('Saved tagline')
     expect(screen.getByLabelText('Storefront name').getAttribute('aria-invalid')).toBeNull()
     const primary = screen.getByRole('combobox', { name: 'Primary Logo' }) as HTMLInputElement
     expect(primary.value).toBe('')
@@ -209,3 +205,57 @@ it(
     expect(screen.queryByText('Store details could not be saved')).toBeNull()
   }
 )
+
+it('uploads the first logo and saves without any catalog images', async () => {
+  const asset = {
+    id: 'brand.independent',
+    alt: 'Store.png',
+    width: 1,
+    height: 1,
+    productName: '',
+    src: '/media/catalog/store-identity/upload.png',
+  }
+  let submitted: { logoAssets: { assetId: string; variant: string }[] } | undefined
+  transport = installBrowserApi((request) => {
+    if (request.url === '/admin/settings/store-identity/media') {
+      return { data: { data: request.method === 'post' ? asset : [] } }
+    }
+    if (request.method === 'get') return { data: { data: null } }
+    submitted = JSON.parse(request.data as string)
+    return {
+      data: {
+        data: {
+          ...submitted,
+          version: 1,
+          storefrontName: 'Shop',
+          tagline: '',
+          seo: { title: '', description: '' },
+        },
+      },
+    }
+  })
+  renderI18nBrowser(
+    <MemoryRouter>
+      <StoreIdentityPage />
+    </MemoryRouter>,
+    ['identity.read', 'identity.write'],
+    'en-US'
+  )
+  const name = await screen.findByLabelText('Storefront name')
+  fireEvent.change(name, { target: { value: 'Shop' } })
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 1
+  const image = await new Promise<Blob>((resolve) =>
+    canvas.toBlob((blob) => resolve(blob!), 'image/png')
+  )
+  const picker = name.closest('form')!.querySelector<HTMLInputElement>('input[type=file]')!
+  fireEvent.change(picker, {
+    target: { files: [new File([image], 'Store.png', { type: 'image/png' })] },
+  })
+  await screen.findByText('Store.png')
+  await page.getByRole('button', { name: 'Save identity', exact: true }).click()
+  await waitFor(() =>
+    expect(submitted?.logoAssets).toEqual([{ variant: 'primary', assetId: asset.id }])
+  )
+  expect(transport.requests.filter(({ method }) => method === 'post')).toHaveLength(1)
+})

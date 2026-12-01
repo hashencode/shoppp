@@ -140,8 +140,8 @@ export const NotificationJobsPage = () => {
     >
   >(
     () => ({
-      pageTitle: t('Automation recovery'),
-      cardTitle: t('Automation recovery'),
+      pageTitle: t('Task recovery'),
+      cardTitle: t('Task recovery'),
       tableId: 'notification-jobs-list',
       initialFilters: {},
       toFilters,

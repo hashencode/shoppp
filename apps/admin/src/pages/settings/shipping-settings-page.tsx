@@ -1,23 +1,30 @@
 import type { ShippingMethodConfiguration, ShippingZoneConfiguration } from '@shoppp/contracts'
-import { Button, Card, Form, Input, InputNumber, Select, Space, Table, Tag, Typography } from 'antd'
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  Button,
+  Divider,
+  Form,
+  Input,
+  InputNumber,
+  Select,
+  Space,
+  Table,
+  Tag,
+  Typography,
+} from 'antd'
+import React, { useState } from 'react'
 
 import { hasPermission } from '../../infrastructure/auth/permissions'
 import { useAuth } from '../../infrastructure/auth/use-auth'
 import { useLocalizedApiError } from '../../shared/i18n/api-error'
 import { fetchShippingZones, saveShippingZone } from '../../services/shipping/api'
 import { useI18n } from '../../shared/contexts/i18n-context'
-import { CustomPageRecipe } from '../../shared/template-kit/recipes/custom-page-recipe'
+import { StandardListPageRecipe } from '../../shared/template-kit/recipes/standard-list-page-recipe'
+import { ListRowActions } from '../../shared/components/list-row-actions'
+import { formatMinorCurrency } from '../../shared/i18n/format-currency'
+import { ForbiddenPage } from '../forbidden-page'
 
 import { CrudFormDrawerRecipe } from '../../shared/template-kit/recipes/crud-form-drawer-recipe'
 import { normalizeApiError } from '../../infrastructure/http/api-client'
-import {
-  buildListToolbarColumnSettingOptions,
-  ListToolbarActions,
-} from '../../shared/components/list-toolbar-actions'
-import { useListViewPreferences } from '../../shared/hooks/use-list-view-preferences'
-import { STANDARD_LIST_TABLE_CLASS_NAME, TemplateListContent } from '../../shared/template-kit/list'
-
 void React
 
 type EditableMethod = Omit<ShippingMethodConfiguration, 'id'> & { id?: string }
@@ -41,7 +48,17 @@ const emptyMethod = (): EditableMethod => ({
   status: 'active',
 })
 
-const COLUMN_KEYS = ['name', 'status', 'countries', 'methods', 'actions']
+type ZoneFilter = { name?: string; status?: string }
+const initialFilters: ZoneFilter = {}
+const requestZones = async ({ name, status }: ZoneFilter) => {
+  const zones = await fetchShippingZones()
+  const query = name?.trim().toLowerCase()
+  return zones.filter(
+    (zone) =>
+      (!status || zone.status === status) && (!query || zone.name.toLowerCase().includes(query))
+  )
+}
+const selectZones = (zones: ShippingZoneConfiguration[] | null) => zones ?? []
 
 const toRequest = (values: ShippingFormValues) => ({
   confirm: true as const,
@@ -63,189 +80,182 @@ const toRequest = (values: ShippingFormValues) => ({
 
 export const ShippingSettingsPage = () => {
   const { role, permissions } = useAuth()
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const localizeError = useLocalizedApiError()
+  const canRead = hasPermission(role, 'settings.read', permissions)
   const canWrite = hasPermission(role, 'settings.write', permissions)
-  const [zones, setZones] = useState<ShippingZoneConfiguration[]>([])
-  const [loading, setLoading] = useState(true)
-  const [open, setOpen] = useState(false)
-  const [editorValues, setEditorValues] = useState<ShippingFormValues | null>(null)
-  const [loadError, setLoadError] = useState<string | null>(null)
+  const [editor, setEditor] = useState<{
+    values: ShippingFormValues
+    reload: () => Promise<void>
+  } | null>(null)
   const [form] = Form.useForm<ShippingFormValues>()
-  const view = useListViewPreferences({
-    tableId: 'shipping-zones-list',
-    defaultColumnKeys: COLUMN_KEYS,
-    defaultDensity: 'middle',
-  })
+  const openEditor = (reload: () => Promise<void>, zone?: ShippingZoneConfiguration) => {
+    if (!canWrite || editor) return
+    const values: ShippingFormValues = zone
+      ? {
+          countries: zone.countries,
+          id: zone.id,
+          methods: zone.methods.map((method) => ({ ...method })),
+          name: zone.name,
+          reason: '',
+          status: zone.status,
+        }
+      : {
+          countries: [],
+          id: undefined,
+          methods: [emptyMethod()],
+          name: '',
+          reason: '',
+          status: 'active',
+        }
+    form.resetFields()
+    form.setFieldsValue(values)
+    setEditor({ values, reload })
+  }
 
-  const load = useCallback(async () => {
-    setLoading(true)
-    setLoadError(null)
-    try {
-      setZones(await fetchShippingZones())
-    } catch (error) {
-      setLoadError(localizeError(error))
-    } finally {
-      setLoading(false)
-    }
-  }, [localizeError])
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => void load(), 0)
-    return () => window.clearTimeout(timer)
-  }, [load])
-
-  const openEditor = useCallback(
-    (zone?: ShippingZoneConfiguration) => {
-      if (open) return
-      const values: ShippingFormValues = zone
-        ? {
-            countries: zone.countries,
-            id: zone.id,
-            methods: zone.methods.map((method) => ({ ...method })),
-            name: zone.name,
-            reason: '',
-            status: zone.status,
-          }
-        : {
-            countries: [],
-            id: undefined,
-            methods: [emptyMethod()],
-            name: '',
-            reason: '',
-            status: 'active',
-          }
-      form.resetFields()
-      form.setFieldsValue(values)
-      setEditorValues(values)
-      setOpen(true)
-    },
-    [form, open]
-  )
-
-  const columns = useMemo(
-    () => [
-      { key: 'name', title: t('Zone'), dataIndex: 'name', width: 180 },
-      {
-        key: 'status',
-        title: t('Status'),
-        dataIndex: 'status',
-        width: 100,
-        render: (status: ShippingZoneConfiguration['status']) => (
-          <Tag color={status === 'active' ? 'success' : 'default'}>{t(status)}</Tag>
-        ),
-      },
-      {
-        key: 'countries',
-        title: t('Countries'),
-        width: 220,
-        render: (_: unknown, zone: ShippingZoneConfiguration) => (
-          <Space size={[4, 4]} wrap>
-            {zone.countries.map((country) => (
-              <Tag key={country}>{country}</Tag>
-            ))}
-          </Space>
-        ),
-      },
-      {
-        key: 'methods',
-        title: t('Methods'),
-        render: (_: unknown, zone: ShippingZoneConfiguration) => (
-          <Space orientation="vertical" size={2}>
-            {zone.methods.map((method) => (
-              <span key={method.id}>
-                {method.name} · {method.calculationType} · {method.priceAmount} {method.currency}
-                {method.status === 'disabled' ? ` · ${t('disabled')}` : ''}
-              </span>
-            ))}
-          </Space>
-        ),
-      },
-      {
-        key: 'actions',
-        title: t('Actions'),
-        width: 100,
-        render: (_: unknown, zone: ShippingZoneConfiguration) =>
-          canWrite ? (
-            <Button type="link" className="!px-0" disabled={open} onClick={() => openEditor(zone)}>
-              {t('Edit')}
-            </Button>
-          ) : null,
-      },
-    ],
-    [canWrite, open, openEditor, t]
-  )
-
-  const orderedColumns = view.columnOrder.flatMap((key) =>
-    columns.filter((column) => column.key === key)
-  )
-  const visibleColumns = orderedColumns.filter((column) =>
-    view.selectedColumnKeys.includes(column.key)
-  )
+  if (!canRead) return <ForbiddenPage />
 
   return (
-    <CustomPageRecipe title={t('Shipping settings')}>
-      <Card variant="borderless" styles={{ body: { padding: 16 } }}>
-        <div className="mb-4 flex flex-wrap justify-end gap-2">
-          {canWrite ? (
-            <Button type="primary" disabled={open} onClick={() => openEditor()}>
-              {t('New zone')}
-            </Button>
-          ) : null}
-          <ListToolbarActions
-            tableSize={view.tableSize}
-            onTableSizeChange={view.setTableSize}
-            onClearColumnSort={view.clearColumnOrder}
-            clearColumnSortDisabled={!view.hasCustomColumnOrder}
-            reloadLoading={loading}
-            onReload={() => void load()}
-            columnSettingOptions={buildListToolbarColumnSettingOptions(orderedColumns)}
-            selectedColumnKeys={view.selectedColumnKeys}
-            onSelectedColumnKeysChange={view.setSelectedColumnKeys}
-            onColumnSettingOrderChange={view.setColumnOrder}
-          />
-        </div>
-        <TemplateListContent
-          showInitialLoading={loading && zones.length === 0}
-          showError={!loading && Boolean(loadError) && zones.length === 0}
-          showPartial={Boolean(loadError) && zones.length > 0}
-          showEmpty={!loading && !loadError && zones.length === 0}
-          errorMessage={loadError ?? undefined}
-          partialMessage={loadError ?? undefined}
-          onRetry={() => void load()}
-          onReloadPartial={() => void load()}
-          onResetEmpty={() => void load()}
-          copy={{
+    <>
+      <StandardListPageRecipe<
+        ZoneFilter,
+        ZoneFilter,
+        ShippingZoneConfiguration[],
+        ShippingZoneConfiguration
+      >
+        spec={{
+          pageTitle: t('Shipping'),
+          cardTitle: t('Shipping zones'),
+          tableId: 'shipping-zones-list',
+          paginationMode: 'local',
+          initialFilters,
+          toFilters: (values) => values,
+          request: requestZones,
+          selectItems: selectZones,
+          mapError: (error) => ({
+            get message() {
+              return localizeError(error)
+            },
+          }),
+          filterFields: [
+            {
+              name: 'name',
+              label: t('Zone name'),
+              type: 'input',
+              inputProps: { allowClear: true },
+            },
+            {
+              name: 'status',
+              label: t('Status'),
+              type: 'select',
+              selectProps: { allowClear: true },
+              options: ['active', 'disabled'].map((value) => ({ label: t(value), value })),
+            },
+          ],
+          toolbarExtraVisible: canWrite,
+          toolbarExtra: ({ reload }) =>
+            canWrite && (
+              <Button type="primary" disabled={Boolean(editor)} onClick={() => openEditor(reload)}>
+                {t('New zone')}
+              </Button>
+            ),
+          stateCopy: {
             loadingTitle: t('Loading shipping zones'),
             errorTitle: t('List could not be loaded'),
             partialTitle: t('Refresh failed. Showing previously loaded data.'),
-            emptyDescription: t('No shipping zones configured.'),
-            emptyActionLabel: t('Reload'),
-          }}
-          tableNode={
+            emptyDescription: t('No matching shipping zones.'),
+          },
+          buildColumns: ({ reload, resolveActionColumnWidth }) => [
+            { key: 'name', title: t('Zone'), dataIndex: 'name', width: 180 },
+            {
+              key: 'status',
+              title: t('Status'),
+              dataIndex: 'status',
+              width: 100,
+              render: (status: ShippingZoneConfiguration['status']) => (
+                <Tag color={status === 'active' ? 'success' : 'default'}>{t(status)}</Tag>
+              ),
+            },
+            {
+              key: 'countries',
+              title: t('Countries'),
+              width: 210,
+              render: (_, zone) => (
+                <Space size={[4, 4]} wrap>
+                  {zone.countries.map((country) => (
+                    <Tag key={country}>{country}</Tag>
+                  ))}
+                </Space>
+              ),
+            },
+            {
+              key: 'methods',
+              title: t('Methods'),
+              render: (_, zone) => (
+                <Space orientation="vertical" size={2}>
+                  {zone.methods.map((method) => (
+                    <span key={method.id}>
+                      {method.name} ·{' '}
+                      {t(method.calculationType === 'weight' ? 'Weight-based rate' : 'Flat rate')} ·{' '}
+                      {formatMinorCurrency(method.priceAmount, method.currency, locale)}
+                      {method.status === 'disabled' ? ` · ${t('disabled')}` : ''}
+                    </span>
+                  ))}
+                </Space>
+              ),
+            },
+            ...(canWrite
+              ? [
+                  {
+                    key: 'actions',
+                    title: t('Actions'),
+                    width: resolveActionColumnWidth(64),
+                    render: (_: unknown, zone: ShippingZoneConfiguration) => (
+                      <ListRowActions
+                        actions={[
+                          {
+                            key: 'edit',
+                            label: t('Edit'),
+                            disabled: Boolean(editor),
+                            onClick: () => openEditor(reload, zone),
+                          },
+                        ]}
+                      />
+                    ),
+                  },
+                ]
+              : []),
+          ],
+          buildTableNode: ({
+            columns,
+            dataSource,
+            loading,
+            pagination,
+            tableSize,
+            tableClassName,
+          }) => (
             <Table<ShippingZoneConfiguration>
-              className={STANDARD_LIST_TABLE_CLASS_NAME}
               rowKey="id"
-              columns={visibleColumns}
-              dataSource={zones}
+              columns={columns}
+              dataSource={dataSource}
               loading={loading}
-              size={view.tableSize}
-              pagination={false}
-              scroll={{ x: 900 }}
-              locale={{ emptyText: t('No shipping zones configured.') }}
+              pagination={pagination}
+              size={tableSize}
+              className={tableClassName}
+              scroll={{ x: 800 }}
             />
-          }
-        />
-      </Card>
-      {open && editorValues ? (
+          ),
+        }}
+      />
+      {editor ? (
         <CrudFormDrawerRecipe<ShippingFormValues>
           spec={{
-            title: t(editorValues.id ? 'Edit shipping zone' : 'New shipping zone'),
-            successTitle: t('Shipping zone saved and audited.'),
+            title: t(editor.values.id ? 'Edit shipping zone' : 'New shipping zone'),
+            successTitle: t('Shipping zone saved.'),
             parsedMode: {
               ok: true,
-              mode: editorValues.id ? 'modify' : 'add',
-              resourceKey: editorValues.id,
+              mode: editor.values.id ? 'modify' : 'add',
+              resourceKey: editor.values.id,
             },
             permissionDenied: !canWrite,
             detailLoading: false,
@@ -253,20 +263,19 @@ export const ShippingSettingsPage = () => {
             saveLoading: false,
             isReadonly: !canWrite,
             form,
-            initialValues: editorValues,
+            initialValues: editor.values,
             onRetryDetail: () => undefined,
             onResetAll: () => {
               form.resetFields()
-              form.setFieldsValue(editorValues)
+              form.setFieldsValue(editor.values)
             },
             hasUnsavedChanges: () =>
               JSON.stringify(toRequest(form.getFieldsValue(true))) !==
-              JSON.stringify(toRequest(editorValues)),
+              JSON.stringify(toRequest(editor.values)),
             onClose: () => {
-              setOpen(false)
-              setEditorValues(null)
+              setEditor(null)
             },
-            onSaved: load,
+            onSaved: editor.reload,
             onSubmit: async (values) => {
               if (!canWrite)
                 return {
@@ -285,20 +294,18 @@ export const ShippingSettingsPage = () => {
                 <Form.Item name="id" hidden>
                   <Input />
                 </Form.Item>
-                <div>
-                  <Form.Item name="name" label={t('Zone name')} rules={[{ required: true }]}>
-                    <Input />
-                  </Form.Item>
-                  <Form.Item name="status" label={t('Status')} rules={[{ required: true }]}>
-                    <Select
-                      className="w-full"
-                      options={['active', 'disabled'].map((value) => ({ label: t(value), value }))}
-                    />
-                  </Form.Item>
-                </div>
+                <Form.Item name="name" label={t('Zone name')} rules={[{ required: true }]}>
+                  <Input />
+                </Form.Item>
+                <Form.Item name="status" label={t('Status')} rules={[{ required: true }]}>
+                  <Select
+                    className="w-full"
+                    options={['active', 'disabled'].map((value) => ({ label: t(value), value }))}
+                  />
+                </Form.Item>
                 <Form.Item
                   name="countries"
-                  label={t('Country allowlist')}
+                  label={t('Countries or regions')}
                   rules={[
                     { required: true, message: t('Add at least one two-letter country code.') },
                   ]}
@@ -309,7 +316,8 @@ export const ShippingSettingsPage = () => {
                   {(fields, { add, remove }) => (
                     <Space orientation="vertical" className="w-full">
                       {fields.map((field, index) => (
-                        <Card key={field.key} size="small" className="min-w-0">
+                        <section key={field.key} className="min-w-0">
+                          <Divider />
                           <Form.Item name={[field.name, 'id']} hidden>
                             <Input />
                           </Form.Item>
@@ -327,7 +335,7 @@ export const ShippingSettingsPage = () => {
                           >
                             <Select
                               options={['flat', 'weight'].map((value) => ({
-                                label: t(value),
+                                label: t(value === 'flat' ? 'Flat rate' : 'Weight-based rate'),
                                 value,
                               }))}
                             />
@@ -381,7 +389,7 @@ export const ShippingSettingsPage = () => {
                               {t('Remove method')}
                             </Button>
                           ) : null}
-                        </Card>
+                        </section>
                       ))}
                       <Button onClick={() => add(emptyMethod())}>{t('Add shipping method')}</Button>
                     </Space>
@@ -396,15 +404,13 @@ export const ShippingSettingsPage = () => {
                   <Input.TextArea rows={3} maxLength={500} />
                 </Form.Item>
                 <Typography.Paragraph type="secondary" className="mb-0">
-                  {t(
-                    'Saving updates shipping options and rates for new checkout requests in the current environment.'
-                  )}
+                  {t('New checkouts will use these shipping options and rates.')}
                 </Typography.Paragraph>
               </>
             ),
           }}
         />
       ) : null}
-    </CustomPageRecipe>
+    </>
   )
 }

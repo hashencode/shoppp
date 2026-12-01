@@ -224,6 +224,25 @@ describe("catalog management and publishing", () => {
     await seedPublishedPolicies();
   });
 
+  test("returns reusable product tags with their saved names and slugs", async () => {
+    const { app } = appFor();
+    const tags = [
+      { name: "Travel", slug: "travel" },
+      { name: "春季", slug: "spring" },
+      { name: "Apparel", slug: "apparel" },
+    ];
+    await env.DB.batch(
+      tags.map(({ name, slug }) =>
+        env.DB.prepare(
+          "INSERT INTO categories (id, slug, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+        ).bind(slug, slug, name, NOW, NOW),
+      ),
+    );
+    const response = await app.fetch(request("/admin/catalog/categories"), env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ data: [tags[2], tags[0], tags[1]] });
+  });
+
   test("derives neutral text option presentation and rejects legacy Product membership writes", async () => {
     const { app } = appFor();
     await uploadValidMedia(app);
@@ -270,6 +289,46 @@ describe("catalog management and publishing", () => {
     expect(membershipWrite.status).toBe(409);
     expect(await membershipWrite.json()).toMatchObject({
       error: { code: "collection_membership_maintenance_required" },
+    });
+  });
+
+  test("returns the first ordered product image without exposing unsafe or missing media", async () => {
+    const { app } = appFor();
+    const products = ["bag", "case", "legacy"];
+    const media = [
+      ["image-c", "bag", "catalog/products/third.webp", 2],
+      ["image-b", "bag", "catalog/products/second.webp", 1],
+      ["image-a", "bag", "catalog/products/first.webp", 1],
+      ["image-private", "legacy", "catalog/store-identity/private.webp", 0],
+    ] as const;
+    await env.DB.batch([
+      ...products.map((id) =>
+        env.DB.prepare(
+          "INSERT INTO products (id, slug, name, status, created_at, updated_at) VALUES (?, ?, ?, 'draft', ?, ?)",
+        ).bind(id, id, id, NOW, NOW),
+      ),
+      ...media.map(([id, product, key, position]) =>
+        env.DB.prepare(
+          "INSERT INTO product_media (id, product_id, r2_key, alt_text, width, height, position, created_at) VALUES (?, ?, ?, 'Photo', 60, 80, ?, ?)",
+        ).bind(id, product, key, position, NOW),
+      ),
+    ]);
+    const response = await app.fetch(request("/admin/catalog/products"), env);
+    expect(response.status).toBe(200);
+    const thumbnail = `${env.MEDIA_PUBLIC_ORIGIN}/catalog/products/first.webp`;
+    const list = await response.json<{ data: Record<string, unknown>[] }>();
+    expect(list.data).toMatchObject([
+      { id: "bag", thumbnail_url: thumbnail },
+      { id: "case", thumbnail_url: null },
+      { id: "legacy", thumbnail_url: null },
+    ]);
+    expect(JSON.stringify(list)).not.toContain("private.webp");
+    const detail = await app.fetch(request("/admin/catalog/products/bag"), env);
+    expect(
+      (await detail.json<{ data: { media: Record<string, unknown>[] } }>()).data.media[0],
+    ).toMatchObject({
+      id: "image-a",
+      url: thumbnail,
     });
   });
 
@@ -1845,6 +1904,109 @@ describe("catalog management and publishing", () => {
     });
   });
 
+  test("follows an explicitly replaced draft image while retaining its original asset and guarding unrelated images", async () => {
+    const { app } = appFor();
+    await uploadValidMedia(app);
+    const created = await app.fetch(productRequest(validProduct), env);
+    const {
+      data: { id },
+    } = await created.json<{ data: { id: string } }>();
+    const oldImage = (await env.DB.prepare(
+      "SELECT id, r2_key FROM product_media WHERE product_id = ?",
+    )
+      .bind(id)
+      .first<{ id: string; r2_key: string }>())!;
+    const nextKey = "catalog/products/carry-on-replacement.webp";
+    const otherKey = "catalog/products/other-image.webp";
+    await env.MEDIA.put(nextKey, "replacement");
+    await env.MEDIA.put(otherKey, "other");
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO products (id, slug, name, status, created_at, updated_at) VALUES ('other', 'other', 'Other', 'draft', ?, ?)",
+      ).bind(NOW, NOW),
+      env.DB.prepare(
+        "INSERT INTO product_media (id, product_id, r2_key, alt_text, width, height, position, created_at) VALUES ('other-image', 'other', ?, 'Other', 20, 20, 0, ?)",
+      ).bind(otherKey, NOW),
+    ]);
+    const savePresentation = (presentation: unknown) =>
+      app.fetch(
+        request(`/admin/catalog/products/${id}/presentation`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ expectedVersion: 1, presentation }),
+        }),
+        env,
+      );
+    expect(
+      (await savePresentation({ specifications: [], colorMediaIds: { Black: ["other-image"] } }))
+        .status,
+    ).toBe(422);
+    expect(
+      (
+        await savePresentation({
+          specifications: [],
+          detailMediaId: oldImage.id,
+          colorMediaIds: { Black: [oldImage.id] },
+        })
+      ).status,
+    ).toBe(200);
+    const replace = (media: Array<{ r2Key: string; id?: string }>, expectedVersion = 2) =>
+      app.fetch(
+        request(`/admin/catalog/products/${id}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...validProduct,
+            expectedVersion,
+            media: media.map((item) => ({ ...validProduct.media[0], ...item })),
+          }),
+        }),
+        env,
+      );
+    const legacy = await replace([{ r2Key: nextKey }]);
+    expect(legacy.status).toBe(422);
+    expect(await legacy.json()).toMatchObject({
+      error: {
+        code: "product_presentation_reference_removed",
+        details: expect.arrayContaining([
+          expect.objectContaining({ path: ["presentation", "colorMediaIds", "Black"] }),
+        ]),
+      },
+    });
+    for (const requestMedia of [
+      [{ id: "other-image", r2Key: nextKey }],
+      [{ id: oldImage.id, r2Key: otherKey }],
+      [{ id: oldImage.id, r2Key: nextKey }, { r2Key: oldImage.r2_key }],
+    ]) {
+      expect((await replace(requestMedia)).status).toBe(422);
+    }
+    expect((await replace([{ id: oldImage.id, r2Key: nextKey }], 1)).status).toBe(409);
+    expect(await productVersion(id)).toBe(2);
+    expect((await replace([{ id: oldImage.id, r2Key: nextKey }])).status).toBe(200);
+    const nextImage = (await env.DB.prepare(
+      "SELECT id, r2_key FROM product_media WHERE product_id = ?",
+    )
+      .bind(id)
+      .first<{ id: string; r2_key: string }>())!;
+    expect(nextImage.id).not.toBe(oldImage.id);
+    expect(nextImage.r2_key).toBe(nextKey);
+    const saved = await env.DB.prepare("SELECT presentation_json FROM products WHERE id = ?")
+      .bind(id)
+      .first<{ presentation_json: string }>();
+    expect(JSON.parse(saved!.presentation_json)).toMatchObject({
+      detailMediaId: nextImage.id,
+      colorMediaIds: { Black: [nextImage.id] },
+    });
+    expect(
+      await env.DB.prepare("SELECT product_id, r2_key FROM product_media_assets WHERE id = ?")
+        .bind(oldImage.id)
+        .first(),
+    ).toEqual({ product_id: id, r2_key: oldImage.r2_key });
+    expect(
+      await env.DB.prepare("SELECT r2_key FROM product_media WHERE id = 'other-image'").first(),
+    ).toEqual({ r2_key: otherKey });
+  });
+
   test("rejects invalid, stale, and immutable Product presentation writes", async () => {
     const { app } = appFor();
     await uploadValidMedia(app);
@@ -2177,6 +2339,7 @@ describe("catalog management and publishing", () => {
     const stagedContent = {
       description: "Revision content bound to this Product ID.",
       media: [
+        revisionMedia,
         {
           altText: "Revised main image",
           height: media!.height,
@@ -2184,7 +2347,6 @@ describe("catalog management and publishing", () => {
           r2Key: media!.r2_key,
           width: media!.width,
         },
-        revisionMedia,
       ],
       name: "Revised carry-on",
       optionDefinitions: [{ name: "color", presentation: "text", values: [{ label: "Charcoal" }] }],
@@ -2208,6 +2370,10 @@ describe("catalog management and publishing", () => {
     );
     expect(staged.status).toBe(200);
     const stagedRevision = await staged.json<{ data: { id: string; version: number } }>();
+    const revisedThumbnail = `${env.MEDIA_PUBLIC_ORIGIN}/${revisionMedia.r2Key}`;
+    expect(stagedRevision.data).toMatchObject({
+      mediaUrls: { [revisionMedia.id]: revisedThumbnail },
+    });
     const publishRevision = (revisionId: string | null, publishedId: string | null, key: string) =>
       app.fetch(
         request(`/admin/catalog/products/${productId}/revisions/publish`, {
@@ -2251,6 +2417,10 @@ describe("catalog management and publishing", () => {
     );
     expect(await beforeDeploy.json()).toMatchObject({ data: { name: "Carry-on" } });
     const beforeDeployMedia = await app.fetch(request("/admin/catalog/collections/media"), env);
+    const productsBeforeDeploy = await app.fetch(request("/admin/catalog/products"), env);
+    expect(await productsBeforeDeploy.json()).toMatchObject({
+      data: [{ name: "Carry-on", thumbnail_url: `${env.MEDIA_PUBLIC_ORIGIN}/${media!.r2_key}` }],
+    });
     expect(beforeDeployMedia.status).toBe(200);
     expect(await beforeDeployMedia.json()).toMatchObject({
       data: [{ id: media!.id, productName: "Carry-on" }],
@@ -2313,6 +2483,21 @@ describe("catalog management and publishing", () => {
       ),
     ]);
     const listedMedia = await app.fetch(request("/admin/catalog/collections/media"), env);
+    const productsAfterDeploy = await app.fetch(
+      request("/admin/catalog/products?query=Revised"),
+      env,
+    );
+    expect(await productsAfterDeploy.json()).toMatchObject({
+      data: [{ name: "Revised carry-on", thumbnail_url: revisedThumbnail }],
+      meta: { total: 1 },
+    });
+    const revisionDetail = await app.fetch(
+      request(`/admin/catalog/products/${productId}/revisions`),
+      env,
+    );
+    expect(await revisionDetail.json()).toMatchObject({
+      data: { published: { mediaUrls: { [revisionMedia.id]: revisedThumbnail } } },
+    });
     expect(listedMedia.status).toBe(200);
     const listed = await listedMedia.json<{
       data: Array<{ id: string }>;

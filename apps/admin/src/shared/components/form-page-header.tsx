@@ -1,3 +1,4 @@
+// Shoppp: Use the active admin locale for labels, actions and accessible names.
 import { ArrowLeft } from 'lucide-react'
 import { Space, Typography } from 'antd'
 import React, { type ReactNode } from 'react'

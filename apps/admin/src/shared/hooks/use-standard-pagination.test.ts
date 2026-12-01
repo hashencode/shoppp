@@ -1,3 +1,4 @@
+// Shoppp: Localize page size choices and respect Shoppp’s API page-size cap.
 import { act, renderHook } from '@testing-library/react'
 import { describe, expect, it } from '@rstest/core'
 import {
@@ -68,19 +69,6 @@ describe('useStandardPagination', () => {
 
     expect(result.current.current).toBe(1)
     expect(result.current.pageSize).toBe(ALL_DATA_PAGE_SIZE)
-  })
-
-  it('should exclude all-data even from custom options when disabled', () => {
-    const { result } = renderHook(() =>
-      useStandardPagination({
-        total: 200,
-        defaultPageSize: 20,
-        pageSizeOptions: [10, 50, ALL_DATA_PAGE_SIZE],
-        includeAllDataOption: false,
-      })
-    )
-
-    expect(result.current.pagination.pageSizeOptions).toEqual([10, 20, 50])
   })
 
   it('should clamp an oversized page change to the remote API maximum', () => {

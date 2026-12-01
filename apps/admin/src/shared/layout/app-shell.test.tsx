@@ -1,6 +1,7 @@
+// Shoppp: Use Shoppp’s server permissions, account menu, setup guide and route hierarchy.
 import React from 'react'
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { describe, expect, it, beforeEach } from '@rstest/core'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { describe, expect, it, beforeEach, rs } from '@rstest/core'
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { AuthContext } from '../../infrastructure/auth/auth-context'
 import { ThemeProvider } from '../contexts/theme-context'
@@ -11,6 +12,17 @@ import type { AuthContextValue } from '../../infrastructure/auth/auth-context'
 import { renderInLocale } from '../../test/render-in-locale'
 import { LANGUAGE_STORAGE_KEY, type AppLocale } from '../contexts/i18n-context'
 import { templateRoutes } from '../../routes/routes.config'
+
+import {
+  fetchStoreIdentity,
+  STORE_IDENTITY_UPDATED,
+  type StoreIdentityView,
+} from '../../services/platform/api'
+
+rs.mock('../../services/platform/api', () => ({
+  STORE_IDENTITY_UPDATED: 'shoppp:store-identity-updated',
+  fetchStoreIdentity: rs.fn(),
+}))
 
 void React
 
@@ -142,30 +154,53 @@ const renderShellWithRouteMeta = (
 describe('AppShell', () => {
   beforeEach(() => {
     window.localStorage.clear()
+    rs.mocked(fetchStoreIdentity).mockReset().mockResolvedValue(null)
   })
 
-  it('replaces the old welcome menu with one authorized setup guide entry', () => {
-    renderShell({ routes: templateRoutes, initialEntry: '/welcome' })
-    expect(screen.getAllByRole('menuitem', { name: /开店指南/ })).toHaveLength(1)
-    expect(screen.queryByRole('menuitem', { name: '欢迎' })).toBeNull()
-    expect(screen.getByRole('menuitem', { name: /设置/ })).toBeTruthy()
+  it('links to the guide from the reporting home and shows it as the same sidebar entry', () => {
+    renderShell({ routes: templateRoutes, initialEntry: '/dashboard' })
+    expect(screen.getAllByRole('menuitem', { name: /首页/ })).toHaveLength(1)
+    expect(screen.getByRole('link', { name: '开店指南' }).getAttribute('href')).toBe('/welcome')
   })
 
-  it('keeps the auth-only setup guide but omits welcome without settings access', () => {
+  it('opens the guide from Home without reporting access or a store identity read', async () => {
     renderShell({
       routes: templateRoutes,
-      initialEntry: '/welcome',
+      initialEntry: '/catalog/products',
       auth: { permissions: ['catalog.read'] },
     })
-    expect(screen.getByRole('menuitem', { name: /开店指南/ })).toBeTruthy()
-    expect(screen.queryByRole('menuitem', { name: '欢迎' })).toBeNull()
-    expect(screen.getByRole('menuitem', { name: /商品$/ })).toBeTruthy()
+    fireEvent.click(screen.getByRole('menuitem', { name: /首页/ }))
+    await waitFor(() => expect(screen.getByTestId('location-probe').textContent).toBe('/welcome'))
+    expect(screen.getByRole('link', { name: '店铺后台' }).getAttribute('href')).toBe('/')
+    expect(fetchStoreIdentity).not.toHaveBeenCalled()
+  })
+
+  it('uses the saved store name even if a previous brand read returns afterwards', async () => {
+    let finish!: (value: StoreIdentityView | null) => void
+    rs.mocked(fetchStoreIdentity).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    renderShell({ routes: templateRoutes })
+    expect(screen.getByRole('link', { name: '店铺后台' })).toBeTruthy()
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent(STORE_IDENTITY_UPDATED, { detail: { displayName: '新店名' } })
+      )
+    })
+    expect(screen.getByRole('link', { name: '新店名' })).toBeTruthy()
+    await act(async () => {
+      finish({ storefrontName: '旧店名' } as StoreIdentityView)
+    })
+    expect(screen.getByRole('link', { name: '新店名' })).toBeTruthy()
   })
 
   it('does not use the fallback route as home breadcrumb metadata', () => {
     const { container } = renderShellWithRouteMeta(templateRoutes, '/')
     expect(container.querySelector('.ant-breadcrumb')).toBeNull()
-    expect(screen.getByTestId('route-meta-probe').textContent).toBe('欢迎|')
+    expect(screen.getByTestId('route-meta-probe').textContent).toBe('首页|')
   })
 
   it.each(templateRoutes.filter((route) => route.inMenu && route.menuMode === 'standalone'))(
@@ -329,91 +364,72 @@ describe('AppShell', () => {
     {
       locale: 'en-US' as const,
       groups: [
-        ['Home', ['Commerce dashboard', 'Store setup guide']],
-        ['Orders', ['Orders', 'Shipping and fulfillment']],
+        ['Home', []],
+        ['Orders', ['Orders', 'Order fulfillment']],
         ['Products', ['Products', 'Product collections', 'Inventory', 'Reviews']],
-        ['Content', ['Pages', 'Articles', 'Navigation menus']],
-        ['Online store', ['Store design']],
+        ['Content', ['Pages', 'Articles']],
+        ['Online store', ['Store design', 'Navigation menus']],
         ['Analytics', ['Revenue report']],
         [
           'Settings',
-          [
-            'Store details',
-            'Contact information',
-            'Business settings',
-            'Shipping settings',
-            'Policies',
-            'Users & invitations',
-            'Roles and permissions',
-            'Privacy requests',
-            'Audit log',
-            'Automated task recovery',
-          ],
+          ['Store details', 'Contact information', 'Business settings', 'Shipping', 'Policies'],
+        ],
+        [
+          'Staff and system',
+          ['Staff', 'Roles and permissions', 'Privacy requests', 'Activity log', 'Task recovery'],
         ],
       ],
     },
     {
       locale: 'zh-CN' as const,
       groups: [
-        ['首页', ['商业仪表盘', '开店指南']],
-        ['订单', ['订单', '发货与履约']],
+        ['首页', []],
+        ['订单', ['订单', '发货']],
         ['商品', ['商品', '商品系列', '库存', '评价']],
-        ['内容', ['页面', '文章', '导航菜单']],
-        ['在线商店', ['店铺装修']],
+        ['内容', ['页面', '文章']],
+        ['在线商店', ['店铺装修', '导航菜单']],
         ['数据分析', ['收入报表']],
-        [
-          '设置',
-          [
-            '店铺资料',
-            '联系信息',
-            '经营设置',
-            '配送设置',
-            '政策',
-            '用户与邀请',
-            '角色与权限',
-            '隐私请求',
-            '审计记录',
-            '自动任务恢复',
-          ],
-        ],
+        ['设置', ['店铺资料', '联系信息', '经营设置', '配送', '政策']],
+        ['员工与系统', ['员工', '角色权限', '隐私请求', '操作记录', '任务恢复']],
       ],
     },
-  ])(
-    'expands the seven ordered merchant groups in $locale without parent destinations',
-    ({ locale, groups }) => {
-      renderShell({ routes: templateRoutes, locale })
-      const menu = screen.getAllByRole('menu')[0]!
-      const topLevelItems = Array.from(menu.children) as HTMLElement[]
-      expect(
-        topLevelItems.map((item) => item.querySelector('[role="menuitem"]')?.textContent)
-      ).toEqual(groups.map(([name]) => name))
+  ])('renders Home and the seven expandable groups in $locale', ({ locale, groups }) => {
+    renderShell({ routes: templateRoutes, locale })
+    const menu = screen.getAllByRole('menu')[0]!
+    const topLevelItems = Array.from(menu.children) as HTMLElement[]
+    expect(
+      topLevelItems.map(
+        (item) =>
+          (item.matches('[role="menuitem"]') ? item : item.querySelector('[role="menuitem"]'))
+            ?.textContent
+      )
+    ).toEqual(groups.map(([name]) => name))
 
-      for (const [name, children] of groups) {
-        const group = topLevelItems.find(
-          (item) => item.querySelector('[role="menuitem"]')?.textContent === name
-        )!
-        fireEvent.click(group.querySelector('[role="menuitem"]')!)
-        expect(
-          within(group)
-            .getAllByRole('menuitem')
-            .map((item) => item.textContent?.trim())
-        ).toEqual([name, ...children!])
-        expect(screen.getByTestId('location-probe').textContent).toBe('/')
-      }
+    for (const [name, children] of groups.slice(1)) {
+      const group = topLevelItems.find(
+        (item) => item.querySelector('[role="menuitem"]')?.textContent === name
+      )!
+      fireEvent.click(group.querySelector('[role="menuitem"]')!)
+      expect(
+        within(group)
+          .getAllByRole('menuitem')
+          .map((item) => item.textContent?.trim())
+      ).toEqual([name, ...children!])
+      expect(screen.getByTestId('location-probe').textContent).toBe('/')
     }
-  )
+  })
 
   it.each([
-    { permissions: [], groups: ['首页'], items: ['首页', '开店指南'] },
+    { permissions: [], groups: ['首页'], items: ['首页'] },
     {
       permissions: ['orders.read'],
       groups: ['首页', '订单'],
-      items: ['首页', '开店指南', '订单', '订单'],
+      items: ['首页', '订单', '订单'],
     },
     {
       permissions: ['iam.users.read', 'iam.roles.read'],
-      groups: ['首页', '设置'],
-      items: ['首页', '开店指南', '设置', '用户与邀请', '角色与权限'],
+      groups: ['首页', '员工与系统'],
+      items: ['首页', '员工与系统', '员工', '角色权限'],
     },
   ] as const)(
     'filters task groups and their children for $permissions',
@@ -423,12 +439,12 @@ describe('AppShell', () => {
       expect(screen.getAllByRole('menuitem').map((item) => item.textContent?.trim())).toEqual(
         groups
       )
-      for (const group of Array.from(menu.children)) {
+      for (const group of Array.from(menu.children).slice(1)) {
         fireEvent.click(group.querySelector('[role="menuitem"]')!)
       }
       expect(screen.getAllByRole('menuitem').map((item) => item.textContent?.trim())).toEqual(items)
       expect(screen.queryByRole('menuitem', { name: '商业仪表盘' })).toBeNull()
-      expect(screen.queryByRole('menuitem', { name: '发货与履约' })).toBeNull()
+      expect(screen.queryByRole('menuitem', { name: '发货' })).toBeNull()
     }
   )
 
@@ -444,8 +460,8 @@ describe('AppShell', () => {
     ['/content/articles/form?mode=modify&id=article-1#body', '内容', '文章', false],
     ['/storefront/themes/draft-1?from=setup-guide#preview', '在线商店', '店铺装修', true],
     ['/orders/order-1?from=setup-guide#timeline', '订单', '订单', true],
-    ['/access/users/user-1?tab=roles#access', '设置', '用户与邀请', false],
-    ['/access/roles/role-1?tab=permissions#access', '设置', '角色与权限', false],
+    ['/access/users/user-1?tab=roles#access', '员工与系统', '员工', false],
+    ['/access/roles/role-1?tab=permissions#access', '员工与系统', '角色权限', false],
   ] as const)(
     'selects the owning task for %s and preserves history and guide provenance',
     async (entry, groupName, itemName, hasGuideReturn) => {
@@ -480,7 +496,7 @@ describe('AppShell', () => {
       const groupTitle = (name: string) =>
         Array.from(screen.getAllByRole('menu')[0]!.children)
           .map((item) => item.querySelector('[role="menuitem"]')!)
-          .find((item) => item.textContent === name)!
+          .find((item) => item?.textContent === name)!
 
       fireEvent.click(groupTitle('Content'))
       fireEvent.click(groupTitle('Settings'))
@@ -488,7 +504,7 @@ describe('AppShell', () => {
       await waitFor(() =>
         expect(screen.getByTestId('location-probe').textContent).toBe('/settings/contact')
       )
-      for (const name of ['Home', 'Content', 'Settings']) {
+      for (const name of ['Content', 'Settings']) {
         expect(groupTitle(name).getAttribute('aria-expanded')).toBe('true')
       }
       expect(screen.getByRole('menuitem', { name: 'Contact information' }).className).toContain(
@@ -496,7 +512,7 @@ describe('AppShell', () => {
       )
 
       fireEvent.click(groupTitle('Content'))
-      fireEvent.click(screen.getByRole('menuitem', { name: 'Commerce dashboard' }))
+      fireEvent.click(screen.getByRole('menuitem', { name: /Home$/ }))
       await waitFor(() =>
         expect(screen.getByTestId('location-probe').textContent).toBe('/dashboard')
       )
@@ -505,13 +521,11 @@ describe('AppShell', () => {
         expect(screen.getByTestId('location-probe').textContent).toBe('/settings/contact')
       )
       expect(groupTitle('Content').getAttribute('aria-expanded')).toBe('false')
-      for (const name of ['Home', 'Settings']) {
-        expect(groupTitle(name).getAttribute('aria-expanded')).toBe('true')
-      }
+      expect(groupTitle('Settings').getAttribute('aria-expanded')).toBe('true')
     }
   )
 
-  it('opens and selects a direct Settings route while retaining the original English breadcrumbs', () => {
+  it('opens and selects a direct Settings route while using the same English breadcrumb and menu label', () => {
     const { container } = renderShell({
       initialEntry: '/settings/contact',
       locale: 'en-US',
@@ -524,7 +538,7 @@ describe('AppShell', () => {
       'ant-menu-item-selected'
     )
     expect(container.querySelector('.ant-breadcrumb')?.textContent).toContain(
-      'Store settings/Contact settings'
+      'Settings/Contact information'
     )
   })
 
@@ -534,10 +548,10 @@ describe('AppShell', () => {
       initialEntry: '/admin/settings/shipping',
       routes: templateRoutes,
     })
-    expect(screen.getByRole('menuitem', { name: '配送设置' }).className).toContain(
+    expect(screen.getByRole('menuitem', { name: '配送' }).className).toContain(
       'ant-menu-item-selected'
     )
-    expect(container.querySelector('.ant-breadcrumb')?.textContent).toContain('店铺配置/配送设置')
+    expect(container.querySelector('.ant-breadcrumb')?.textContent).toContain('设置/配送')
     fireEvent.click(screen.getByRole('img', { name: 'menu-fold' }).parentElement!)
     fireEvent.click(screen.getByRole('img', { name: 'menu-unfold' }).parentElement!)
     expect(
@@ -546,7 +560,7 @@ describe('AppShell', () => {
         .find((item) => item.textContent === '设置')
         ?.getAttribute('aria-expanded')
     ).toBe('true')
-    expect(screen.getByRole('menuitem', { name: '配送设置' }).className).toContain(
+    expect(screen.getByRole('menuitem', { name: '配送' }).className).toContain(
       'ant-menu-item-selected'
     )
     expect(screen.getByTestId('location-probe').textContent).toBe('/settings/shipping')
@@ -554,12 +568,12 @@ describe('AppShell', () => {
 
   it.each([
     ['/welcome', 'Store setup guide|'],
-    ['/dashboard', 'Commerce dashboard|Commerce dashboard'],
+    ['/dashboard', '首页|首页'],
   ])('keeps protected page metadata and content geometry at %s', (path, meta) => {
     const { container } = renderShellWithRouteMeta(templateRoutes, path)
     expect(container.querySelector('.ant-breadcrumb')).toBeNull()
     expect(screen.getByTestId('route-meta-probe').textContent).toBe(
-      meta!.replace('Store setup guide', '开店指南').replaceAll('Commerce dashboard', '商业仪表盘')
+      meta!.replace('Store setup guide', '开店指南')
     )
     expect(container.querySelector('.ant-layout-sider')?.getAttribute('style')).toContain(
       'width: 224px'

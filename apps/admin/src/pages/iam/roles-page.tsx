@@ -178,7 +178,7 @@ export const RolesPage = () => {
     StandardListPageSpec<RoleSearchValues, RoleListFilters, IamPage<AdminRole>, AdminRole, ApiError>
   >(
     () => ({
-      pageTitle: t('Roles'),
+      pageTitle: t('Roles and permissions'),
       cardTitle: t('Roles'),
       tableId: 'iam-roles-list',
       initialFilters: {},

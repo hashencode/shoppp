@@ -1,3 +1,4 @@
+// Shoppp: Use the active admin locale for labels, actions and accessible names.
 import { SettingOutlined } from '@ant-design/icons'
 import { Button, Dropdown, App, theme } from 'antd'
 import type { MenuProps } from 'antd'

@@ -102,7 +102,9 @@ export const ListRowActions = ({
     [actions]
   )
   const actionRows = useMemo(() => {
-    if (visibleActions.length === 0) return []
+    if (visibleActions.length === 0) {
+      return []
+    }
     if (layoutMode !== 'wrapped' || typeof maxRowContentWidth !== 'number') {
       return [visibleActions]
     }

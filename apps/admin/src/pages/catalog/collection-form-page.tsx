@@ -255,7 +255,6 @@ export const CollectionFormPage = ({ drawer }: { drawer?: DrawerContext } = {}) 
     title: t(parsedMode.ok && parsedMode.mode === 'add' ? 'New collection' : 'Collection'),
     contentWidthPreset: 'wide',
     stateCopy: {
-      submitBlockedMessage: t('Readonly mode does not allow Collection changes.'),
       submitSuccessMessage: t('Collection saved'),
     },
     onBackToList,

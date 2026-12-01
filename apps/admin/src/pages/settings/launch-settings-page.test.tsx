@@ -13,6 +13,7 @@ import type { PermissionKey } from '../../infrastructure/auth/permissions'
 import { AuthTestProvider } from '../../test/auth-context-fixture'
 import { ThemeProvider } from '../../shared/contexts/theme-context'
 import { renderInLocale } from '../../test/render-in-locale'
+import { RoutePageMetaProvider } from '../../shared/layout/route-page-meta-context'
 import { LaunchSettingsPage } from './launch-settings-page'
 
 void React
@@ -64,7 +65,17 @@ const health: OperationalHealth = {
   status: 'ok',
 }
 let submitted: unknown[] = []
+const shippingZone = {
+  name: 'Mainland',
+  status: 'active',
+  methods: [
+    { id: configuration.shippingMethodIds[0], name: 'Ground delivery', status: 'active' },
+    { id: 'ship_express', name: 'Express delivery', status: 'active' },
+    { id: 'ship_retired', name: 'Retired courier', status: 'disabled' },
+  ],
+}
 const server = setupServer(
+  http.get('*/admin/settings/shipping', () => HttpResponse.json({ data: [shippingZone] })),
   http.get('*/admin/settings/launch', () => HttpResponse.json({ data: status })),
   http.get('*/admin/operations/health', () => HttpResponse.json({ data: health })),
   http.put('*/admin/settings/launch', async ({ request }) => {
@@ -103,7 +114,9 @@ const renderPage = (
     <AuthTestProvider permissions={permissions}>
       <ThemeProvider>
         <MemoryRouter initialEntries={[initialEntry]}>
-          <LaunchSettingsPage />
+          <RoutePageMetaProvider value={{ title: 'Business settings', breadcrumbItems: [] }}>
+            <LaunchSettingsPage />
+          </RoutePageMetaProvider>
           <LocationProbe />
         </MemoryRouter>
       </ThemeProvider>
@@ -112,9 +125,9 @@ const renderPage = (
 describe('LaunchSettingsPage', () => {
   it('does not show environment or setup-guide promotion', async () => {
     renderPage(true, '/settings/launch')
-    expect(screen.getByRole('heading', { level: 4, name: 'Commercial settings' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 4, name: 'Business settings' })).toBeTruthy()
     expect(screen.queryByLabelText('Back')).toBeNull()
-    await screen.findByRole('link', { name: 'Contact settings' })
+    await screen.findByRole('link', { name: 'Manage contact information' })
     expect(screen.queryByLabelText('Support email')).toBeNull()
     expect(screen.queryByText('Staging')).toBeNull()
     expect(screen.queryByRole('link', { name: 'View store setup checks' })).toBeNull()
@@ -129,8 +142,8 @@ describe('LaunchSettingsPage', () => {
       )
     )
     renderPage()
-    await screen.findByRole('link', { name: 'Contact settings' })
-    expect(await screen.findByText('Operational health could not be loaded')).toBeTruthy()
+    await screen.findByRole('link', { name: 'Manage contact information' })
+    expect(await screen.findByText('Checkout status could not be loaded')).toBeTruthy()
     expect(document.getElementById('payment')).toBeTruthy()
     expect(screen.queryByText('Launch readiness')).toBeNull()
     fireEvent.change(screen.getByLabelText('Default currency'), { target: { value: 'EUR' } })
@@ -150,15 +163,15 @@ describe('LaunchSettingsPage', () => {
     )
     expect(await screen.findByText('Business settings saved.')).toBeTruthy()
     server.use(http.get('*/admin/operations/health', () => HttpResponse.json({ data: health })))
-    fireEvent.click(screen.getByRole('button', { name: 'Retry health check' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Retry status check' }))
     expect(await screen.findByText('Healthy')).toBeTruthy()
   })
   it('opens the unique setting owners without prompting for loaded values and preserves the return query', async () => {
     renderPage(true, '/settings/launch?from=setup-guide&task=payment#payment')
     await screen.findByLabelText('Default currency')
     const targets = [
-      ['Contact settings', '/settings/contact'],
-      ['Shipping settings', '/settings/shipping'],
+      ['Manage contact information', '/settings/contact'],
+      ['Manage shipping methods', '/settings/shipping'],
       ['Edit policy content', '/settings/policies'],
     ]
     for (const [label, path] of targets) {
@@ -184,7 +197,7 @@ describe('LaunchSettingsPage', () => {
     renderPage()
     const currency = await screen.findByLabelText('Default currency')
     fireEvent.change(currency, { target: { value: 'EUR' } })
-    fireEvent.click(screen.getByRole('link', { name: 'Shipping settings' }))
+    fireEvent.click(screen.getByRole('link', { name: 'Manage shipping methods' }))
     const dialog = await screen.findByRole('dialog', {
       name: 'Leave with unsaved business settings?',
     })
@@ -202,7 +215,7 @@ describe('LaunchSettingsPage', () => {
     renderPage()
     const currency = await screen.findByLabelText('Default currency')
     fireEvent.change(currency, { target: { value: 'EUR' } })
-    fireEvent.click(screen.getByRole('link', { name: 'Contact settings' }))
+    fireEvent.click(screen.getByRole('link', { name: 'Manage contact information' }))
     const dialog = await screen.findByRole('dialog', {
       name: 'Leave with unsaved business settings?',
     })
@@ -220,7 +233,7 @@ describe('LaunchSettingsPage', () => {
     const currency = await screen.findByLabelText('Default currency')
     fireEvent.change(currency, { target: { value: 'EUR' } })
     fireEvent.change(currency, { target: { value: 'USD' } })
-    fireEvent.click(screen.getByRole('link', { name: 'Contact settings' }))
+    fireEvent.click(screen.getByRole('link', { name: 'Manage contact information' }))
     await waitFor(() =>
       expect(screen.getByTestId('location').textContent).toBe('/settings/contact?from=setup-guide')
     )
@@ -229,7 +242,7 @@ describe('LaunchSettingsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }))
     await waitFor(() => expect((currency as HTMLInputElement).value).toBe('USD'))
-    fireEvent.click(screen.getByRole('link', { name: 'Contact settings' }))
+    fireEvent.click(screen.getByRole('link', { name: 'Manage contact information' }))
     await waitFor(() =>
       expect(screen.getByTestId('location').textContent).toBe('/settings/contact?from=setup-guide')
     )
@@ -239,7 +252,7 @@ describe('LaunchSettingsPage', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await screen.findByText('Business settings saved.')
-    fireEvent.click(screen.getByRole('link', { name: 'Contact settings' }))
+    fireEvent.click(screen.getByRole('link', { name: 'Manage contact information' }))
     await waitFor(() =>
       expect(screen.getByTestId('location').textContent).toBe('/settings/contact?from=setup-guide')
     )
@@ -248,13 +261,71 @@ describe('LaunchSettingsPage', () => {
   it('uses original owner read permissions and shows the runtime boundary by Save', async () => {
     renderPage(true, '/settings/launch', ['settings.read', 'settings.write'])
     await screen.findByLabelText('Default currency')
-    expect(screen.getByRole('link', { name: 'Contact settings' })).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'Shipping settings' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Manage contact information' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Manage shipping methods' })).toBeTruthy()
     expect(screen.queryByRole('link', { name: 'Edit policy content' })).toBeNull()
-    const boundary = screen.getByText(
-      'Changes apply to new checkout requests in the current environment.'
+    const boundary = screen.getByText('Changes apply to future checkouts.')
+    expect(
+      boundary.closest('.ant-form-item')?.contains(screen.getByLabelText('Change reason'))
+    ).toBe(true)
+    expect(document.querySelector('.ax-fixed-toolbar')?.contains(boundary)).toBe(false)
+  })
+  it('keeps retired and unknown methods when saving and prevents entering arbitrary method codes', async () => {
+    const ids = ['ship_retired', 'ship_removed']
+    server.use(
+      http.get('*/admin/settings/launch', () =>
+        HttpResponse.json({
+          data: { ...status, configuration: { ...configuration, shippingMethodIds: ids } },
+        })
+      )
     )
-    expect(boundary.closest('.ax-fixed-toolbar')).toBeTruthy()
+    renderPage()
+    await screen.findByText('Retired courier (Mainland) (disabled)')
+    expect(screen.getByText('Unavailable shipping method')).toBeTruthy()
+    expect(screen.queryByText('ship_removed')).toBeNull()
+    expect(document.querySelector('[title="ship_removed"]')).toBeNull()
+    const selector = screen.getByRole('combobox', { name: 'Available shipping methods' })
+    fireEvent.mouseDown(selector)
+    fireEvent.change(selector, { target: { value: 'arbitrary-code' } })
+    fireEvent.keyDown(selector, { key: 'Enter', code: 'Enter', keyCode: 13 })
+    fireEvent.change(selector, { target: { value: '' } })
+    const options = document.querySelector('.ant-select-dropdown')!
+    expect(within(options as HTMLElement).getByText('Express delivery (Mainland)')).toBeTruthy()
+    expect(within(options as HTMLElement).queryByText(/Retired courier/)).toBeNull()
+    fireEvent.click(within(options as HTMLElement).getByText('Express delivery (Mainland)'))
+    fireEvent.change(screen.getByLabelText('Change reason'), {
+      target: { value: 'Offer express delivery' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(submitted).toEqual([
+        {
+          configuration: { ...configuration, shippingMethodIds: [...ids, 'ship_express'] },
+          reason: 'Offer express delivery',
+          confirm: true,
+          preserveContactEmails: true,
+        },
+      ])
+    )
+  })
+  it('keeps settings editable after a shipping directory failure and retries only the directory', async () => {
+    let reads = 0
+    server.use(
+      http.get('*/admin/settings/shipping', () =>
+        ++reads === 1
+          ? HttpResponse.json({ error: { code: 'INTERNAL_ERROR' } }, { status: 500 })
+          : HttpResponse.json({ data: [shippingZone] })
+      )
+    )
+    renderPage()
+    await screen.findByText('Shipping methods could not be loaded.')
+    expect(screen.queryByText(configuration.shippingMethodIds[0])).toBeNull()
+    const reason = screen.getByLabelText('Change reason') as HTMLInputElement
+    fireEvent.change(reason, { target: { value: 'Unsaved draft' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await screen.findByText('Ground delivery (Mainland)')
+    expect(reason.value).toBe('Unsaved draft')
+    expect(reads).toBe(2)
   })
   it('keeps invalid policy URLs in the form without submitting', async () => {
     renderPage()
@@ -290,8 +361,8 @@ describe('LaunchSettingsPage', () => {
       )
     )
     renderPage()
-    expect(await screen.findByText('Form details could not be loaded')).toBeTruthy()
-    expect(screen.getByRole('heading', { level: 4, name: 'Commercial settings' })).toBeTruthy()
+    expect(await screen.findByText('Business settings could not be loaded.')).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 4, name: 'Business settings' })).toBeTruthy()
     expect(await screen.findByText('Healthy')).toBeTruthy()
     expect(screen.queryByLabelText('Default currency')).toBeNull()
     server.use(http.get('*/admin/settings/launch', () => HttpResponse.json({ data: status })))
@@ -303,12 +374,14 @@ describe('LaunchSettingsPage', () => {
       <AuthTestProvider permissions={[]}>
         <ThemeProvider>
           <MemoryRouter initialEntries={['/settings/launch']}>
-            <LaunchSettingsPage />
+            <RoutePageMetaProvider value={{ title: 'Business settings', breadcrumbItems: [] }}>
+              <LaunchSettingsPage />
+            </RoutePageMetaProvider>
           </MemoryRouter>
         </ThemeProvider>
       </AuthTestProvider>
     )
-    expect(screen.getByRole('heading', { level: 4, name: 'Commercial settings' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 4, name: 'Business settings' })).toBeTruthy()
     expect(screen.getByText('Access denied')).toBeTruthy()
     permissionView.unmount()
 
@@ -319,8 +392,8 @@ describe('LaunchSettingsPage', () => {
       })
     )
     renderPage()
-    expect(screen.getByRole('heading', { level: 4, name: 'Commercial settings' })).toBeTruthy()
-    expect(screen.getByText('Loading form details…')).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 4, name: 'Business settings' })).toBeTruthy()
+    expect(screen.getByText('Loading business settings…')).toBeTruthy()
   })
   it('keeps unsaved inputs and offers recovery when saving fails', async () => {
     server.use(

@@ -1,4 +1,5 @@
-import { Button, Form, Input, Modal, Table, Tag, App, Typography } from 'antd'
+import { PictureOutlined } from '@ant-design/icons'
+import { Avatar, Button, Form, Input, Modal, Table, Tag, App, Typography } from 'antd'
 import dayjs from 'dayjs'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import React, { useCallback, useMemo, useState, useId } from 'react'
@@ -14,6 +15,10 @@ import {
   type ProductStatus,
 } from '../../services/catalog/api'
 import { ListRowActions } from '../../shared/components/list-row-actions'
+import {
+  LIST_REFRESH_CHANNEL,
+  LIST_REFRESH_EVENT,
+} from '../../shared/constants/list-refresh-channel'
 import { useCurrentTranslate, useI18n } from '../../shared/contexts/i18n-context'
 import { useLocalizedApiError } from '../../shared/i18n/api-error'
 import {
@@ -30,6 +35,8 @@ void React
 const ACTION_CONTENT_WIDTHS = { view: 58, edit: 58, publish: 58 } as const
 const ACTION_LAYOUT_COMBINATIONS = [
   [ACTION_CONTENT_WIDTHS.view],
+  [ACTION_CONTENT_WIDTHS.view, ACTION_CONTENT_WIDTHS.edit],
+  [ACTION_CONTENT_WIDTHS.view, ACTION_CONTENT_WIDTHS.publish],
   [ACTION_CONTENT_WIDTHS.view, ACTION_CONTENT_WIDTHS.edit, ACTION_CONTENT_WIDTHS.publish],
 ] as const
 
@@ -38,6 +45,13 @@ const statusStyle: Record<ProductStatus, { color: string; label: string }> = {
   scheduled: { color: 'processing', label: 'Scheduled' },
   published: { color: 'success', label: 'Published' },
   archived: { color: 'warning', label: 'Archived' },
+}
+
+const publicationStatusLabels: Record<string, string> = {
+  approved: 'Approved',
+  building: 'Publishing',
+  deployed: 'Deployed to storefront',
+  failed: 'Publication failed',
 }
 
 const PublishAction = ({
@@ -179,10 +193,14 @@ export const CatalogListPage = () => {
     >
   >(
     () => ({
-      pageTitle: t('Catalog'),
+      pageTitle: t('Products'),
       cardTitle: t('Products'),
       tableId: 'catalog-products',
       formRoute: '/catalog/products/form',
+      refreshChannel: {
+        channelName: LIST_REFRESH_CHANNEL,
+        eventType: LIST_REFRESH_EVENT.REFRESH_LIST,
+      },
       // The setup journey stays in this tab; ordinary list navigation retains its default.
       openFormPage: fromSetupGuide
         ? (mode, id) => {
@@ -201,11 +219,29 @@ export const CatalogListPage = () => {
       }),
       request: fetchCatalogProducts,
       selectItems: (response) => response?.data ?? [],
-      mapError: normalizeApiError,
+      mapError: (cause) => {
+        const error = normalizeApiError(cause)
+        return { ...error, message: localizeError(error) }
+      },
       filterFields: filters,
       buildColumns: ({ openFormPage, reload, resolveActionColumnLayout }) => {
         const actionLayout = resolveActionColumnLayout(ACTION_LAYOUT_COMBINATIONS)
         return [
+          {
+            key: 'image',
+            title: t('Image'),
+            dataIndex: 'thumbnail_url',
+            width: 76,
+            render: (url?: string | null) => (
+              <Avatar
+                shape="square"
+                size={40}
+                src={url || undefined}
+                alt=""
+                icon={<PictureOutlined aria-hidden />}
+              />
+            ),
+          },
           {
             key: 'name',
             title: t('Product'),
@@ -221,7 +257,7 @@ export const CatalogListPage = () => {
               </Button>
             ),
           },
-          { key: 'slug', title: t('Slug'), dataIndex: 'slug', width: 220 },
+          { key: 'slug', title: t('URL suffix'), dataIndex: 'slug', width: 196 },
           {
             key: 'status',
             title: t('Status'),
@@ -240,15 +276,11 @@ export const CatalogListPage = () => {
           },
           {
             key: 'buildStatus',
-            title: t('Build'),
+            title: t('Storefront update'),
             dataIndex: 'build_status',
             width: 150,
-            render: (value: string | null, record) =>
-              value ? (
-                <Tag title={record.build_correlation_id ?? undefined}>{value}</Tag>
-              ) : (
-                <span>—</span>
-              ),
+            render: (value: string | null) =>
+              value ? <Tag>{t(publicationStatusLabels[value] ?? 'Unknown')}</Tag> : <span>—</span>,
           },
           {
             key: 'action',
@@ -269,7 +301,7 @@ export const CatalogListPage = () => {
                     key: 'edit',
                     label: t('Edit'),
                     contentWidth: ACTION_CONTENT_WIDTHS.edit,
-                    visible: canWrite && record.status !== 'published',
+                    visible: canWrite,
                     onClick: () => openFormPage('modify', record.id),
                   },
                   {
@@ -316,12 +348,14 @@ export const CatalogListPage = () => {
         permission: 'catalog.write',
       },
       stateCopy: {
+        loadingTitle: t('Loading products…'),
         errorTitle: t('Catalog could not be loaded'),
+        partialTitle: t('Refresh failed. Showing previously loaded data.'),
         emptyTitle: t('No products match these filters'),
-        emptyDescription: t('Reset the filters or create the first product.'),
+        emptyDescription: t('No products match these filters'),
       },
     }),
-    [canPublish, canWrite, filters, fromSetupGuide, handlePublish, navigate, t]
+    [canPublish, canWrite, filters, fromSetupGuide, handlePublish, localizeError, navigate, t]
   )
 
   return <StandardListPageRecipe spec={spec} />

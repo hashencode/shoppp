@@ -1,3 +1,4 @@
+// Shoppp: Require an errorFields array so other Shoppp request failures remain actionable.
 import type { FormInstance } from 'antd'
 
 export const FORM_ERROR_SCROLL_OPTIONS = {

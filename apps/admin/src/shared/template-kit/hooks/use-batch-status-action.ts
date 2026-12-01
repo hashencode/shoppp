@@ -40,7 +40,7 @@ export const useBatchStatusAction = <
         message.error(apiError.message)
       }
     },
-    [message, entityLabel, mapError, reload, statusValue, updateStatus]
+    [entityLabel, mapError, message, reload, statusValue, updateStatus]
   )
 
   const handleBatchStatusAction = useCallback(
@@ -60,7 +60,7 @@ export const useBatchStatusAction = <
         message.error(apiError.message)
       }
     },
-    [message, emptySelectionMessage, entityLabel, mapError, reload, statusValue, updateStatus]
+    [emptySelectionMessage, entityLabel, mapError, message, reload, statusValue, updateStatus]
   )
 
   return {

@@ -1,7 +1,8 @@
+import { PlusOutlined } from '@ant-design/icons'
 import type { ContactProfile } from '@shoppp/contracts'
-import { Alert, Button, Descriptions, Form, Input, Space, Switch, Typography } from 'antd'
+import { Alert, Button, Descriptions, Form, Input, Switch, Typography } from 'antd'
 import React, { useEffect, useState } from 'react'
-import { SortActionGroup } from '../../shared/components/sort-action-group'
+import { ContactRowActions } from './contact-row-actions'
 import { useI18n } from '../../shared/contexts/i18n-context'
 import { CrudFormDrawerRecipe } from '../../shared/template-kit/recipes/crud-form-drawer-recipe'
 
@@ -174,15 +175,43 @@ export const ContactLocationsField = ({
     onChange?.(next)
   }
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
+      {!value.length ? (
+        <Typography.Paragraph type="secondary">
+          {t(
+            'Leave this list empty for an online-only shop. Publish only complete, verified addresses.'
+          )}
+        </Typography.Paragraph>
+      ) : null}
       {value.map((location, index) => (
         <div
           key={location.id}
-          className="space-y-2 rounded-lg border border-solid border-[var(--ant-color-border-secondary)] p-4"
+          className="space-y-4 border-0 border-b border-solid border-[var(--ant-color-border-secondary)] pb-5"
         >
-          <Typography.Text strong>
-            {location.name || t('Location {number}', { number: index + 1 })}
-          </Typography.Text>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <Typography.Text strong>
+              {location.name || t('Location {number}', { number: index + 1 })}
+            </Typography.Text>
+            <div className="flex flex-wrap items-center gap-1">
+              <Button
+                type="link"
+                disabled={busy || editor !== null}
+                onClick={() => setEditor({ index, initial: structuredClone(location) })}
+              >
+                {t(readOnly ? 'View location' : 'Edit location')}
+              </Button>
+              {!readOnly ? (
+                <ContactRowActions
+                  index={index}
+                  count={value.length}
+                  disabled={busy || editor !== null}
+                  removeLabel={t('Remove location')}
+                  onMove={(offset) => move(index, offset)}
+                  onRemove={() => onChange?.(value.filter((item) => item.id !== location.id))}
+                />
+              ) : null}
+            </div>
+          </div>
           <Descriptions
             size="small"
             column={1}
@@ -197,33 +226,13 @@ export const ContactLocationsField = ({
               },
             ]}
           />
-          <div>
-            <Space wrap>
-              <Button
-                disabled={busy || editor !== null}
-                onClick={() => setEditor({ index, initial: structuredClone(location) })}
-              >
-                {t(readOnly ? 'View location' : 'Edit location')}
-              </Button>
-              {!readOnly ? (
-                <SortActionGroup
-                  index={index}
-                  count={value.length}
-                  disabled={busy || editor !== null}
-                  moveUpLabel={t('Move up')}
-                  moveDownLabel={t('Move down')}
-                  removeLabel={t('Remove location')}
-                  onMoveUp={() => move(index, -1)}
-                  onMoveDown={() => move(index, 1)}
-                  onRemove={() => onChange?.(value.filter((item) => item.id !== location.id))}
-                />
-              ) : null}
-            </Space>
-          </div>
         </div>
       ))}
       {!readOnly ? (
         <Button
+          type="dashed"
+          block
+          icon={<PlusOutlined aria-hidden="true" />}
           disabled={busy || editor !== null}
           onClick={() => setEditor({ index: null, initial: emptyLocation() })}
         >

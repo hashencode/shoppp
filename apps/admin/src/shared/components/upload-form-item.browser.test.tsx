@@ -3,7 +3,7 @@ import '../../index.css'
 
 import { expect, it, describe } from '@rstest/core'
 import { page } from '@rstest/browser'
-import { waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 import React from 'react'
 import { UploadFormItem } from './upload-form-item'
 
@@ -152,7 +152,7 @@ describe('UploadFormItem Browser Mode', () => {
     input.files = transfer.files
     input.dispatchEvent(new Event('change', { bubbles: true }))
 
-    await expect.element(page.getByText('文件格式不支持，请上传 .png 格式的文件。')).toBeVisible()
+    await expect.element(page.getByText('文件格式不支持，请上传 .png 格式文件。')).toBeVisible()
     expect(uploadCount).toBe(0)
     expect(document.body.textContent).not.toContain('notes.docx')
     expect(document.querySelectorAll('.ant-upload-list-item')).toHaveLength(1)
@@ -201,7 +201,7 @@ describe('UploadFormItem Browser Mode', () => {
     expect(Math.round(uploadRect.width)).toBe(102)
     expect(Math.round(uploadRect.height)).toBe(102)
     expect(Math.round(tooltipRect.top - uploadRect.bottom)).toBe(8)
-    expect(document.querySelector('.ax-upload-form-item button')).toBeNull()
+    expect(screen.getAllByRole('button', { name: '上传' })).toHaveLength(1)
   })
 
   it('passes the compressed image to the injected uploader', async () => {
@@ -273,7 +273,7 @@ describe('UploadFormItem Browser Mode', () => {
     expect(container.textContent).not.toContain('rejected.heic')
   })
 
-  it('clears a single replacement and restores the last stable file after failure', async () => {
+  it('keeps the saved single value while a replacement is pending or fails', async () => {
     const changes: Array<string | string[] | undefined> = []
     let rejectUpload!: (error: Error) => void
     render(
@@ -295,11 +295,12 @@ describe('UploadFormItem Browser Mode', () => {
     input.files = transfer.files
     input.dispatchEvent(new Event('change', { bubbles: true }))
 
-    await waitFor(() => expect(changes).toEqual([undefined]))
+    await waitFor(() => expect(rejectUpload).toBeDefined())
+    expect(changes).toEqual([])
     rejectUpload(new Error('上传失败'))
 
     await waitFor(() => {
-      expect(changes).toEqual([undefined, '/uploads/existing.pdf'])
+      expect(changes).toEqual([])
       expect(document.body.textContent).toContain('existing.pdf')
     })
   })

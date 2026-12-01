@@ -1,3 +1,4 @@
+// Shoppp: Render the list with Shoppp’s App feedback provider.
 import { render } from '../../../test/render-with-app'
 import React from 'react'
 import { fireEvent, screen, waitFor } from '@testing-library/react'

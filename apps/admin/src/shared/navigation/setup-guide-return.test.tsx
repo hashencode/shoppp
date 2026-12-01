@@ -22,6 +22,7 @@ describe('SetupGuideReturn', () => {
     '/settings/identity',
     '/settings/contact',
     '/settings/policies',
+    '/settings/policies/form',
     '/catalog/products',
     '/catalog/products/form?mode=add',
     '/catalog/collections',

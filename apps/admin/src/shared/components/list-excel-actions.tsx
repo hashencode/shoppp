@@ -1,3 +1,4 @@
+// Shoppp: Translate import, download and upload defaults for the current admin locale.
 import { ExportOutlined, ImportOutlined } from '@ant-design/icons'
 import { Button, Modal } from 'antd'
 import type { ButtonProps, ModalProps, UploadProps } from 'antd'

@@ -1,7 +1,7 @@
 import React from 'react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import type { AdminPermission } from '@shoppp/contracts'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from '@rstest/core'
 import { HttpResponse, http } from 'msw'
 import { setupServer } from 'msw/node'
@@ -81,6 +81,32 @@ afterEach(() => {
 afterAll(() => server.close())
 
 describe('CatalogListPage', () => {
+  it('keeps the product readable when its thumbnail fails or is absent', async () => {
+    const src = 'https://media.example.test/catalog/products/carry.webp'
+    server.use(
+      http.get('*/admin/catalog/products', () =>
+        HttpResponse.json({
+          data: [
+            { id: '1', name: 'Carry-on', slug: 'carry', status: 'draft', thumbnail_url: src },
+            { id: '2', name: 'Weekend bag', slug: 'bag', status: 'draft', thumbnail_url: null },
+          ],
+          meta: { total: 2 },
+        })
+      )
+    )
+    renderPage(['catalog.read'])
+    const row = await screen.findByRole('row', { name: /Carry-on/ })
+    const image = row.querySelector('img')!
+    expect(image.getAttribute('src')).toBe(src)
+    expect(
+      (await screen.findByRole('row', { name: /Weekend bag/ })).querySelector('img')
+    ).toBeNull()
+    fireEvent.error(image)
+    await waitFor(() => expect(row.querySelector('img')).toBeNull())
+    expect(within(row).getByRole('button', { name: 'View' })).toBeTruthy()
+    expect(within(row).queryByRole('button', { name: 'Edit' })).toBeNull()
+  })
+
   it('keeps private store preview preparation out of the product list', async () => {
     renderPage([
       'catalog.read',
@@ -210,6 +236,47 @@ const NavigationProbe = () => {
   )
 }
 describe('Catalog setup navigation', () => {
+  it('opens published products for revision editing without offering a second initial publication', async () => {
+    server.use(
+      http.get('*/admin/catalog/products', () =>
+        HttpResponse.json({
+          data: [
+            {
+              id: 'product-001',
+              name: 'Carry-on',
+              slug: 'carry-on',
+              status: 'published',
+              build_status: 'deployed',
+              build_correlation_id: 'internal-build-id',
+              version: 2,
+            },
+          ],
+          meta: { total: 1 },
+        })
+      )
+    )
+    renderInLocale(
+      <AuthTestProvider>
+        <ThemeProvider>
+          <MemoryRouter initialEntries={['/catalog/products?from=setup-guide']}>
+            <Routes>
+              <Route path="/catalog/products" element={<CatalogListPage />} />
+              <Route path="/catalog/products/form" element={<NavigationProbe />} />
+            </Routes>
+          </MemoryRouter>
+        </ThemeProvider>
+      </AuthTestProvider>
+    )
+    const row = await screen.findByRole('row', { name: /Carry-on/ })
+    expect(within(row).getByText('Deployed to storefront')).toBeTruthy()
+    expect(within(row).queryByTitle('internal-build-id')).toBeNull()
+    expect(within(row).queryByRole('button', { name: 'Publish' })).toBeNull()
+    fireEvent.click(within(row).getByRole('button', { name: 'Edit' }))
+    expect(
+      await screen.findByText('/catalog/products/form?mode=modify&from=setup-guide&id=product-001')
+    ).toBeTruthy()
+  })
+
   it.each([
     ['New product', 'add'],
     ['Edit', 'modify'],

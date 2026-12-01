@@ -1,3 +1,4 @@
+// Shoppp: Keep rows on a same-query refresh error and clear them when the query changes.
 import { renderHook } from '../../../test/render-with-app'
 import { act, waitFor } from '@testing-library/react'
 import { describe, expect, it } from '@rstest/core'

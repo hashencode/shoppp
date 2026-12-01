@@ -1,4 +1,4 @@
-import type { CatalogReleaseV3 } from "@shoppp/contracts";
+import type { CatalogRelease, CatalogReleaseV3 } from "@shoppp/contracts";
 
 export const resolveReleasedContentSeo = (release: CatalogReleaseV3, path: string) => {
   const normalizedPath = path.replace(/\/+$/, "") || "/";
@@ -32,6 +32,16 @@ export interface SeoProduct {
 
 export const canonicalUrl = (origin: string, path: string) =>
   `${origin.replace(/\/$/, "")}${path.startsWith("/") ? path : `/${path}`}`;
+
+export const storefrontShareImage = (
+  release: CatalogRelease,
+  product?: Pick<SeoProduct, "media">,
+) => {
+  const image =
+    product?.media[0] ??
+    (release.schemaVersion === 3 ? release.identity.socialShareMedia : undefined);
+  return image ? new URL(image.src, release.site.origin).href : undefined;
+};
 
 export const productStructuredData = (product: SeoProduct, origin: string) => {
   const price = product.variants[0]?.prices[0];

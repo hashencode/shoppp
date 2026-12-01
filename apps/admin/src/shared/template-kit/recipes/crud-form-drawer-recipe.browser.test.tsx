@@ -1,3 +1,4 @@
+// Shoppp: Localize typed API errors and confirmation dialogs without discarding form edits.
 import React, { useState } from 'react'
 import { App, Button, Form, Input, Modal } from 'antd'
 import { cleanup, waitFor } from '@testing-library/react'

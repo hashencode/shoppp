@@ -1,3 +1,4 @@
+// Shoppp: Translate list and filter feedback in the active admin locale.
 import React from 'react'
 import type { ReactNode } from 'react'
 import { QueryStateBlock } from '../../components/query-state-block'

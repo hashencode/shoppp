@@ -72,8 +72,11 @@ export const resolveActionRowLayout = (contentWidths: ReadonlyArray<number>): Ac
     }
   }
 
+  const firstRow = contentWidths.slice(0, splitIndex)
+  const secondRow = contentWidths.slice(splitIndex)
+
   return {
-    rows: [contentWidths.slice(0, splitIndex), contentWidths.slice(splitIndex)],
+    rows: [firstRow, secondRow],
     splitIndex,
     singleLineContentWidth,
     maxRowContentWidth,

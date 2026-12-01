@@ -1,5 +1,5 @@
 version: 2
-updatedAt: "2026-10-13"
+updatedAt: "2026-12-01"
 project: shoppp-admin
 goal: >
   区分实际业务与模板参考；接口、路由与权限以当前项目合同为准。
@@ -12,13 +12,91 @@ businessDomains:
     routesSource: src/routes/routes.config.ts#commerceRoutes
     permissionsAuthority: src/infrastructure/auth/permissions.ts
 
+# 商家后台目标结构。菜单顺序与标题在这里定稿，已上线入口及授权查 routesSource。
+# layout 对应 shoppp-local-rules.md 第 8 节。首页是单入口，其余组最多展开一级。
+targetNavigation:
+  menu:
+    首页:
+      - {path: /dashboard, label: 首页, layout: P6}
+    订单:
+      - {path: /orders, label: 订单, layout: P1}
+      - {path: /fulfillment, label: 发货, layout: P1}
+    商品:
+      - {path: /catalog/products, label: 商品, layout: P1}
+      - {path: /catalog/collections, label: 商品系列, layout: P1}
+      - {path: /inventory, label: 库存, layout: P1}
+      - {path: /catalog/reviews, label: 评价, layout: P1}
+    内容:
+      - {path: /content/pages, label: 页面, layout: P1}
+      - {path: /content/articles, label: 文章, layout: P1}
+    在线商店:
+      - {path: /storefront/themes, label: 店铺装修, layout: P7}
+      - {path: /storefront/navigation, label: 导航菜单, layout: P7}
+    数据分析:
+      - {path: /reports/orders, label: 收入报表, layout: P1}
+    设置:
+      - {path: /settings/identity, label: 店铺资料, layout: P4}
+      - {path: /settings/contact, label: 联系信息, layout: P4}
+      - {path: /settings/launch, label: 经营设置, layout: P4}
+      - {path: /settings/shipping, label: 配送, layout: P1}
+      - {path: /settings/policies, label: 政策, layout: P1}
+    员工与系统:
+      - {path: /access/users, label: 员工, layout: P1}
+      - {path: /access/roles, label: 角色权限, layout: P1}
+      - {path: /privacy, label: 隐私请求, layout: P1}
+      - {path: /audit, label: 操作记录, layout: P1}
+      - {path: /operations/jobs, label: 任务恢复, layout: P1}
+
+  # 从父页面进入，无独立菜单项。表单按操作、详情按实际记录显示标题。
+  secondaryPages:
+    - {path: '/orders/:reference', parent: /orders, label: 订单详情, layout: P5}
+    - {path: /catalog/products/form, parent: /catalog/products, label: 商品表单, layout: P3}
+    - {path: /catalog/collections/form, parent: /catalog/collections, label: 商品系列表单, layout: P3}
+    - {path: /content/pages/form, parent: /content/pages, label: 页面表单, layout: P3}
+    - {path: /content/articles/form, parent: /content/articles, label: 文章表单, layout: P3}
+    - {path: '/access/users/:id', parent: /access/users, label: 员工详情, layout: P3}
+    - {path: '/access/roles/:id', parent: /access/roles, label: 角色详情, layout: P3}
+    - {path: /settings/policies/form, parent: /settings/policies, label: 政策表单, layout: P3}
+    - {path: '/storefront/editor/:draftId', parent: /storefront/themes, label: 主题编辑器, layout: P7, planned: true}
+
+  # 列表、抽屉和独立表单各自选型。以下表单在父页面内打开。
+  drawers:
+    - {parent: /settings/shipping, label: 配送区域, layout: P2}
+    - {parent: /settings/contact, label: 联系地点, layout: P2}
+    - {parent: /settings/policies, label: 审核政策, layout: P2}
+    - {parent: /access/users, label: 邀请员工, layout: P2}
+    - {parent: /access/users, label: 员工资料与权限, layout: P2}
+    - {parent: /access/roles, label: 新建及维护角色, layout: P2}
+
+  legacyRoutes:
+    - {path: /welcome, destination: /dashboard, purpose: 开店指南合并后定位首页清单}
+    - {path: '/storefront/themes/:draftId', destination: '/storefront/editor/:draftId', purpose: 全屏编辑器启用后保留草稿深链}
+
+  handoffs:
+    - B1 重组菜单时，有 reporting.read 的账号从首页进入 /dashboard，无此权限的账号从首页进入 /welcome。保留开店步骤的返回入口。B6 合并后，所有已登录账号都能进入 /dashboard 的清单，仅具备 reporting.read 时加载经营指标。带 from=setup-guide 的返回链接仍回到清单。
+    - 商品、商品系列、页面和文章的表单保留既有操作模式、记录参数与返回上下文。已发布商品的修订合并进商品编辑态。
+    - 商品系列列表入口改用独立表单时，保留从商品编辑交接的 handoffProductId 和 returnTo。
+    - 配送管理的区域、配送方式和费率由同一入口维护。政策的新建与编辑进入独立基础表单，类型沿用隐私、退货、配送和条款。从列表审核时，右侧抽屉打开选定版本；已有 readonly 表单链接保留版本与开店指南来源。
+    - 员工和角色详情可由既有直链打开。角色抽屉与独立页沿用同一套授权与受保护角色规则。
+    - 全屏编辑器由店铺装修进入，使用独立外壳。
+
+  # 系统入口在 src/routes/router.tsx 中单独注册，不占商家菜单。
+  authentication:
+    - {path: /login, label: 登录}
+    - {path: /forgot-password, label: 找回密码}
+    - {path: /reset-password, label: 重置密码}
+    - {path: /activate, label: 激活账号}
+  systemRoutes:
+    - {path: /, purpose: 登录后进入有权访问的首页}
+    - {path: '*', purpose: 未匹配地址返回入口}
+
 # 以下保留上游示例的路由/权限说明；当前 Admin 未注册这些示例入口。
 templateExamples:
   - id: dashboard
     name: 仪表盘
     intent: 展示全局指标和趋势
     routes:
-      - path: /dev/dashboard/analysis
+      - path: /template/dashboard/analysis
         routeKey: analysis
         pageComponent: src/pages/templates/dashboard/analysis-page.tsx
         permission: dashboard.read
@@ -33,7 +111,7 @@ templateExamples:
     name: 查询列表
     intent: 条件过滤 + 分页表格 + 结果态
     routes:
-      - path: /dev/list/table
+      - path: /template/list/table
         routeKey: table-query
         pageComponent: src/pages/templates/list/table-query-page.tsx
         permission: list.read
@@ -51,10 +129,10 @@ templateExamples:
     name: 表单管理
     intent: 新建/编辑/只读同构页面
     defaultDetailStrategy: >
-      详情展示默认复用表单页的 readonly 模式，不额外新建详情页。
+      详情展示默认复用已选容器的 readonly 模式，不额外新建详情页。
       仅当展示结构显著不同（例如审计轨迹、时间轴、复杂聚合看板）时，才评估独立详情页。
     routes:
-      - path: /dev/form/basic-form
+      - path: /template/list/table/form
         routeKey: basic-form
         pageComponent: src/pages/templates/form/basic-form-page.tsx
         permission: form.read
@@ -68,7 +146,18 @@ templateExamples:
           - src/pages/templates/form/api.ts#updateForm
         dataContracts:
           - src/pages/templates/form/api.ts#FormEntity
-      - path: /dev/form/step-form
+      - path: /template/form/overlay
+        routeKey: overlay-form
+        pageComponent: src/pages/templates/form/overlay-form-page.tsx
+        permission: form.read
+        templateType: form
+        primaryComponents:
+          - CrudFormDrawerRecipe
+          - Antd Modal + Form
+        apis: []
+        dataContracts:
+          - src/pages/templates/form/overlay-form-page.tsx#RecordItem（局部演示fixture）
+      - path: /template/form/step-form
         routeKey: step-form
         pageComponent: src/pages/templates/form/step-form-page.tsx
         permission: form.write
@@ -77,7 +166,7 @@ templateExamples:
         primaryComponents:
           - Antd Steps
           - Form
-      - path: /dev/form/advanced-form
+      - path: /template/form/advanced-form
         routeKey: advanced-form
         pageComponent: src/pages/templates/form/advanced-form-page.tsx
         permission: form.write
@@ -93,7 +182,7 @@ templateExamples:
     usageConstraint: >
       只有“表单 readonly 无法满足信息组织需求”才进入该域。
     routes:
-      - path: /dev/profile/basic
+      - path: /template/profile/basic
         routeKey: basic-profile
         pageComponent: src/pages/templates/profile/basic-profile-page.tsx
         permission: profile.read
@@ -106,12 +195,12 @@ templateExamples:
     name: 结果页
     intent: 成功/失败反馈与后续引导
     routes:
-      - path: /dev/result/success
+      - path: /template/result/success
         routeKey: result-success
         pageComponent: src/pages/templates/dashboard/result-success-page.tsx
         permission: result.read
         templateType: result
-      - path: /dev/result/fail
+      - path: /template/result/fail
         routeKey: result-fail
         pageComponent: src/pages/templates/dashboard/result-fail-page.tsx
         permission: result.read
@@ -121,12 +210,12 @@ templateExamples:
     name: 异常页
     intent: 标准错误态（403/404/500）
     routes:
-      - path: /dev/exception/403
+      - path: /template/exception/403
         routeKey: exception-403
         pageComponent: src/pages/templates/exception/forbidden-page.tsx
         permission: exception.read
         templateType: exception
-      - path: /dev/exception/500
+      - path: /template/exception/500
         routeKey: exception-500
         pageComponent: src/pages/templates/exception/server-error-page.tsx
         permission: exception.read

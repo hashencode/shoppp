@@ -1,3 +1,4 @@
+// Shoppp: Allow list-only routes which have no destination form.
 import { useCallback } from 'react'
 import type { FormMode } from '../../../routes/form-route-contract'
 import { openAppPathInNewWindow, withAppBasePath } from '../../utils/app-base'

@@ -11,6 +11,7 @@ export const SetupGuideReturn = () => {
     '/settings/identity',
     '/settings/contact',
     '/settings/policies',
+    '/settings/policies/form',
     '/settings/launch',
     '/settings/shipping',
     '/catalog/products',
@@ -35,11 +36,7 @@ export const SetupGuideReturn = () => {
       ].includes(path) &&
         pathname.startsWith(`${path}/`))
   )
-  if (
-    !supportedPath ||
-    new URLSearchParams(search).get('from') !== 'setup-guide'
-  )
-    return null
+  if (!supportedPath || new URLSearchParams(search).get('from') !== 'setup-guide') return null
   return (
     <Link className="mb-3 inline-block underline underline-offset-4" to="/welcome">
       {t('Back to store setup guide')}

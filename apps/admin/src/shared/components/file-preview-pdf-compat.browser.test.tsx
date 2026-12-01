@@ -1,3 +1,4 @@
+// Shoppp: Use the admin locale, feedback context and the caller’s title for the PDF frame.
 import '../../index.css'
 import React from 'react'
 import { afterAll, expect, it } from '@rstest/core'

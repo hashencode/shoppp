@@ -18,15 +18,14 @@ if (!window.ResizeObserver) {
 }
 
 describe('AdvancedFormPage', () => {
-  it('renders effective dates as independent controls', () => {
+  it('requires a paired effective date range', () => {
     const { container } = render(
       <MemoryRouter>
         <AdvancedFormPage />
       </MemoryRouter>
     )
 
-    expect(screen.getByLabelText('开始日期')).toBeTruthy()
-    expect(screen.getByLabelText('结束日期')).toBeTruthy()
-    expect(container.querySelector('.ant-picker-range')).toBeNull()
+    expect(screen.getByText('生效日期')).toBeTruthy()
+    expect(container.querySelectorAll('.ant-picker-range input')).toHaveLength(2)
   })
 })

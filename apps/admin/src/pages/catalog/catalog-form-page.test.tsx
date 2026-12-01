@@ -18,6 +18,7 @@ import type {
 } from '../../services/catalog/api'
 import * as catalogApi from '../../services/catalog/api'
 import { CatalogFormPage } from './catalog-form-page'
+import { productDraftPayload, productDraftValues } from './product-draft-fields'
 
 void React
 
@@ -89,7 +90,15 @@ const detail: ProductDetail = {
   ],
 }
 
+const confirmPublication = async (reason: string) => {
+  const dialog = await screen.findByRole('dialog')
+  fireEvent.change(within(dialog).getByLabelText('发布原因'), { target: { value: reason } })
+  fireEvent.click(within(dialog).getByRole('button', { name: /^发\s*布$/ }))
+}
+
 const originalAdapter = apiClient.defaults.adapter
+const originalCreateObjectURL = window.URL.createObjectURL
+const originalRevokeObjectURL = window.URL.revokeObjectURL
 
 const server = setupServer(
   http.get('*/admin/catalog/products/product-001', () => HttpResponse.json({ data: detail })),
@@ -182,6 +191,8 @@ afterEach(() => {
   server.resetHandlers()
   rstest.restoreAllMocks()
   apiClient.defaults.adapter = originalAdapter
+  window.URL.createObjectURL = originalCreateObjectURL
+  window.URL.revokeObjectURL = originalRevokeObjectURL
 })
 afterAll(() => server.close())
 
@@ -258,10 +269,10 @@ describe('CatalogFormPage', () => {
     await waitFor(() => expect(screen.getByText('请返回列表重新选择记录。')).toBeTruthy())
   })
 
-  it('shows every stored variant, price, and media item without allowing a lossy edit', async () => {
+  it('preserves every stored variant, price and media item when editing a multi-variant draft', async () => {
     const productDetail: ProductDetail = {
       ...detail,
-      product: { ...detail.product, status: 'published' },
+      product: { ...detail.product, status: 'draft' },
       variants: Array.from({ length: 12 }, (_, index) => ({
         id: `variant-${index + 1}`,
         sku: `SKU-${index + 1}`,
@@ -285,15 +296,92 @@ describe('CatalogFormPage', () => {
       })),
     }
 
-    renderModify(productDetail)
-
-    expect(await screen.findByText('此商品结构在简化编辑器中为只读。')).toBeTruthy()
-    expect(screen.getByText('SKU-12')).toBeTruthy()
-    expect(screen.getByText('catalog/products/view-6.jpg')).toBeTruthy()
-    expect(screen.getByText(/12 个变体 · 12 个价格 · 6 个媒体项/)).toBeTruthy()
-    expect((screen.getByRole('button', { name: /^保\s*存$/ }) as HTMLButtonElement).disabled).toBe(
-      true
+    let payload: ProductDraftPayload | undefined
+    server.use(
+      http.put('*/admin/catalog/products/product-001', async ({ request }) => {
+        payload = (await request.json()) as ProductDraftPayload
+        return HttpResponse.json({ data: { id: 'product-001', status: 'draft' } })
+      })
     )
+    renderModify(productDetail)
+    expect(await screen.findByDisplayValue('SKU-12')).toBeTruthy()
+    expect(screen.getByDisplayValue('Product view 6')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('名称'), { target: { value: 'Updated Carry-on' } })
+    fireEvent.click(screen.getByRole('button', { name: /^保\s*存$/ }))
+    await waitFor(() => expect(payload).toBeDefined())
+    expect(payload!.variants).toHaveLength(12)
+    expect(payload!.variants[11]).toMatchObject({
+      sku: 'SKU-12',
+      optionValues: { color: 'Color 12' },
+      prices: [{ amount: 1011, compareAtAmount: 2011 }],
+    })
+    expect(payload!.media).toHaveLength(6)
+    expect(payload!.media[5]).toMatchObject({
+      r2Key: 'catalog/products/view-6.jpg',
+      altText: 'Product view 6',
+    })
+  })
+
+  it('keeps selected tag slugs when reading suggestions fails, and saves distinct new Chinese tags after retry', async () => {
+    const existing = { id: 'tag-01', name: '旅行', slug: 'travel' }
+    let reads = 0
+    let submitted: ProductDraftPayload | undefined
+    server.use(
+      http.get('*/admin/catalog/categories', () => {
+        reads++
+        return reads === 1
+          ? new HttpResponse(null, { status: 503 })
+          : HttpResponse.json({ data: [existing, { name: '露营', slug: 'camping' }] })
+      }),
+      http.put('*/admin/catalog/products/product-001', async ({ request }) => {
+        submitted = (await request.json()) as ProductDraftPayload
+        return HttpResponse.json({ data: { id: 'product-001', status: 'draft' } })
+      })
+    )
+    renderModify({ ...detail, categories: [existing] })
+    const tags = await screen.findByRole('combobox', { name: '标签' })
+    fireEvent.mouseDown(tags)
+    expect(await screen.findByText('商品标签加载失败。')).toBeTruthy()
+    expect(
+      screen.getByText('旅行', { selector: '.ant-select-selection-item-content' })
+    ).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /重\s*试/ }))
+    await waitFor(() => expect(reads).toBe(2))
+    if (tags.getAttribute('aria-expanded') !== 'true') fireEvent.mouseDown(tags)
+    fireEvent.click(
+      await screen.findByText('露营', { selector: '.ant-select-item-option-content' })
+    )
+    for (const value of ['新品', '限量']) {
+      fireEvent.change(tags, { target: { value } })
+      fireEvent.click(
+        await screen.findByText(value, { selector: '.ant-select-item-option-content' })
+      )
+      await screen.findByText(value, { selector: '.ant-select-selection-item-content' })
+    }
+    fireEvent.keyDown(tags, { key: 'Escape' })
+    fireEvent.click(screen.getByRole('button', { name: /^保\s*存$/ }))
+    await waitFor(() => expect(submitted).toBeDefined())
+    expect(submitted?.categories?.map((tag) => tag.name)).toEqual(['旅行', '露营', '新品', '限量'])
+    expect(submitted?.categories?.map((tag) => tag.slug).slice(0, 2)).toEqual(['travel', 'camping'])
+    expect(new Set(submitted?.categories?.map((tag) => tag.slug)).size).toBe(4)
+  })
+
+  it('keeps the identity of a replaced image and only includes identities loaded for this product', () => {
+    const values = productDraftValues(detail)
+    const original = values.media[0]!
+    original.r2Key = 'catalog/products/replacement.webp'
+    values.media.push({
+      ...original,
+      existingId: 'another-products-image',
+      r2Key: 'catalog/products/new.webp',
+    })
+    const edited = productDraftPayload(values, detail)
+    expect(edited.media[0]).toMatchObject({
+      id: detail.media[0]!.id,
+      r2Key: 'catalog/products/replacement.webp',
+    })
+    expect(edited.media[1]).not.toHaveProperty('id')
+    expect(productDraftPayload(values, null).media.every((image) => !('id' in image))).toBe(true)
   })
 
   it('round-trips compare-at price for an editable single-variant draft', async () => {
@@ -320,6 +408,7 @@ describe('CatalogFormPage', () => {
         expectedVersion: 3,
         media: [
           {
+            id: 'media-001',
             altText: 'Black carry-on',
             height: 1200,
             r2Key: 'catalog/products/carry-on.webp',
@@ -334,7 +423,7 @@ describe('CatalogFormPage', () => {
         scheduledAt: null,
         variants: [
           {
-            optionValues: {},
+            optionValues: { color: 'Black' },
             dimensionsMm: { height: 0, length: 0, width: 0 },
             prices: [
               {
@@ -381,9 +470,9 @@ describe('CatalogFormPage', () => {
     expect(await screen.findByText('Travel')).toBeTruthy()
     expect(screen.queryByLabelText('Collection slugs')).toBeNull()
     fireEvent.change(screen.getByLabelText('名称'), { target: { value: 'Unsaved Carry-on' } })
-    fireEvent.click(screen.getByRole('button', { name: '管理商品集合成员关系' }))
+    fireEvent.click(screen.getByRole('button', { name: '管理商品系列' }))
     expect((await screen.findAllByText('放弃未保存的商品更改？')).length).toBeGreaterThan(0)
-    fireEvent.click(screen.getByRole('button', { name: '打开商品集合管理' }))
+    fireEvent.click(screen.getByRole('button', { name: '前往商品系列' }))
     expect(
       await screen.findByText(
         '/catalog/collections?handoffProductId=product-001&returnTo=%2Fcatalog%2Fproducts%2Fform%3Fmode%3Dmodify%26id%3Dproduct-001'
@@ -505,11 +594,8 @@ describe('CatalogFormPage', () => {
       product: { ...colorDetail.product, status: 'published' as const },
     }
     const view = renderModify(published)
-    const readonlyDrawer = await openOptions(true)
-    expect(within(readonlyDrawer).queryByRole('button', { name: /^保\s*存$/ })).toBeNull()
-    expect(
-      (within(readonlyDrawer).getByLabelText('color Black 色样') as HTMLInputElement).disabled
-    ).toBe(true)
+    expect(await screen.findByText('Black · #111111')).toBeTruthy()
+    expect(screen.queryByLabelText('color Black 色样')).toBeNull()
     view.unmount()
   })
 
@@ -582,7 +668,7 @@ describe('CatalogFormPage', () => {
       target: { value: 'Black' },
     })
     fireEvent.click(within(editor).getAllByRole('button', { name: /下\s*移/ })[0]!)
-    fireEvent.click(within(editor).getByRole('button', { name: '保存暂存修订' }))
+    fireEvent.click(within(editor).getByRole('button', { name: /^保\s*存$/ }))
     await waitFor(() => {
       expect(staged).toEqual({
         expectedDraftVersion: null,
@@ -621,8 +707,8 @@ describe('CatalogFormPage', () => {
         },
       })
     })
-    fireEvent.click(within(editor).getByRole('button', { name: '检查已保存修订' }))
-    expect(await within(editor).findByRole('region', { name: '已保存修订数据' })).toBeTruthy()
+    fireEvent.click(within(editor).getByRole('button', { name: '预览已保存草稿' }))
+    expect(await screen.findByRole('dialog', { name: '草稿预览' })).toBeTruthy()
   })
 
   it.each([false, true])(
@@ -686,10 +772,8 @@ describe('CatalogFormPage', () => {
           'Revised carry-on'
         )
       )
-      fireEvent.change(within(editor).getByLabelText('发布原因'), {
-        target: { value: 'Publish reviewed revision' },
-      })
-      fireEvent.click(within(editor).getByRole('button', { name: '发布暂存修订' }))
+      fireEvent.click(within(editor).getByRole('button', { name: '发布已保存草稿' }))
+      await confirmPublication('Publish reviewed revision')
       await waitFor(() =>
         expect(publication).toEqual({
           expectedDraftVersion: 1,
@@ -700,9 +784,7 @@ describe('CatalogFormPage', () => {
         })
       )
       if (fails) {
-        expect(
-          await within(editor).findByText('Publication could not start. Retry publishing.')
-        ).toBeTruthy()
+        expect(await screen.findByRole('alert')).toBeTruthy()
         expect(within(editor).queryByText('修订发布已开始，店铺展示将在部署后更新。')).toBeNull()
       } else {
         expect(
@@ -714,11 +796,23 @@ describe('CatalogFormPage', () => {
   )
 
   it('authors ordered Product presentation through the versioned aggregate endpoint', async () => {
+    const existingPresentation = {
+      purchaseStatus: 'unverified',
+      colorMediaIds: { Black: ['media-001'] },
+      reviewDisplay: {
+        averageRating: 5,
+        count: 1,
+        entries: [{ author: 'Mira', date: '2026-09-01', rating: 5, text: 'Comfortable' }],
+        provenance: 'Imported reviews',
+        updatedAt: '2026-09-02T00:00:00.000Z',
+      },
+    }
     const presentationDetail: ProductDetail = {
       ...detail,
       product: {
         ...detail.product,
         presentation_json: JSON.stringify({
+          ...existingPresentation,
           brand: 'Zalando',
           defaultVariantId: 'variant-001',
           detail: {
@@ -780,6 +874,7 @@ describe('CatalogFormPage', () => {
       expect(submitted).toEqual({
         expectedVersion: 3,
         presentation: {
+          ...existingPresentation,
           brand: 'Shoppp',
           detail: {
             body: 'Soft structured finish.',
@@ -1045,12 +1140,15 @@ describe('CatalogFormPage', () => {
       fireEvent.change(within(editor).getByLabelText('名称'), {
         target: { value: 'Revised Carry-on' },
       })
-      fireEvent.change(within(editor).getByLabelText('发布原因'), {
-        target: { value: '  Publish reviewed revision  ' },
-      })
-      const save = within(editor).getByRole('button', { name: '保存暂存修订' })
-      const inspect = within(editor).getByRole('button', { name: '检查已保存修订' })
-      const publish = within(editor).getByRole('button', { name: '发布暂存修订' })
+      await waitFor(() =>
+        expect(
+          (within(editor).getByRole('button', { name: '发布已保存草稿' }) as HTMLButtonElement)
+            .disabled
+        ).toBe(true)
+      )
+      const save = within(editor).getByRole('button', { name: /^保\s*存$/ })
+      const inspect = within(editor).getByRole('button', { name: '预览已保存草稿' })
+      const publish = within(editor).getByRole('button', { name: '发布已保存草稿' })
       const publishReviews = within(editor).getByRole('button', { name: '发布评价更新' })
       fireEvent.click(save)
       await waitFor(() => expect(stages).toHaveLength(1))
@@ -1062,7 +1160,7 @@ describe('CatalogFormPage', () => {
       expect(publications).toHaveLength(0)
 
       stageResponse.resolve()
-      expect(await within(editor).findByText('Revision save failed. Retry saving.')).toBeTruthy()
+      expect(await within(editor).findByRole('alert')).toBeTruthy()
       expect(stages).toHaveLength(1)
       expect(previews).toHaveLength(0)
       expect(publications).toHaveLength(0)
@@ -1070,9 +1168,7 @@ describe('CatalogFormPage', () => {
         'Revised Carry-on'
       )
       fireEvent.click(save)
-      expect(
-        await within(editor).findByText('商品修订已保存为草稿，已发布页面没有变化。')
-      ).toBeTruthy()
+      expect(await screen.findByText('商品修订已保存为草稿，已发布页面没有变化。')).toBeTruthy()
       expect(stages).toEqual(
         Array.from({ length: 2 }, () => ({
           content: { ...content, name: 'Revised Carry-on' },
@@ -1091,13 +1187,15 @@ describe('CatalogFormPage', () => {
       expect(stages).toHaveLength(2)
       expect(publications).toHaveLength(0)
       previewResponse.resolve()
-      expect(await within(editor).findByRole('region', { name: '已保存修订数据' })).toBeTruthy()
+      const preview = await screen.findByRole('dialog', { name: '草稿预览' })
+      fireEvent.click(within(preview).getByRole('button', { name: /close|关\s*闭/i }))
       expect(previews).toEqual(['revision-001'])
       expect(stages).toHaveLength(2)
       expect(publications).toHaveLength(0)
 
       await waitFor(() => expect(publish.classList.contains('ant-btn-loading')).toBe(false))
       fireEvent.click(publish)
+      await confirmPublication('  Publish reviewed revision  ')
       await waitFor(() =>
         expect(publications).toEqual([
           {
@@ -1187,6 +1285,14 @@ it('creates a scheduled product with the entire original taxonomy, option, media
     return delegate(config)
   }
   server.use(
+    http.get('*/admin/catalog/categories', () =>
+      HttpResponse.json({
+        data: [
+          { name: 'Travel', slug: 'travel' },
+          { name: 'Carry On', slug: 'carry-on' },
+        ],
+      })
+    ),
     http.post('*/admin/catalog/products', async ({ request }) => {
       requests.push(await request.json())
       return HttpResponse.json(
@@ -1211,9 +1317,7 @@ it('creates a scheduled product with the entire original taxonomy, option, media
   await screen.findByLabelText('名称')
   for (const [label, value] of [
     ['名称', 'New carry-on'],
-    ['标识', 'new-carry-on'],
     ['描述', 'New product details'],
-    ['分类标识', ' travel , carry-on '],
     ['SKU', 'NEW-CASE'],
     ['变体标题', 'Blue'],
     ['初始颜色选项值', 'Blue'],
@@ -1223,12 +1327,23 @@ it('creates a scheduled product with the entire original taxonomy, option, media
     ['币种', 'eur'],
   ])
     fireEvent.change(screen.getByLabelText(label!), { target: { value } })
+  fireEvent.blur(screen.getByLabelText('名称'))
+  expect((screen.getByLabelText('网址后缀') as HTMLInputElement).value).toBe('new-carry-on')
+  const tags = screen.getByRole('combobox', { name: '标签' })
+  fireEvent.mouseDown(tags)
+  fireEvent.click(
+    await screen.findByText('Travel', { selector: '.ant-select-item-option-content' })
+  )
+  fireEvent.click(
+    await screen.findByText('Carry On', { selector: '.ant-select-item-option-content' })
+  )
+  fireEvent.keyDown(tags, { key: 'Escape' })
+  window.URL.createObjectURL = () => 'blob:preview-case'
+  window.URL.revokeObjectURL = () => {}
   const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement
   fireEvent.change(fileInput, { target: { files: [image] } })
   await waitFor(() =>
-    expect((screen.getByLabelText('媒体 Key') as HTMLInputElement).value).toBe(
-      `catalog/products/${uuid}-case.webp`
-    )
+    expect(screen.getByAltText('Blue case').getAttribute('src')).toBe('blob:preview-case')
   )
   fireEvent.mouseDown(screen.getByRole('combobox', { name: '发布状态' }))
   fireEvent.click(
@@ -1327,15 +1442,13 @@ it('publishes review-only updates without replacing a staged revision identity',
     </MemoryRouter>
   )
   const editor = await screen.findByRole('region', { name: '已发布商品修订' })
-  fireEvent.change(within(editor).getByLabelText('发布原因'), {
-    target: { value: '  Publish approved reviews  ' },
-  })
   await waitFor(() =>
     expect(
       (within(editor).getByRole('button', { name: '发布评价更新' }) as HTMLButtonElement).disabled
     ).toBe(false)
   )
   fireEvent.click(within(editor).getByRole('button', { name: '发布评价更新' }))
+  await confirmPublication('  Publish approved reviews  ')
   await waitFor(() =>
     expect(submitted).toEqual({
       expectedDraftVersion: null,
@@ -1348,6 +1461,7 @@ it('publishes review-only updates without replacing a staged revision identity',
 })
 
 it('selects raw revision media, rejects invalid files without writes, and saves the item in its chosen order', async () => {
+  rstest.spyOn(URL, 'createObjectURL').mockReturnValue('blob:product-preview')
   const mediaId = '22222222-2222-4222-8222-222222222222'
   rstest.spyOn(crypto, 'randomUUID').mockReturnValue(mediaId)
   const published = { ...detail, product: { ...detail.product, status: 'published' as const } }
@@ -1392,7 +1506,7 @@ it('selects raw revision media, rejects invalid files without writes, and saves 
   renderModify(published)
   const editor = await screen.findByRole('region', { name: '已发布商品修订' })
   fireEvent.click(within(editor).getByRole('button', { name: '添加图片' }))
-  const group = within(editor).getByRole('group', { name: '图片 2' })
+  const group = await within(editor).findByRole('group', { name: '图片 2' })
   const input = group.querySelector('input[type="file"]') as HTMLInputElement
   expect(input).toBeTruthy()
   fireEvent.change(input, {
@@ -1405,21 +1519,17 @@ it('selects raw revision media, rejects invalid files without writes, and saves 
   await screen.findByText('仅支持不超过 10 MiB 的 JPEG、PNG、WebP 和 GIF 图片。')
   expect(uploads).toEqual([])
   expect(staged).toEqual([])
-  expect((within(group).getByLabelText('媒体 Key') as HTMLInputElement).value).toBe(
-    `catalog/products/product-001/${mediaId}.webp`
-  )
+  expect(within(group).getByText('选择要上传的图片')).toBeTruthy()
   fireEvent.change(group.querySelector('input[type="file"]') as HTMLInputElement, {
     target: { files: [image] },
   })
-  await waitFor(() =>
-    expect((within(group).getByLabelText('媒体 Key') as HTMLInputElement).value).toBe(key)
-  )
+  expect(await within(group).findByText('revision.png')).toBeTruthy()
   expect(uploads).toEqual([])
   fireEvent.change(within(group).getByLabelText('图片描述'), { target: { value: 'New side view' } })
   fireEvent.change(within(group).getByLabelText('宽度'), { target: { value: '800' } })
   fireEvent.change(within(group).getByLabelText('高度'), { target: { value: '600' } })
   fireEvent.click(within(group).getByRole('button', { name: /上\s*移/ }))
-  fireEvent.click(within(editor).getByRole('button', { name: '保存暂存修订' }))
+  fireEvent.click(within(editor).getByRole('button', { name: /^保\s*存$/ }))
   await waitFor(() => expect(staged).toHaveLength(1))
   expect(uploads).toEqual([`/admin/media/${key}`])
   expect(staged[0]).toMatchObject({
@@ -1439,4 +1549,140 @@ it('selects raw revision media, rejects invalid files without writes, and saves 
       ],
     },
   })
+})
+
+it('retains unsaved published edits after a conflicting stage and reloads only after discard confirmation', async () => {
+  const published = { ...detail, product: { ...detail.product, status: 'published' as const } }
+  let stages = 0
+  let revisionReads = 0
+  server.use(
+    http.get('*/admin/catalog/products/product-001/revisions', () => {
+      revisionReads++
+      return HttpResponse.json({ data: { draft: null, published: null, productVersion: 3 } })
+    }),
+    http.put('*/admin/catalog/products/product-001/revisions/draft', () => {
+      stages++
+      return HttpResponse.json(
+        { error: { code: 'stale_product_revision', message: 'Stale draft.' } },
+        { status: 409 }
+      )
+    })
+  )
+  renderModify(published)
+  const editor = await screen.findByRole('region', { name: '已发布商品修订' })
+  fireEvent.change(within(editor).getByLabelText('名称'), { target: { value: 'My unsaved edit' } })
+  fireEvent.click(within(editor).getByRole('button', { name: /^保\s*存$/ }))
+  const reload = await within(editor).findByRole('button', { name: '重新加载' })
+  expect(within(editor).getByDisplayValue('My unsaved edit')).toBeTruthy()
+  expect(
+    (within(editor).getByRole('button', { name: /^保\s*存$/ }) as HTMLButtonElement).disabled
+  ).toBe(true)
+  fireEvent.click(reload)
+  const cancel = await screen.findByRole('button', { name: '继续编辑' })
+  fireEvent.click(cancel)
+  expect(stages).toBe(1)
+  expect(revisionReads).toBe(1)
+  fireEvent.click(reload)
+  fireEvent.click(await screen.findByRole('button', { name: '放弃并离开' }))
+  await waitFor(() => expect(revisionReads).toBe(2))
+  expect(await screen.findByDisplayValue('Carry-on')).toBeTruthy()
+  expect(stages).toBe(1)
+})
+
+const renderReviewPublisher = () => {
+  server.use(
+    http.get('*/admin/catalog/products/product-001', () =>
+      HttpResponse.json({
+        data: { ...detail, product: { ...detail.product, status: 'published' } },
+      })
+    )
+  )
+  return render(
+    <MemoryRouter initialEntries={['/catalog/products/form?mode=modify&id=product-001']}>
+      <AuthTestProvider permissions={['catalog.read', 'catalog.write', 'catalog.publish']}>
+        <ThemeProvider>
+          <ConfigProvider theme={{ token: { motion: false } }}>
+            <App>
+              <CatalogFormPage />
+            </App>
+          </ConfigProvider>
+        </ThemeProvider>
+      </AuthTestProvider>
+    </MemoryRouter>
+  )
+}
+
+it('retries the same review publication after a lost response and recovers a failed status read without another build', async () => {
+  const accepted = new Set<string>()
+  const keys: string[] = []
+  let reads = 0
+  server.use(
+    http.get('*/admin/catalog/products/product-001/revisions', () => {
+      reads++
+      if (reads === 2)
+        return HttpResponse.json({ error: { message: 'Read failed.' } }, { status: 503 })
+      return HttpResponse.json({ data: { draft: null, published: null, productVersion: 3 } })
+    }),
+    http.post('*/admin/catalog/products/product-001/revisions/publish', async ({ request }) => {
+      const key = request.headers.get('Idempotency-Key')!
+      keys.push(key)
+      if (!accepted.has(key)) {
+        accepted.add(key)
+        return HttpResponse.error()
+      }
+      if (keys.length === 2)
+        return HttpResponse.json(
+          { error: { code: 'idempotency_in_progress', message: 'Processing' } },
+          { status: 409 }
+        )
+      return HttpResponse.json(
+        { data: { buildCorrelationId: 'build', releaseId: 'release', status: 'queued' } },
+        { status: 202 }
+      )
+    })
+  )
+  renderReviewPublisher()
+  fireEvent.click(await screen.findByRole('button', { name: '发布评价更新' }))
+  await confirmPublication('更新已审批评价')
+  const dialog = await screen.findByRole('dialog')
+  expect(await within(dialog).findByRole('alert')).toBeTruthy()
+  await confirmPublication('  更新已审批评价  ')
+  expect(await within(dialog).findByText('上一次请求仍在处理中，请稍后重试。')).toBeTruthy()
+  await confirmPublication('更新已审批评价')
+  const reload = await screen.findByRole('button', { name: '重新加载' })
+  expect(await screen.findByText('修订发布已开始，店铺展示将在部署后更新。')).toBeTruthy()
+  expect(keys[0]).toBeTruthy()
+  expect(keys).toEqual([keys[0], keys[0], keys[0]])
+  expect(accepted.size).toBe(1)
+  fireEvent.click(reload)
+  await waitFor(() => expect(reads).toBe(3))
+  expect(keys).toHaveLength(3)
+})
+
+it('starts a distinct publication intent when the reason changes or the merchant opens a new confirmation', async () => {
+  const keys: string[] = []
+  server.use(
+    http.post('*/admin/catalog/products/product-001/revisions/publish', ({ request }) => {
+      keys.push(request.headers.get('Idempotency-Key')!)
+      return HttpResponse.json({ error: { message: 'Unavailable' } }, { status: 503 })
+    })
+  )
+  renderReviewPublisher()
+  const publish = await screen.findByRole('button', { name: '发布评价更新' })
+  fireEvent.click(publish)
+  await confirmPublication('First reason')
+  let dialog = await screen.findByRole('dialog')
+  expect(await within(dialog).findByRole('alert')).toBeTruthy()
+  await confirmPublication('Updated reason')
+  await waitFor(() => expect(keys).toHaveLength(2))
+  expect(await within(dialog).findByRole('alert')).toBeTruthy()
+  fireEvent.click(within(dialog).getByRole('button', { name: /取\s*消/ }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  fireEvent.click(publish)
+  await confirmPublication('Updated reason')
+  dialog = await screen.findByRole('dialog')
+  expect(await within(dialog).findByRole('alert')).toBeTruthy()
+  expect(keys).toHaveLength(3)
+  expect(keys.every((key) => Boolean(key))).toBe(true)
+  expect(new Set(keys).size).toBe(3)
 })

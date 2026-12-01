@@ -83,7 +83,7 @@ export const FulfillmentPage = () => {
   )
 
   return (
-    <CustomPageRecipe title={t('Fulfillment')}>
+    <CustomPageRecipe title={t('Order fulfillment')}>
       <Card variant="borderless" styles={{ body: { padding: 16 } }}>
         <div className="mb-4 flex flex-wrap justify-end gap-2">
           <ListToolbarActions

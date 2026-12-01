@@ -1,3 +1,4 @@
+// The Shoppp HTTP client already supplies the /api prefix.
 import { apiClient } from '../../../infrastructure/http/api-client'
 
 type FormDetailResponse = {
@@ -5,17 +6,17 @@ type FormDetailResponse = {
 }
 
 export const fetchFormDetail = async (resourceKey: string): Promise<FormEntity> => {
-  const response = await apiClient.get<FormDetailResponse>(`/api/template/forms/${resourceKey}`)
+  const response = await apiClient.get<FormDetailResponse>(`/template/forms/${resourceKey}`)
   return response.data.data
 }
 
 export const createForm = async (payload: FormPayload): Promise<FormEntity> => {
-  const response = await apiClient.post<FormDetailResponse>('/api/template/forms', payload)
+  const response = await apiClient.post<FormDetailResponse>('/template/forms', payload)
   return response.data.data
 }
 
 export const updateForm = async (resourceKey: string, payload: FormPayload): Promise<FormEntity> => {
-  const response = await apiClient.put<FormDetailResponse>(`/api/template/forms/${resourceKey}`, payload)
+  const response = await apiClient.put<FormDetailResponse>(`/template/forms/${resourceKey}`, payload)
   return response.data.data
 }
 

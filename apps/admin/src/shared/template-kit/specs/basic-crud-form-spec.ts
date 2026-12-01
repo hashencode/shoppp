@@ -25,7 +25,6 @@ export type BasicCrudFormSpec<TValues extends object> = {
   isReadonly: boolean
   form: FormInstance<TValues>
   initialValues: Partial<TValues>
-  autoComplete?: string
   title: string
   autoComplete?: string
   contentWidthPreset?: FormContentWidthPreset

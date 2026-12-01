@@ -1,3 +1,4 @@
+// Shoppp: Exercise Shoppp’s session, localized API errors and stale-row recovery after saving.
 import React, { useState } from 'react'
 import { App, Button, Form, Input } from 'antd'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -6,7 +7,8 @@ import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
 import { MemoryRouter } from 'react-router-dom'
 import { ThemeProvider } from '../../contexts/theme-context'
-import { AuthProvider } from '../../../infrastructure/auth/auth-context'
+import { AuthTestProvider } from '../../../test/auth-context-fixture'
+import { normalizeApiError } from '../../../infrastructure/http/api-client'
 import { CrudFormDrawerRecipe } from './crud-form-drawer-recipe'
 import { StandardListPageRecipe } from './standard-list-page-recipe'
 import type { StandardListPageSpec } from '../specs/standard-list-page-spec'
@@ -117,7 +119,7 @@ const Editor = ({ reload, onClose }: { reload: () => Promise<void>; onClose: () 
           })
           return response.ok
             ? { success: true }
-            : { success: false, error: { message: '写入失败' } }
+            : { success: false, error: normalizeApiError(new Error('写入失败')) }
         },
         renderFields: () => (
           <>
@@ -142,7 +144,7 @@ const Editor = ({ reload, onClose }: { reload: () => Promise<void>; onClose: () 
 }
 
 const Harness = () => {
-  const [editing, setEditing] = useState(false)
+  const [reloadAfterSave, setReloadAfterSave] = useState<(() => Promise<void>) | null>(null)
   const spec: StandardListPageSpec<{ name?: string }, Filters, Response, Row, Error> = {
     pageTitle: '回归列表',
     tableId: 'form-save-refresh-regression',
@@ -172,20 +174,22 @@ const Harness = () => {
         </output>
         <span data-testid="row-name">{dataSource[0]?.name}</span>
         <Button onClick={() => onPageChange(3, 20)}>转到第三页</Button>
-        <Button onClick={() => setEditing(true)}>编辑记录</Button>
-        {editing ? <Editor reload={reload} onClose={() => setEditing(false)} /> : null}
+        <Button onClick={() => setReloadAfterSave(() => reload)}>编辑记录</Button>
       </>
     ),
   }
   return (
     <MemoryRouter>
-      <AuthProvider>
+      <AuthTestProvider>
         <ThemeProvider>
           <App>
             <StandardListPageRecipe spec={spec} />
+            {reloadAfterSave ? (
+              <Editor reload={reloadAfterSave} onClose={() => setReloadAfterSave(null)} />
+            ) : null}
           </App>
         </ThemeProvider>
-      </AuthProvider>
+      </AuthTestProvider>
     </MemoryRouter>
   )
 }
@@ -222,7 +226,7 @@ describe('Drawer save and current list refresh through the network boundary', ()
       '尚未查询的草稿'
     )
     const success = await screen.findByRole('dialog', { name: '回归保存成功' })
-    fireEvent.click(within(success).getByRole('button', { name: /确\s*定/ }))
+    fireEvent.click(within(success).getByRole('button', { name: /确\s*认/ }))
     await waitFor(() => expect(success.className).toContain('leave-active'))
     fireEvent.transitionEnd(success)
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
@@ -234,18 +238,18 @@ describe('Drawer save and current list refresh through the network boundary', ()
     const { drawer, initialReads } = await openFilteredThirdPage()
     failRead = true
     fireEvent.click(within(drawer).getByRole('button', { name: /保\s*存/ }))
-    expect(await screen.findByText('列表刷新失败')).toBeTruthy()
+    expect(await screen.findByText('读取列表失败')).toBeTruthy()
     expect(screen.getByTestId('row-name').textContent).toBe('保存前记录')
     expect(writes).toHaveLength(1)
     expect(reads).toHaveLength(initialReads + 1)
     expect(screen.queryByText('保存失败')).toBeNull()
     const success = await screen.findByRole('dialog', { name: '回归保存成功' })
-    fireEvent.click(within(success).getByRole('button', { name: /确\s*定/ }))
+    fireEvent.click(within(success).getByRole('button', { name: /确\s*认/ }))
     await waitFor(() => expect(success.className).toContain('leave-active'))
     fireEvent.transitionEnd(success)
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     failRead = false
-    fireEvent.click(screen.getByRole('button', { name: /重\s*试/ }))
+    fireEvent.click(screen.getByRole('button', { name: '重新加载' }))
     await waitFor(() => expect(screen.getByTestId('row-name').textContent).toBe('保存后记录'))
     expect(writes).toHaveLength(1)
     expect(reads.slice(initialReads)).toEqual([

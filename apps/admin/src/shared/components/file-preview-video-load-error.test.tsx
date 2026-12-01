@@ -1,3 +1,4 @@
+// Shoppp: Use the admin locale, feedback context and the caller’s title for the PDF frame.
 import { render } from '../../test/render-with-app'
 import React from 'react'
 import { fireEvent, screen } from '@testing-library/react'

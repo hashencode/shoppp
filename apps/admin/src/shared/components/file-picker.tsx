@@ -1,3 +1,4 @@
+// Shoppp: Keep validation messages in the active locale without changing the selected files.
 import React, { useId, useState } from 'react'
 import { Upload } from 'antd'
 import type { UploadFile, UploadProps } from 'antd'

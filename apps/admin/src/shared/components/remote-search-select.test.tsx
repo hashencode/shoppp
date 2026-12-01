@@ -1,3 +1,4 @@
+// Shoppp: Keep controlled empty selections authoritative and translate option-loading feedback.
 import React, { useState } from 'react'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it } from '@rstest/core'
