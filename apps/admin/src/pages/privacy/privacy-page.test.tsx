@@ -1,10 +1,12 @@
 import React from 'react'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from '@rstest/core'
 import { HttpResponse, http } from 'msw'
 import { setupServer } from 'msw/node'
 import { MemoryRouter } from 'react-router-dom'
 
+import { templateRoutes } from '../../routes/routes.config'
+import { PermissionGuard } from '../../shared/components/permission-guard'
 import { ThemeProvider } from '../../shared/contexts/theme-context'
 import { AuthTestProvider } from '../../test/auth-context-fixture'
 import { renderInLocale } from '../../test/render-in-locale'
@@ -29,6 +31,67 @@ afterEach(() => server.resetHandlers())
 afterAll(() => server.close())
 
 describe('PrivacyPage', () => {
+  it('requires privacy management permission before reading or offering an action', async () => {
+    let reads = 0
+    server.use(
+      http.get('*/admin/privacy/requests', () => {
+        reads++
+        return HttpResponse.json({ data: [] })
+      })
+    )
+    expect(templateRoutes.find((route) => route.key === 'privacy')?.permission).toBe(
+      'privacy.manage'
+    )
+    renderInLocale(
+      <AuthTestProvider permissions={[]}>
+        <ThemeProvider>
+          <MemoryRouter>
+            <PermissionGuard permission="privacy.manage">
+              <PrivacyPage />
+            </PermissionGuard>
+          </MemoryRouter>
+        </ThemeProvider>
+      </AuthTestProvider>
+    )
+    await screen.findByText('Access denied')
+    expect(reads).toBe(0)
+    expect(screen.queryByRole('button', { name: 'Record verified request' })).toBeNull()
+  })
+  it('keeps an expired export visible with its outcome and removes its download action', async () => {
+    server.use(
+      http.get('*/admin/privacy/requests', () =>
+        HttpResponse.json({
+          data: [
+            {
+              completedAt: '2025-10-14T03:00:00.000Z',
+              createdAt: '2025-10-14T03:00:00.000Z',
+              expiresAt: '2025-10-21T03:00:00.000Z',
+              decision: 'export_created',
+              status: 'completed',
+              type: 'access',
+              subjectReference: '012345abcdef',
+              id: 'prv_0123456789abcdef0123456789abcdef',
+            },
+          ],
+          meta: { total: 1 },
+        })
+      )
+    )
+    renderInLocale(
+      <AuthTestProvider>
+        <ThemeProvider>
+          <MemoryRouter>
+            <PrivacyPage />
+          </MemoryRouter>
+        </ThemeProvider>
+      </AuthTestProvider>
+    )
+    expect(await screen.findByText('Export file created')).toBeTruthy()
+    expect(screen.getByText(/· Expired/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Download' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }))
+    expect(await screen.findByText('012345abcdef')).toBeTruthy()
+  })
   it('retries a failed list read without executing a privacy request', async () => {
     let reads = 0
     server.use(
@@ -52,9 +115,9 @@ describe('PrivacyPage', () => {
       </AuthTestProvider>
     )
     await screen.findByText('List could not be loaded')
-    expect(screen.queryByText('No privacy requests recorded.')).toBeNull()
+    expect(screen.queryByText('No privacy requests found')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
-    await screen.findByText('No privacy requests recorded.')
+    await screen.findByText('No privacy requests found')
     expect(reads).toBe(2)
     expect(screen.queryByRole('dialog')).toBeNull()
   })
@@ -79,7 +142,7 @@ describe('PrivacyPage', () => {
     )
     expect(screen.getByRole('dialog').contains(guidance)).toBe(true)
     expect(heading.parentElement?.contains(guidance)).toBe(false)
-    expect(await screen.findByText('No privacy requests recorded.')).toBeTruthy()
+    expect(await screen.findByText('No privacy requests found')).toBeTruthy()
   })
   it.each(['email', 'shipping_address'] as const)(
     'blocks incomplete correction input then submits the exact verified correction once and reads once (%s)',
@@ -127,13 +190,19 @@ describe('PrivacyPage', () => {
       )
       await waitFor(() => expect(reads).toBe(1))
       fireEvent.click(screen.getByRole('button', { name: 'Record verified request' }))
-      fireEvent.change(screen.getByLabelText('Verified subject email'), {
+      fireEvent.change(screen.getByLabelText('Verified customer email'), {
         target: { value: 'subject@example.test' },
       })
-      fireEvent.mouseDown(screen.getByLabelText('Request type'))
-      fireEvent.click((await screen.findAllByText('correction')).at(-1)!)
+      fireEvent.mouseDown(within(screen.getByRole('dialog')).getByLabelText('Request type'))
+      fireEvent.click((await screen.findAllByText('Correct personal data')).at(-1)!)
       fireEvent.mouseDown(await screen.findByLabelText('Correction field'))
-      fireEvent.click((await screen.findAllByText(correctionField, { exact: true })).at(-1)!)
+      fireEvent.click(
+        (
+          await screen.findAllByText(correctionField === 'email' ? 'Email' : 'Shipping address', {
+            exact: true,
+          })
+        ).at(-1)!
+      )
       fireEvent.change(screen.getByLabelText('Verification and action reason'), {
         target: { value: 'Verified signed correction request' },
       })
@@ -146,6 +215,7 @@ describe('PrivacyPage', () => {
         target: { value: requestedValue },
       })
       fireEvent.click(screen.getByRole('button', { name: 'Confirm and execute' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Details' }))
       expect(await screen.findByText(completed.subjectReference)).toBeTruthy()
       expect(payload).toEqual({
         confirm: true,
@@ -179,11 +249,18 @@ describe('PrivacyPage', () => {
         </AuthTestProvider>
       )
       fireEvent.click(screen.getByRole('button', { name: 'Record verified request' }))
-      fireEvent.change(screen.getByLabelText('Verified subject email'), {
+      fireEvent.change(screen.getByLabelText('Verified customer email'), {
         target: { value: 'subject@example.test' },
       })
-      fireEvent.mouseDown(screen.getByLabelText('Request type'))
-      fireEvent.click((await screen.findAllByText(type, { exact: true })).at(-1)!)
+      fireEvent.mouseDown(within(screen.getByRole('dialog')).getByLabelText('Request type'))
+      fireEvent.click(
+        (
+          await screen.findAllByText(
+            type === 'access' ? 'Access personal data' : 'Delete personal data',
+            { exact: true }
+          )
+        ).at(-1)!
+      )
       fireEvent.change(screen.getByLabelText('Verification and action reason'), {
         target: { value: 'Verified subject request' },
       })

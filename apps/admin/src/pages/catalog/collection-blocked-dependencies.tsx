@@ -1,5 +1,6 @@
 import React from 'react'
 import { Alert, Button, List } from 'antd'
+import { withAppBasePath } from '../../shared/utils/app-base'
 import { useI18n } from '../../shared/contexts/i18n-context'
 
 void React
@@ -7,6 +8,8 @@ void React
 export type CollectionBacklink = {
   fieldPath: string
   href?: string
+  placement?: 'header' | 'footer'
+  itemLabel?: string
   id: string
   type: string
   version: number
@@ -27,6 +30,7 @@ export const CollectionBlockedDependencies = ({
       description={
         <List
           size="small"
+          rowKey={(item) => JSON.stringify([item.id, item.version, item.fieldPath])}
           dataSource={backlinks}
           renderItem={(item) => (
             <List.Item
@@ -36,7 +40,9 @@ export const CollectionBlockedDependencies = ({
                       <Button
                         key="repair"
                         type="link"
-                        href={item.href}
+                        href={withAppBasePath(
+                          item.placement ? item.href : '/storefront/navigation'
+                        )}
                         target="_blank"
                         rel="noopener noreferrer"
                       >
@@ -46,7 +52,19 @@ export const CollectionBlockedDependencies = ({
                   : undefined
               }
             >
-              {item.type} · {item.id} · v{item.version} · {item.fieldPath}
+              {[
+                t(
+                  item.placement
+                    ? item.placement === 'footer'
+                      ? 'Footer menu'
+                      : 'Header menu'
+                    : 'Navigation menus'
+                ),
+                item.itemLabel,
+                t('Version {version}', { version: item.version }),
+              ]
+                .filter(Boolean)
+                .join(' · ')}
             </List.Item>
           )}
         />

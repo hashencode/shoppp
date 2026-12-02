@@ -86,11 +86,11 @@ const commerceRoutes: TemplateRoute[] = [
   {
     key: 'order-detail',
     path: '/orders/:reference',
-    title: 'Order',
+    title: 'Order details',
     icon: createElement(ShoppingCartOutlined),
     permission: 'orders.read',
     inMenu: false,
-    breadcrumb: ['Orders', 'Order'],
+    breadcrumb: ['Orders', 'Order details'],
     component: () =>
       lazyPage(() =>
         import('../pages/orders/order-detail').then((m) => ({
@@ -164,11 +164,11 @@ const commerceRoutes: TemplateRoute[] = [
   {
     key: 'catalog-collection-form',
     path: '/catalog/collections/form',
-    title: 'Collection',
+    title: 'Collection form',
     icon: createElement(FormOutlined),
     permission: 'catalog.read',
     inMenu: false,
-    breadcrumb: ['Products', 'Product collections', 'Collection'],
+    breadcrumb: ['Products', 'Product collections', 'Collection form'],
     component: () =>
       lazyPage(() =>
         import('../pages/catalog/collection-form-page').then((m) => ({
@@ -227,11 +227,11 @@ const commerceRoutes: TemplateRoute[] = [
   {
     key: 'content-page-form',
     path: '/content/pages/form',
-    title: 'Page',
+    title: 'Page form',
     icon: createElement(FormOutlined),
     permission: 'content.read',
     inMenu: false,
-    breadcrumb: ['Content', 'Pages', 'Page'],
+    breadcrumb: ['Content', 'Pages', 'Page form'],
     component: () =>
       lazyPage(() =>
         import('../pages/content/page-editor-page').then((m) => ({ default: m.PageEditorPage }))
@@ -256,11 +256,11 @@ const commerceRoutes: TemplateRoute[] = [
   {
     key: 'content-article-form',
     path: '/content/articles/form',
-    title: 'Article',
+    title: 'Article form',
     icon: createElement(FormOutlined),
     permission: 'content.read',
     inMenu: false,
-    breadcrumb: ['Content', 'Articles', 'Article'],
+    breadcrumb: ['Content', 'Articles', 'Article form'],
     component: () =>
       lazyPage(() =>
         import('../pages/content/article-editor-page').then((m) => ({
@@ -441,11 +441,11 @@ const commerceRoutes: TemplateRoute[] = [
   {
     key: 'iam-user-detail',
     path: '/access/users/:id',
-    title: 'User access',
+    title: 'Staff details',
     icon: createElement(TeamOutlined),
     permission: 'iam.users.read',
     inMenu: false,
-    breadcrumb: ['Staff and system', 'Staff', 'User access'],
+    breadcrumb: ['Staff and system', 'Staff', 'Staff details'],
     component: () =>
       lazyPage(() =>
         import('../pages/iam/user-detail-page').then((m) => ({ default: m.UserDetailPage }))
@@ -466,11 +466,11 @@ const commerceRoutes: TemplateRoute[] = [
   {
     key: 'iam-role-detail',
     path: '/access/roles/:id',
-    title: 'Role',
+    title: 'Role details',
     icon: createElement(KeyOutlined),
     permission: 'iam.roles.read',
     inMenu: false,
-    breadcrumb: ['Staff and system', 'Roles and permissions', 'Role'],
+    breadcrumb: ['Staff and system', 'Roles and permissions', 'Role details'],
     component: () =>
       lazyPage(() =>
         import('../pages/iam/role-detail-page').then((m) => ({ default: m.RoleDetailPage }))

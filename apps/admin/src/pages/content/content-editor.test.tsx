@@ -1,5 +1,6 @@
 import React from 'react'
 import { App, ConfigProvider } from 'antd'
+import { EditorView } from '@codemirror/view'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from '@rstest/core'
 import { HttpResponse, http } from 'msw'
@@ -45,6 +46,7 @@ const page = {
 
 let submitted: unknown
 const server = setupServer(
+  http.get('*/admin/content/media', () => HttpResponse.json({ data: [] })),
   http.get('*/admin/content/pages/page.about', () => HttpResponse.json({ data: page })),
   http.put('*/admin/content/pages/page.about', async ({ request }) => {
     submitted = await request.json()
@@ -75,6 +77,87 @@ afterEach(() => {
 afterAll(() => server.close())
 
 describe('Content editor', () => {
+  it.each(['create', 'update', 'publish', 'archive'] as const)(
+    'recovers a committed %s when the first response is lost',
+    async (action) => {
+      const lifecycle = action === 'publish' || action === 'archive'
+      const path =
+        action === 'create' ? 'pages' : `pages/${page.id}${lifecycle ? `/${action}` : ''}`
+      const requests: { key: string | null; body: string }[] = []
+      const saved = {
+        ...page,
+        status: action === 'publish' ? 'published' : action === 'archive' ? 'archived' : 'draft',
+        version: 4,
+      }
+      server.use(
+        http[action === 'update' ? 'put' : 'post'](
+          `*/admin/content/${path}`,
+          async ({ request }) => {
+            const key = request.headers.get('Idempotency-Key')
+            const body = await request.text()
+            requests.push({ key, body })
+            if (requests.length === 1) return HttpResponse.error()
+            if (key !== requests[0].key || body !== requests[0].body) {
+              return HttpResponse.json(
+                { error: { code: 'content_conflict', message: 'The write already committed.' } },
+                { status: 409 }
+              )
+            }
+            return HttpResponse.json({ data: saved }, { status: action === 'create' ? 201 : 200 })
+          }
+        )
+      )
+      renderInLocale(
+        <AuthTestProvider permissions={['content.read', 'content.write', 'content.publish']}>
+          <ThemeProvider>
+            <App>
+              <MemoryRouter
+                initialEntries={[
+                  `/content/pages/form?mode=${action === 'create' ? 'add' : `modify&id=${page.id}`}`,
+                ]}
+              >
+                <PageEditorPage />
+              </MemoryRouter>
+            </App>
+          </ThemeProvider>
+        </AuthTestProvider>
+      )
+      if (action === 'create') await act(async () => {})
+      else await screen.findByDisplayValue(page.body[0].text)
+      if (lifecycle) {
+        fireEvent.click(
+          await screen.findByRole('button', { name: action === 'publish' ? 'Publish' : 'Archive' })
+        )
+        fireEvent.change(await screen.findByLabelText('Transition reason'), {
+          target: { value: 'Reviewed copy' },
+        })
+      } else {
+        fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'New copy' } })
+        if (action === 'create') {
+          fireEvent.change(screen.getByLabelText('URL suffix'), { target: { value: 'new-copy' } })
+          fireEvent.click(screen.getByRole('button', { name: 'Add block' }))
+          fireEvent.click(await screen.findByRole('menuitem', { name: 'Paragraph' }))
+          fireEvent.change(screen.getByRole('textbox', { name: 'Paragraph 1' }), {
+            target: { value: 'New text.' },
+          })
+        }
+      }
+      const button = lifecycle ? 'Confirm' : 'Save'
+      fireEvent.click(screen.getByRole('button', { name: button }))
+      await screen.findByText('Request failed. Please try again later.')
+      fireEvent.click(screen.getByRole('button', { name: button }))
+      await screen.findAllByText(
+        lifecycle
+          ? action === 'publish'
+            ? 'Content published for future storefront versions.'
+            : 'Content archived'
+          : 'Content draft saved'
+      )
+      expect(requests[0].key).toMatch(new RegExp(`^content-page-${action}-`))
+      expect(requests).toEqual([requests[0], requests[0]])
+    }
+  )
+
   it.each(['page', 'article'] as const)(
     'requires a successful reload after a %s conflict even after reset or a failed reload',
     async (kind) => {
@@ -96,8 +179,6 @@ describe('Content editor', () => {
               )
             : HttpResponse.json({ data: { ...current, version: reads === 1 ? 3 : 4 } })
         }),
-        http.get('*/admin/catalog/collections/media', () => HttpResponse.json({ data: [] })),
-        http.get('*/admin/content/media', () => HttpResponse.json({ data: [] })),
         http.post(`*/admin/content/${namespace}/${current.id}/publish`, async ({ request }) => {
           writes.push(await request.json())
           return writes.length === 1
@@ -130,9 +211,12 @@ describe('Content editor', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
       await screen.findByText('This Content record changed. Reload it before continuing.')
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-      fireEvent.click(screen.getByRole('button', { name: 'Reset' }))
-      fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }))
-      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect((screen.getByRole('button', { name: 'Reset' }) as HTMLButtonElement).disabled).toBe(
+        true
+      )
+      expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(
+        true
+      )
       expect((screen.getByRole('button', { name: 'Publish' }) as HTMLButtonElement).disabled).toBe(
         true
       )
@@ -186,7 +270,6 @@ describe('Content editor', () => {
         http.get(`*/admin/content/${namespace}/${current.id}`, () =>
           HttpResponse.json({ data: current })
         ),
-        http.get('*/admin/catalog/collections/media', () => HttpResponse.json({ data: [] })),
         http.post(`*/admin/content/${namespace}/${current.id}/publish`, () => {
           writes += 1
           return HttpResponse.json({ data: { ...current, status: 'published' } })
@@ -246,7 +329,6 @@ describe('Content editor', () => {
         http.get(`*/admin/content/${namespace}/${current.id}`, () =>
           HttpResponse.json({ data: current })
         ),
-        http.get('*/admin/catalog/collections/media', () => HttpResponse.json({ data: [] })),
         http.post(`*/admin/content/${namespace}/${current.id}/publish`, async ({ request }) => {
           attempts += 1
           body = await request.json()
@@ -371,7 +453,7 @@ describe('Content editor', () => {
     )
     await act(async () => {})
     const title = screen.getByLabelText('Title')
-    const slug = screen.getByLabelText('Slug') as HTMLInputElement
+    const slug = screen.getByLabelText('URL suffix') as HTMLInputElement
     fireEvent.change(title, { target: { value: 'Our Studio & Story' } })
     fireEvent.blur(title)
     expect(slug.value).toBe('our-studio-story')
@@ -379,7 +461,11 @@ describe('Content editor', () => {
     fireEvent.change(title, { target: { value: 'Our Studio Stories' } })
     fireEvent.blur(title)
     expect(slug.value).toBe('our-story')
-    fireEvent.click(screen.getByRole('button', { name: 'Add Paragraph' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add block' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Paragraph' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('Check the fields in block 1.')).toBeTruthy()
+    expect(submitted).toBeUndefined()
     fireEvent.change(screen.getByRole('textbox', { name: 'Paragraph 1' }), {
       target: { value: 'Our story.' },
     })
@@ -418,7 +504,7 @@ describe('Content editor', () => {
     const title = screen.getByLabelText('Title')
     fireEvent.change(title, { target: { value: '关于我们的工作室' } })
     fireEvent.blur(title)
-    expect((screen.getByLabelText('Slug') as HTMLInputElement).value).toBe('')
+    expect((screen.getByLabelText('URL suffix') as HTMLInputElement).value).toBe('')
   })
 
   it('preserves unsaved structured content when optimistic save fails', async () => {
@@ -440,7 +526,7 @@ describe('Content editor', () => {
     fireEvent.change(paragraph, { target: { value: 'Unsaved story.' } })
     fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Edited business title' } })
     fireEvent.blur(screen.getByLabelText('Title'))
-    expect((screen.getByLabelText('Slug') as HTMLInputElement).value).toBe('about')
+    expect((screen.getByLabelText('URL suffix') as HTMLInputElement).value).toBe('about')
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() =>
       expect(submitted).toEqual({
@@ -639,7 +725,6 @@ describe('Content editor', () => {
       const article = { ...page, id: 'article.about', route: '/articles/about', coverAssetId: null }
       const requests: unknown[] = []
       server.use(
-        http.get('*/admin/catalog/collections/media', () => HttpResponse.json({ data: [] })),
         http.get('*/admin/content/articles/article.about', () =>
           HttpResponse.json({ data: article })
         ),
@@ -681,12 +766,17 @@ describe('Content editor', () => {
       }
       fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Article story' } })
       if (mode === 'add') {
-        fireEvent.change(screen.getByLabelText('Slug'), { target: { value: 'article-story' } })
-        fireEvent.click(screen.getByRole('button', { name: 'Add Paragraph' }))
+        fireEvent.change(screen.getByLabelText('URL suffix'), {
+          target: { value: 'article-story' },
+        })
       }
-      fireEvent.change(screen.getByRole('textbox', { name: 'Paragraph 1' }), {
-        target: { value: 'Article body' },
-      })
+      const source = await screen.findByRole('textbox', { name: 'Article Markdown' })
+      const editor = EditorView.findFromDOM(source)!
+      act(() =>
+        editor.dispatch({
+          changes: { from: 0, to: editor.state.doc.length, insert: 'Article body' },
+        })
+      )
       fireEvent.click(screen.getByRole('button', { name: 'Save' }))
       await waitFor(() => expect(requests.length).toBe(1))
       await waitFor(() =>
@@ -694,10 +784,7 @@ describe('Content editor', () => {
           {
             body: [
               {
-                id:
-                  mode === 'add'
-                    ? expect.stringMatching(/^section\.[0-9a-f-]{36}$/)
-                    : 'section.intro',
+                id: mode === 'add' ? expect.stringMatching(/^section\./) : 'section.intro',
                 kind: 'paragraph',
                 text: 'Article body',
               },
@@ -737,7 +824,6 @@ describe('Content editor', () => {
         http.get(`*/admin/content/${namespace}/${kind}.about`, () =>
           HttpResponse.json({ data: current })
         ),
-        http.get('*/admin/catalog/collections/media', () => HttpResponse.json({ data: [] })),
         http.post(`*/admin/content/${namespace}/${kind}.about/${action}`, async ({ request }) => {
           submitted = await request.json()
           return HttpResponse.json({

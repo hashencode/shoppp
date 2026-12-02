@@ -134,7 +134,14 @@ describe("Product review submission and moderation", () => {
     }>();
     expect(pendingBody).toMatchObject({
       data: {
-        items: [{ id: result.data.id, displayName: validReview.displayName, status: "pending" }],
+        items: [
+          {
+            id: result.data.id,
+            displayName: validReview.displayName,
+            productName: "Review Product",
+            status: "pending",
+          },
+        ],
       },
     });
     expect(pendingBody.data.items[0]).not.toHaveProperty("consentAcceptedAt");
@@ -151,7 +158,12 @@ describe("Product review submission and moderation", () => {
     );
     expect(decision.status, JSON.stringify(await decision.clone().json())).toBe(200);
     expect(await decision.json()).toMatchObject({
-      data: { id: result.data.id, moderatedBy: "review-admin-id", status: "approved" },
+      data: {
+        id: result.data.id,
+        productName: "Review Product",
+        moderatedBy: "review-admin-id",
+        status: "approved",
+      },
     });
     expect(
       await env.DB.prepare(

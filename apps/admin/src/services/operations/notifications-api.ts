@@ -25,14 +25,15 @@ export const fetchNotificationJobs = async (
 
 export const replayNotification = async (
   id: string,
-  input: ReplayNotificationJobRequest
+  input: ReplayNotificationJobRequest,
+  idempotencyKey: string
 ): Promise<NotificationJob> => {
   const response = await apiClient.post<{ data: NotificationJob }>(
     `/admin/operations/jobs/${encodeURIComponent(id)}/replay`,
     input,
     {
       headers: {
-        'Idempotency-Key': `notification-replay-${crypto.randomUUID()}`,
+        'Idempotency-Key': idempotencyKey,
       },
     }
   )

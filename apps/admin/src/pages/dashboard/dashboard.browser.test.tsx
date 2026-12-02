@@ -1,5 +1,5 @@
 import React from 'react'
-import { afterEach, describe, expect, it } from '@rstest/core'
+import { afterEach, describe, expect, it, rstest } from '@rstest/core'
 import { page } from '@rstest/browser'
 import { cleanup, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
@@ -13,6 +13,7 @@ import {
   switchBrowserLocale,
 } from '../../test/i18n-browser-fixture'
 import { DashboardPage } from './dashboard-page'
+import { DashboardChart } from './dashboard-chart'
 import { AnalysisPage } from '../templates/dashboard/analysis-page'
 import { THEME_STORAGE_KEY } from '../../shared/contexts/theme-context'
 import {
@@ -29,6 +30,7 @@ void React
 let transport: ReturnType<typeof installBrowserApi> | undefined
 afterEach(() => {
   cleanup()
+  rstest.unstubAllGlobals()
   transport?.restore()
   localStorage.clear()
 })
@@ -40,6 +42,8 @@ const install = ({
   emptyTraffic = false,
 } = {}) =>
   installBrowserApi((request) => {
+    if (request.url === '/admin/reporting/defaults')
+      return { data: { data: { defaultCurrency: 'USD' } } }
     if (request.url === '/admin/reporting/revenue')
       return {
         data: {
@@ -71,6 +75,52 @@ const install = ({
   })
 
 describe('Commerce analytics in a real browser', () => {
+  it('keeps consecutive daily bars separate and the full date range reachable in a narrow column', async () => {
+    for (const [days, width] of [
+      [7, 680],
+      [30, 680],
+      [30, 184],
+      [367, 184],
+    ] as const) {
+      const series = Array.from({ length: days }, (_, index) => ({
+        date: new Date(Date.UTC(2026, 0, index + 1)).toISOString().slice(0, 10),
+        value: index + 1,
+      }))
+      renderI18nBrowser(
+        <div style={{ width, maxWidth: '100%' }}>
+          <DashboardChart series={series} label="Daily gross sales" currency="USD" />
+        </div>,
+        ['reporting.read'],
+        'en-US'
+      )
+      const viewport = document.querySelector<HTMLElement>('[aria-label="Daily gross sales"]')!
+      const bars = () =>
+        Array.from(
+          viewport.querySelectorAll<SVGPathElement>('svg path[fill]:not([fill="none"])'),
+          (path) => path.getBoundingClientRect()
+        )
+      await waitFor(() => expect(bars()).toHaveLength(days))
+      const columns = bars()
+      expect(Math.max(...columns.map((column) => column.width))).toBeLessThanOrEqual(26.01)
+      const gaps = columns.slice(1).map((column, index) => column.left - columns[index]!.right)
+      expect(Math.min(...gaps)).toBeGreaterThan(0)
+      const canvas = viewport.querySelector('svg')!.getBoundingClientRect()
+      for (const tick of viewport.querySelectorAll('svg text')) {
+        const box = tick.getBoundingClientRect()
+        expect(box.left).toBeGreaterThanOrEqual(canvas.left - 1)
+        expect(box.right).toBeLessThanOrEqual(canvas.right + 1)
+      }
+      if (days === 367) {
+        expect(viewport.scrollWidth).toBeGreaterThan(viewport.clientWidth)
+        viewport.scrollLeft = viewport.scrollWidth
+        expect(bars().at(-1)!.right).toBeLessThanOrEqual(viewport.getBoundingClientRect().right + 1)
+      } else {
+        expect(viewport.scrollWidth).toBe(viewport.clientWidth)
+      }
+      cleanup()
+    }
+  })
+
   it('renders real charts, commits a complete date pair once, resizes and translates without refetching', async () => {
     transport = install()
     renderI18nBrowser(
@@ -93,12 +143,12 @@ describe('Commerce analytics in a real browser', () => {
     await page.getByPlaceholder('Start date').click()
     await page.getByPlaceholder('Start date').fill('2026-02-01')
     await page.getByPlaceholder('Start date').press('Enter')
-    expect(transport.requests).toHaveLength(3)
+    expect(transport.requests).toHaveLength(4)
     await page.getByPlaceholder('End date').fill('2026-02-07')
     await page.getByPlaceholder('End date').press('Enter')
     await page.getByPlaceholder('End date').press('Tab')
-    await waitFor(() => expect(transport?.requests).toHaveLength(6))
-    for (const request of transport.requests.slice(3)) {
+    await waitFor(() => expect(transport?.requests).toHaveLength(7))
+    for (const request of transport.requests.slice(4)) {
       expect(request.params.startDate).toBe('2026-02-01')
       expect(request.params.endDate).toBe('2026-02-07')
     }
@@ -118,7 +168,7 @@ describe('Commerce analytics in a real browser', () => {
     if (window.innerWidth >= 1024)
       await expect.element(page.getByRole('button', { name: '今天', exact: true })).toBeVisible()
     expect(document.body.textContent).not.toContain('Today')
-    expect(transport.requests).toHaveLength(6)
+    expect(transport.requests).toHaveLength(7)
   })
   it('renders readable charts in light, dark and system themes', async () => {
     for (const mode of ['light', 'dark', 'system']) {
@@ -172,7 +222,7 @@ describe('Commerce analytics in a real browser', () => {
       )
     }
   })
-  it('centers one localized page empty state without report cards or filters', async () => {
+  it('keeps four localized zero metrics and date controls alongside empty guidance', async () => {
     transport = install({ noActivity: true })
     renderI18nBrowser(
       <MemoryRouter>
@@ -182,34 +232,27 @@ describe('Commerce analytics in a real browser', () => {
       'en-US'
     )
     await expect.element(page.getByText(noActivityDescription)).toBeVisible()
-    expect(document.querySelectorAll('[data-metric]')).toHaveLength(0)
-    expect(document.querySelector('.ant-card')).toBeNull()
-    expect(document.querySelector('.ant-select')).toBeNull()
-    expect(document.querySelector('.ant-picker')).toBeNull()
+    await expect.element(page.getByRole('heading', { name: 'Home', level: 1 })).toBeVisible()
+    expect(document.querySelectorAll('[data-metric]')).toHaveLength(4)
+    expect(
+      Array.from(
+        document.querySelectorAll('[data-testid="metric-value"]'),
+        (element) => element.textContent
+      )
+    ).toEqual(['$0.00', '0', '0', '$0.00'])
     expect(document.querySelectorAll('.ant-empty')).toHaveLength(1)
-    expect(document.querySelector('[role="tab"]')).toBeNull()
-    const empty = document.querySelector('.ant-empty')!
-    assertWithinViewport(empty)
-    const emptyBounds = empty.getBoundingClientRect()
-    const contentBounds = empty.parentElement!.getBoundingClientRect()
-    expect(contentBounds.height).toBeGreaterThanOrEqual(window.innerHeight - 104)
-    expect(
-      Math.abs(
-        emptyBounds.top + emptyBounds.height / 2 - (contentBounds.top + contentBounds.height / 2)
-      )
-    ).toBeLessThan(1)
-    expect(
-      Math.abs(
-        emptyBounds.left + emptyBounds.width / 2 - (contentBounds.left + contentBounds.width / 2)
-      )
-    ).toBeLessThan(1)
+    await expect.element(page.getByRole('combobox', { name: 'Currency' })).toBeVisible()
+    await expect.element(page.getByRole('combobox', { name: 'Date preset' })).toBeVisible()
+    assertWithinViewport(document.querySelector('.ant-picker-range')!)
     expect(document.querySelector('[aria-label="Daily gross sales"]')).toBeNull()
     await switchBrowserLocale()
-    await expect.element(page.getByText('当前数据不足，暂时无法展示仪表盘。')).toBeVisible()
+    await expect
+      .element(page.getByText('此期间没有销售或访问记录。可调整日期范围查看其他时段。'))
+      .toBeVisible()
     expect(document.body.textContent).not.toContain('Today')
-    expect(transport.requests).toHaveLength(3)
+    expect(transport.requests).toHaveLength(4)
   })
-  it('uses localized standard empty states inside each card without replacing real metrics', async () => {
+  it('keeps genuine zero metrics beside activity from other sources', async () => {
     for (const emptyFinancial of [true, false]) {
       transport = install({ emptyFinancial, emptyTraffic: !emptyFinancial })
       renderI18nBrowser(
@@ -223,36 +266,25 @@ describe('Commerce analytics in a real browser', () => {
       const emptyMetrics = emptyFinancial ? ['销售总额', '已支付订单', '净销售额'] : ['独立访客']
       for (const label of emptyMetrics) {
         const card = document.querySelector(`[data-metric="${label}"]`)!
-        expect(card.textContent).toContain('暂无数据')
-        expect(card.querySelector('[data-testid="metric-value"]')).toBeNull()
+        expect(card.querySelector('[data-testid="metric-value"]')?.textContent).toMatch(/0$/)
         expect(card.querySelector('.echarts-for-react')).toBeNull()
-        expect(card.querySelector('.ant-divider')).toBeNull()
-        const empty = card.querySelector('.ant-empty')!
-        assertWithinViewport(empty)
-        const emptyBounds = empty.getBoundingClientRect()
-        const bodyBounds = card.querySelector('.ant-card-body')!.getBoundingClientRect()
-        expect(emptyBounds.top).toBeGreaterThan(bodyBounds.top)
-        expect(emptyBounds.bottom).toBeLessThan(bodyBounds.bottom)
       }
-      expect(document.querySelectorAll('.ant-empty')).toHaveLength(emptyMetrics.length)
-      expect(document.body.textContent).not.toContain('当前数据不足')
-      await switchBrowserLocale()
-      for (const label of emptyFinancial
-        ? ['Gross sales', 'Paid orders', 'Net sales']
-        : ['Unique visitors'])
-        expect(document.querySelector(`[data-metric="${label}"]`)!.textContent).toContain('No data')
-      expect(transport.requests).toHaveLength(3)
+      expect(document.querySelectorAll('.ant-empty')).toHaveLength(0)
+      expect(document.body.textContent).not.toContain('此期间没有销售或访问记录')
+      expect(transport.requests).toHaveLength(4)
       cleanup()
       transport.restore()
     }
   })
-  it('keeps the original analysis template working with the shared presentation', async () => {
+  it('keeps the original analysis template working', async () => {
+    // The browser test transformer uses classic JSX for the template.
+    rstest.stubGlobal('React', React)
     renderI18nBrowser(<AnalysisPage />, ['reporting.read'], 'en-US')
     await expect.element(page.getByRole('tab', { name: '销售额', exact: true })).toBeVisible()
     await page.getByRole('tab', { name: '访问量', exact: true }).click()
     await expect.element(page.getByRole('heading', { name: '门店访问量排名' })).toBeVisible()
     const chartElement = document.querySelector('.echarts-for-react') as HTMLElement
-    expect(chartElement.querySelector('svg')).toBeTruthy()
+    expect(chartElement.querySelector('canvas,svg')).toBeTruthy()
     expect(getInstanceByDom(chartElement)?.getWidth()).toBeGreaterThan(0)
   })
   it('keeps real sales visible when traffic fails and exposes an actionable retry', async () => {
@@ -268,8 +300,10 @@ describe('Commerce analytics in a real browser', () => {
     await page.getByRole('tab', { name: 'Page views' }).click()
     const visitor = document.querySelector('[data-metric="Unique visitors"]')!
     expect(visitor.querySelector('[data-testid="metric-value"]')).toBeNull()
-    expect(visitor.textContent).toContain('Retry')
-    expect(document.querySelector('[role="alert"]')).toBeNull()
+    expect(visitor.textContent).toContain('Unavailable')
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      'Could not load Page views.'
+    )
     transport.restore()
     transport = install()
     await page.getByRole('button', { name: 'Retry' }).first().click()

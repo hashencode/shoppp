@@ -54,13 +54,14 @@ test('operator safely replays an exhausted notification', async ({ page }) => {
   })
 
   await page.goto('/operations/jobs')
-  await expect(page.getByText('notify-recovery-e2e-001')).toBeVisible()
-  await page.getByRole('button', { name: 'Replay' }).click()
+  await expect(page.getByText('ORD-NOTIFY001')).toBeVisible()
+  await expect(page.getByText('notify-recovery-e2e-001')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Retry task' }).click()
   await page.getByRole('textbox', { name: 'Reason' }).fill('Email provider configuration corrected')
-  await page.getByRole('button', { name: 'Confirm replay' }).click()
+  await page.getByRole('button', { name: 'Confirm retry' }).click()
 
-  await expect(page.getByText('Notification queued for safe replay.')).toBeVisible()
-  await expect(page.getByText('pending')).toBeVisible()
+  await expect(page.getByText('Task queued for retry.')).toBeVisible()
+  await expect(page.getByText('Queued', { exact: true })).toBeVisible()
   expect(replayBody).toEqual({
     confirm: true,
     reason: 'Email provider configuration corrected',

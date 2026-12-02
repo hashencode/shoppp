@@ -1,18 +1,19 @@
 type CurrencyFormatter = {
   divisor: number
+  fractionDigits: number
   formatter: Intl.NumberFormat
 }
 
 const currencyFormatters = new Map<string, CurrencyFormatter>()
 
-const getCurrencyFormatter = (locale: string, currency: string) => {
+export const getCurrencyFormatter = (locale: string, currency: string) => {
   const cacheKey = `${locale}:${currency}`
   const cached = currencyFormatters.get(cacheKey)
   if (cached) return cached
 
   const formatter = new Intl.NumberFormat(locale, { currency, style: 'currency' })
   const fractionDigits = formatter.resolvedOptions().maximumFractionDigits ?? 2
-  const entry = { divisor: 10 ** fractionDigits, formatter }
+  const entry = { divisor: 10 ** fractionDigits, fractionDigits, formatter }
   currencyFormatters.set(cacheKey, entry)
   return entry
 }

@@ -261,17 +261,7 @@ export const NavigationTree = ({
           }}
         />
       ) : (
-        <Empty
-          image={Empty.PRESENTED_IMAGE_SIMPLE}
-          description={
-            <div className="space-y-1">
-              <div>{t('No optional menu items')}</div>
-              <Typography.Text type="secondary">
-                {t('Add an item to show this optional Navigation region.')}
-              </Typography.Text>
-            </div>
-          }
-        />
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('No menu items yet.')} />
       )}
     </section>
   )

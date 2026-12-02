@@ -2,6 +2,7 @@ import type { Context } from "hono";
 
 import { collectionSeoSchema, type CollectionWriteRequest } from "@shoppp/contracts";
 
+import { currentProductNameSql, publishedProductRevisionJoinSql } from "./product-display";
 import type { ApiEnvironment } from "../http/context";
 import { ApiError } from "../http/errors";
 import { prepareAuditEvent } from "../iam/audit";
@@ -9,7 +10,6 @@ import { actorTypeForPrincipal } from "../iam/permissions";
 import {
   filterStorefrontBacklinks,
   findCollectionBacklinks,
-  type StorefrontBacklinkDiagnostic,
 } from "../storefront-control/backlinks";
 
 type CatalogContext = Context<ApiEnvironment>;
@@ -42,9 +42,10 @@ async function memberships(db: D1Database, id: string, version: number) {
   return (
     await db
       .prepare(
-        `SELECT p.id, p.name, p.slug, cm.position
+        `SELECT p.id, ${currentProductNameSql} AS name, p.slug, cm.position
            FROM collection_memberships cm
            JOIN products p ON p.id = cm.product_id
+           ${publishedProductRevisionJoinSql}
           WHERE cm.collection_id = ? AND cm.collection_version = ?
           ORDER BY cm.position`,
       )
@@ -177,12 +178,13 @@ export async function listCollections(
   const pageIds = JSON.stringify(rows.results.map(({ collection_id }) => collection_id));
   const [memberRows, releaseRows] = await Promise.all([
     context.env.DB.prepare(
-      `SELECT cm.collection_id, cm.collection_version, p.id, p.name, p.slug, cm.position
+      `SELECT cm.collection_id, cm.collection_version, p.id, ${currentProductNameSql} AS name, p.slug, cm.position
            FROM json_each(?) page
            JOIN collection_memberships cm
              ON cm.collection_id = json_extract(page.value, '$.id')
             AND cm.collection_version = json_extract(page.value, '$.version')
            JOIN products p ON p.id = cm.product_id
+           ${publishedProductRevisionJoinSql}
           ORDER BY cm.collection_id, cm.position`,
     )
       .bind(pageKeys)
@@ -331,13 +333,15 @@ async function legacyRedirects(db: D1Database): Promise<Array<{ from: string; to
 
 function visibleBacklinks(
   context: CatalogContext,
-  diagnostics: readonly StorefrontBacklinkDiagnostic[],
+  diagnostics: Awaited<ReturnType<typeof findCollectionBacklinks>>,
 ) {
   return filterStorefrontBacklinks(diagnostics, context.get("principal").permissions).map(
     (diagnostic) => ({
       environment: diagnostic.environment,
       fieldPath: `items.${diagnostic.sourceItemId}.target`,
-      href: `/storefront/navigation/${encodeURIComponent(diagnostic.sourceId)}`,
+      href: `/storefront/navigation?placement=${diagnostic.placement}`,
+      itemLabel: diagnostic.itemLabel,
+      placement: diagnostic.placement,
       id: diagnostic.sourceId,
       type: "navigation-menu" as const,
       version: diagnostic.sourceVersion,

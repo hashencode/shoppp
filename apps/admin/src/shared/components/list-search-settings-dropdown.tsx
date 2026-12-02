@@ -10,6 +10,7 @@ import { useI18n } from '../contexts/i18n-context'
 void React
 
 type SearchSettingsDropdownProps = {
+  extraContent?: React.ReactNode
   compactLayout?: {
     enabled: boolean
     onChange: (enabled: boolean) => void
@@ -36,7 +37,10 @@ const buildIndicatorLabel = (
   </span>
 )
 
-export const ListSearchSettingsDropdown = ({ compactLayout }: SearchSettingsDropdownProps) => {
+export const ListSearchSettingsDropdown = ({
+  compactLayout,
+  extraContent,
+}: SearchSettingsDropdownProps) => {
   const { message } = App.useApp()
   const { token } = theme.useToken()
   const { t } = useI18n()
@@ -93,6 +97,17 @@ export const ListSearchSettingsDropdown = ({ compactLayout }: SearchSettingsDrop
 
   return (
     <Dropdown
+      forceRender={Boolean(extraContent)}
+      popupRender={
+        extraContent
+          ? (menu) => (
+              <div className="min-w-64 rounded-lg bg-[var(--surface-base)] p-1 shadow-lg">
+                {menu}
+                <div className="px-3 py-2">{extraContent}</div>
+              </div>
+            )
+          : undefined
+      }
       menu={{
         items: menuItems,
         onClick: handleMenuClick,

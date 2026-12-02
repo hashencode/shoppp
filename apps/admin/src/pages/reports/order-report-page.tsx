@@ -1,21 +1,24 @@
-import type { ReportExport, ReportOrderRow, ReportingQuery } from '@shoppp/contracts'
+import type { ReportExport, ReportExportRequest, ReportOrderRow } from '@shoppp/contracts'
 import { InfoCircleOutlined } from '@ant-design/icons'
-import { Alert, App, Button, Form, Input, Modal, Table, Tag, Tooltip } from 'antd'
+import { Alert, App, Button, Form, Input, Modal, Select, Table, Tag, Tooltip } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
-import dayjs from 'dayjs'
+import dayjs, { type Dayjs } from 'dayjs'
 import utc from 'dayjs/plugin/utc'
-import React, { useMemo, useState } from 'react'
+import React, { useMemo, useRef, useState } from 'react'
 
 import { hasPermission } from '../../infrastructure/auth/permissions'
 import { useAuth } from '../../infrastructure/auth/use-auth'
 import {
   createReportExport,
+  fetchReportExport,
   fetchReportOrders,
   reportExportDownloadUrl,
   type ReportOrderFilters,
 } from '../../services/reporting/api'
-import { useCurrentTranslate, useI18n } from '../../shared/contexts/i18n-context'
-import { useLocalizedApiError } from '../../shared/i18n/api-error'
+import { reportCurrencyOptions } from '../../services/reporting/currencies'
+import { useI18n } from '../../shared/contexts/i18n-context'
+import { useFormDialog } from '../../shared/hooks/use-form-dialog'
+import { localizeApiError, useLocalizedApiError } from '../../shared/i18n/api-error'
 import { formatMinorCurrency } from '../../shared/i18n/format-currency'
 import {
   StandardListPageRecipe,
@@ -28,14 +31,17 @@ import {
   resolveDefaultTimeZone,
 } from '../../shared/utils/time-zones'
 
-import { useFormDialog } from '../../shared/hooks/use-form-dialog'
+import { reportDateRangeClassNames } from './report-date-range-layout'
 
 void React
 dayjs.extend(utc)
 
-const REPORT_CURRENCIES = ['USD', 'EUR', 'GBP', 'CAD', 'AUD', 'JPY'] as const
-
-type ReportFilterValues = ReportingQuery & { query?: string }
+type ReportFilterValues = {
+  query?: string
+  currency: string
+  timeZone: string
+  dates: [Dayjs, Dayjs]
+}
 type ReportListResponse = Awaited<ReturnType<typeof fetchReportOrders>>
 
 const buildReportRequestFilters = ({
@@ -68,20 +74,21 @@ const parseEntryQuery = (): ReportFilterValues => {
   const endDate = params.get('endDate')
   const timeZone = params.get('timeZone')
 
+  const today = dayjs().startOf('day')
+  const start = isDateOnly(startDate) ? dayjs(startDate) : today.subtract(29, 'day')
+  const end = isDateOnly(endDate) ? dayjs(endDate) : today
+  const days = end.diff(start, 'day')
   return {
-    currency: REPORT_CURRENCIES.includes(currency as (typeof REPORT_CURRENCIES)[number])
-      ? currency!
-      : 'USD',
-    startDate: isDateOnly(startDate) ? startDate : dayjs().subtract(29, 'day').format('YYYY-MM-DD'),
-    endDate: isDateOnly(endDate) ? endDate : dayjs().format('YYYY-MM-DD'),
+    currency: reportCurrencyOptions.find(({ value }) => value === currency)?.value ?? 'USD',
+    dates: days >= 0 && days <= 366 ? [start, end] : [today.subtract(29, 'day'), today],
     timeZone: isValidTimeZone(timeZone) ? timeZone : resolveDefaultTimeZone(),
   }
 }
 
 const toFilters = (values: ReportFilterValues): ReportOrderFilters => ({
   currency: values.currency,
-  startDate: values.startDate,
-  endDate: values.endDate,
+  startDate: values.dates[0].format('YYYY-MM-DD'),
+  endDate: values.dates[1].format('YYYY-MM-DD'),
   timeZone: values.timeZone,
   query: values.query?.trim() || undefined,
 })
@@ -147,34 +154,34 @@ const ReportExportAction = ({
 }) => {
   const { message } = App.useApp()
   const { t } = useI18n()
-  const translateNow = useCurrentTranslate()
   const localizeError = useLocalizedApiError()
   const [open, setOpen] = useState(false)
   const [form] = Form.useForm<{ reason: string }>()
+  const attempt = useRef<{ body: string; key: string } | null>(null)
   const exportDialog = useFormDialog({ open, form, onClose: () => setOpen(false) })
 
   const submitExport = async ({ reason }: { reason: string }) => {
-
     try {
-      const created = await createReportExport({
+      const input: ReportExportRequest = {
         currency: appliedFilters.currency,
         startDate: appliedFilters.startDate,
         endDate: appliedFilters.endDate,
         timeZone: appliedFilters.timeZone,
         ...(appliedFilters.query ? { query: appliedFilters.query } : {}),
         confirm: true,
-        reason,
-      })
+        reason: reason.trim(),
+      }
+      const body = JSON.stringify(input)
+      if (attempt.current?.body !== body) {
+        attempt.current = { body, key: `report-export-${crypto.randomUUID()}` }
+      }
+      const created = await createReportExport(input, attempt.current.key)
       if (!exportDialog.isCurrent()) return
+      attempt.current = null
       onCreated(created)
       exportDialog.complete()
-      void message.success(
-        created.status === 'ready'
-          ? translateNow('Report export is ready.')
-          : translateNow('Report export is being prepared in the background.')
-      )
     } catch (error) {
-      void message.error(localizeError(error))
+      if (exportDialog.isCurrent()) void message.error(localizeError(error))
     }
   }
 
@@ -203,7 +210,7 @@ const ReportExportAction = ({
         <Alert
           className="mb-4"
           type="warning"
-          message={t(
+          title={t(
             'The CSV contains customer email addresses. Access is audited and expires after 24 hours.'
           )}
         />
@@ -216,9 +223,17 @@ const ReportExportAction = ({
           <Form.Item
             name="reason"
             label={t('Reason')}
-            rules={[{ min: 3, required: true, message: t('Enter an export reason.') }]}
+            rules={[
+              {
+                min: 3,
+                max: 500,
+                required: true,
+                transform: (value: string) => value?.trim(),
+                message: t('Enter 3–500 characters'),
+              },
+            ]}
           >
-            <Input.TextArea aria-label={t('Export reason')} rows={3} />
+            <Input.TextArea aria-label={t('Export reason')} maxLength={500} rows={3} />
           </Form.Item>
         </Form>
       </Modal>
@@ -226,10 +241,59 @@ const ReportExportAction = ({
   )
 }
 
+const exportStatusMessage: Record<ReportExport['status'], string> = {
+  pending: 'Report export is being prepared in the background.',
+  processing: 'Report export is being prepared in the background.',
+  ready: 'Report export is ready.',
+  expired: 'Report export expired. Export again to download.',
+  failed: 'Report export failed. Try exporting again.',
+}
+
+function ReportExportResult({ initialExport }: { initialExport: ReportExport }) {
+  const { t } = useI18n()
+  const localizeError = useLocalizedApiError()
+  const [record, setRecord] = useState(initialExport)
+  const [checking, setChecking] = useState(false)
+  const [error, setError] = useState<unknown>(null)
+  const pending = record.status === 'pending' || record.status === 'processing'
+  const ready = record.status === 'ready'
+  const checkStatus = async () => {
+    setChecking(true)
+    try {
+      setRecord(await fetchReportExport(record.id))
+      setError(null)
+    } catch (cause) {
+      setError(cause)
+    } finally {
+      setChecking(false)
+    }
+  }
+  return (
+    <Alert
+      type={error || record.status === 'failed' ? 'error' : ready ? 'success' : 'info'}
+      showIcon
+      title={error ? localizeError(error) : t(exportStatusMessage[record.status])}
+      action={
+        pending ? (
+          <Button onClick={() => void checkStatus()} loading={checking}>
+            {t('Check export status')}
+          </Button>
+        ) : undefined
+      }
+      description={
+        ready ? (
+          <a href={reportExportDownloadUrl(record.id)}>
+            {t('Download export ({count} rows)', { count: record.rowCount ?? 0 })}
+          </a>
+        ) : undefined
+      }
+    />
+  )
+}
+
 export const OrderReportPage = () => {
   const { role, permissions } = useAuth()
   const { locale, t } = useI18n()
-  const localizeError = useLocalizedApiError()
   const [entryBaseline] = useState<ReportFilterValues>(parseEntryQuery)
   const [reportExport, setReportExport] = useState<ReportExport | null>(null)
   const canExport = hasPermission(role, 'reporting.export', permissions)
@@ -250,30 +314,30 @@ export const OrderReportPage = () => {
         type: 'select',
         name: 'currency',
         label: t('Currency'),
-        options: REPORT_CURRENCIES.map((value) => ({ label: value, value })),
-        selectProps: { 'aria-label': t('Report currency') },
+        colProps: { xl: 4 },
+        options: reportCurrencyOptions,
+        selectProps: { 'aria-label': t('Report currency'), showSearch: true },
       },
       {
-        type: 'select',
-        name: 'timeZone',
-        label: t('Time zone'),
-        options: getTimeZoneOptions(entryBaseline.timeZone),
-        selectProps: { 'aria-label': t('Report time zone'), showSearch: true },
-      },
-      {
-        type: 'input',
-        name: 'startDate',
-        label: t('Start date'),
-        inputProps: { 'aria-label': t('Report start date'), type: 'date' },
-      },
-      {
-        type: 'input',
-        name: 'endDate',
-        label: t('End date'),
-        inputProps: { 'aria-label': t('Report end date'), type: 'date' },
+        type: 'date-range',
+        name: 'dates',
+        label: t('Date range'),
+        colProps: { xl: 8 },
+        formItemProps: {
+          labelCol: { flex: 'none' },
+          wrapperCol: { flex: 'auto' },
+          rules: [{ required: true }],
+        },
+        datePickerProps: {
+          allowClear: false,
+          classNames: reportDateRangeClassNames,
+          format: 'YYYY-MM-DD',
+          placeholder: [t('Start date'), t('End date')],
+          disabledDate: (date, { from }) => !!from && Math.abs(date.diff(from, 'day')) > 366,
+        },
       },
     ],
-    [entryBaseline.timeZone, t]
+    [t]
   )
 
   const spec = useMemo<
@@ -301,28 +365,22 @@ export const OrderReportPage = () => {
       buildRequestFilters: buildReportRequestFilters,
       request: fetchReportOrders,
       selectItems: selectReportRows,
-      mapError: (error) => new Error(localizeError(error)),
+      formatError: (error) => localizeApiError(error, t),
       filterFields,
-      renderBetweenFilterAndContent: reportExport ? (
-        <Alert
-          type={reportExport.status === 'ready' ? 'success' : 'info'}
-          message={t('Export {id}: {status}', {
-            id: reportExport.id,
-            status: t(reportExport.status),
-          })}
-          description={
-            reportExport.status === 'ready' ? (
-              <a href={reportExportDownloadUrl(reportExport.id)}>
-                {t('Download export ({count} rows)', { count: reportExport.rowCount ?? 0 })}
-              </a>
-            ) : (
-              t('The export expires at {time}.', {
-                time: dayjs(reportExport.expiresAt).format('YYYY-MM-DD HH:mm'),
-              })
-            )
-          }
-        />
-      ) : null,
+      searchSettingsContent: (
+        <Form.Item name="timeZone" label={t('Time zone')} layout="vertical" className="!mb-0">
+          <Select
+            aria-label={t('Report time zone')}
+            showSearch
+            options={getTimeZoneOptions(entryBaseline.timeZone)}
+            getPopupContainer={(trigger) => trigger.parentElement!}
+          />
+        </Form.Item>
+      ),
+      renderBetweenFilterAndContent:
+        reportExport && canExport ? (
+          <ReportExportResult key={reportExport.id} initialExport={reportExport} />
+        ) : null,
       toolbarExtra: ({ appliedFilters }) =>
         canExport ? (
           <ReportExportAction appliedFilters={appliedFilters} onCreated={setReportExport} />
@@ -379,12 +437,14 @@ export const OrderReportPage = () => {
         />
       ),
       stateCopy: {
+        loadingTitle: t('Loading revenue report…'),
+        partialTitle: t('Refresh failed. Showing previously loaded data.'),
         errorTitle: t('List could not be loaded'),
         emptyTitle: t('No order events match this reporting window.'),
         emptyDescription: t('No order events match this reporting window.'),
       },
     }),
-    [canExport, entryBaseline, filterFields, locale, localizeError, reportExport, t]
+    [canExport, entryBaseline, filterFields, locale, reportExport, t]
   )
 
   return <StandardListPageRecipe spec={spec} />

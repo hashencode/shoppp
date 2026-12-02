@@ -6,7 +6,7 @@ topic: shoppp-product-master-plan
 execution: knowledge-work
 plan_role: product-master
 current_plan: 2026-11-27-2307-refactor-admin-conformance-and-theme-editor-rebuild-plan.md
-current_unit: ADM-C-B2
+current_unit: ADM-C-B5
 ---
 
 # Shoppp Product Master Plan
@@ -46,8 +46,8 @@ template-specific repair does not change product membership or candidate scope b
 ## Current execution pointer
 
 - **Active product plan:** [后台规范对齐与主题编辑器重做](2026-11-27-2307-refactor-admin-conformance-and-theme-editor-rebuild-plan.md) — code；含 ADM-C（后台规范同步与页面重做）与 THEME-E2（主题编辑器重做）。
-- **Current unit:** ADM-C B2 — 商品列表与商品表单已本地验证。
-- **Next action:** 进入 B2 商品系列列表与表单，核对查看和编辑入口，以及从商品进入并返回的路径。
+- **Current unit:** ADM-C B5 — 员工与系统。
+- **Next action:** 用户核对 B5 员工与系统截图，确认后进入 B6 首页与开店清单。
 - **Blockers:** 无。REL 的 Pre-DC / Candidate / DC / PG 按用户 2026-11-27 决定暂停，候选未冻结。
 - **Tail ownership:** 当前计划拥有本地实现与本地验证；完成后回交 REL，由 REL 继续拥有候选资格、DC/PG 与真实环境交付。
 

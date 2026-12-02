@@ -3,6 +3,7 @@ import { assertInventoryAdjustment } from "@shoppp/domain";
 import type { Context } from "hono";
 import * as z from "zod";
 
+import { currentProductNameSql, publishedProductRevisionJoinSql } from "../catalog/product-display";
 import type { ApiEnvironment } from "../http/context";
 import { ApiError } from "../http/errors";
 import { recordAuditEvent } from "../iam/audit";
@@ -51,8 +52,11 @@ function parseListQuery(context: Context<ApiEnvironment>) {
 
 export async function listInventory(context: Context<ApiEnvironment>) {
   const input = parseListQuery(context);
+  const source = `FROM inventory_items i
+       JOIN product_variants v ON v.id = i.variant_id
+       JOIN products p ON p.id = v.product_id`;
   const where = input.query
-    ? "WHERE p.name LIKE ? ESCAPE '\\' OR v.title LIKE ? ESCAPE '\\' OR v.sku LIKE ? ESCAPE '\\'"
+    ? `WHERE ${currentProductNameSql} LIKE ? ESCAPE '\\' OR v.title LIKE ? ESCAPE '\\' OR v.sku LIKE ? ESCAPE '\\'`
     : "";
   const escapedQuery = input.query
     ?.replaceAll("\\", "\\\\")
@@ -60,18 +64,14 @@ export async function listInventory(context: Context<ApiEnvironment>) {
     .replaceAll("_", "\\_");
   const search = escapedQuery ? `%${escapedQuery}%` : undefined;
   const count = await context.env.DB.prepare(
-    `SELECT COUNT(*) AS total
-       FROM inventory_items i
-       JOIN product_variants v ON v.id = i.variant_id
-       JOIN products p ON p.id = v.product_id
-       ${where}`,
+    `SELECT COUNT(*) AS total ${source} ${search ? publishedProductRevisionJoinSql : ""} ${where}`,
   )
     .bind(...(search ? [search, search, search] : []))
     .first<{ total: number }>();
   const rows = await context.env.DB.prepare(
     `SELECT i.variant_id, i.warehouse_id, i.on_hand_quantity, i.reserved_quantity,
             i.backordered_quantity, i.oversell_limit,
-            p.name AS product_name, v.title AS variant_name, v.sku,
+            ${currentProductNameSql} AS product_name, v.title AS variant_name, v.sku,
             w.name AS warehouse_name,
             COALESCE((
               SELECT SUM(sl.quantity_delta)
@@ -80,12 +80,11 @@ export async function listInventory(context: Context<ApiEnvironment>) {
                  AND sl.warehouse_id = i.warehouse_id
                  AND sl.reference_type = 'manual_adjustment'
             ), 0) AS adjusted_quantity
-       FROM inventory_items i
-       JOIN product_variants v ON v.id = i.variant_id
-       JOIN products p ON p.id = v.product_id
+       ${source}
+       ${publishedProductRevisionJoinSql}
        JOIN warehouses w ON w.id = i.warehouse_id
        ${where}
-       ORDER BY p.name, v.sku, i.warehouse_id
+       ORDER BY product_name, v.sku, i.warehouse_id
        LIMIT ? OFFSET ?`,
   )
     .bind(

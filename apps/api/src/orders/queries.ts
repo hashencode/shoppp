@@ -19,6 +19,7 @@ const listQuerySchema = z.object({
     .enum(["pending", "authorized", "paid", "failed", "canceled", "partially_refunded", "refunded"])
     .optional(),
   query: z.string().trim().max(160).optional(),
+  queue: z.literal("fulfillment").optional(),
 });
 
 interface OrderRow {
@@ -45,6 +46,7 @@ function parseListQuery(context: Context<ApiEnvironment>) {
     pageSize: context.req.query("pageSize"),
     paymentStatus: context.req.query("paymentStatus"),
     query: context.req.query("query"),
+    queue: context.req.query("queue"),
   });
   if (!parsed.success) {
     throw new ApiError(422, "validation_failed", "Order filters are invalid.", parsed.error.issues);
@@ -60,6 +62,13 @@ export async function listOrders(context: Context<ApiEnvironment>) {
   const input = parseListQuery(context);
   const conditions: string[] = [];
   const bindings: unknown[] = [];
+  if (input.queue === "fulfillment") {
+    conditions.push(
+      "payment_status IN ('paid', 'partially_refunded')",
+      "order_status <> 'canceled'",
+      "fulfillment_status IN ('unfulfilled', 'picking', 'packed', 'shipped')",
+    );
+  }
   if (input.query) {
     conditions.push("(public_reference LIKE ? ESCAPE '\\' OR email LIKE ? ESCAPE '\\')");
     const search = escapedLike(input.query);
@@ -133,11 +142,11 @@ export async function getOrderDetail(
   const order = await context.env.DB.prepare(
     `SELECT id, public_reference, email, currency, subtotal_amount, discount_amount,
             shipping_amount, tax_amount, grand_total_amount, payment_status,
-            order_status, fulfillment_status, created_at
+            order_status, fulfillment_status, created_at, provider_payment_id
        FROM orders WHERE public_reference = ?`,
   )
     .bind(reference)
-    .first<OrderRow>();
+    .first<OrderRow & { provider_payment_id: string | null }>();
   if (!order) throw new ApiError(404, "order_not_found", "The order was not found.");
 
   const [lines, address, paymentEvents, fulfillmentEvents, refunds, notifications, audits, events] =
@@ -262,6 +271,8 @@ export async function getOrderDetail(
     .reduce((sum, refund) => sum + refund.amount, 0);
   const paymentApproved =
     order.payment_status === "paid" || order.payment_status === "partially_refunded";
+  const remaining = Math.max(0, order.grand_total_amount - committedRefund);
+  const refundMaximum = paymentApproved && order.provider_payment_id ? remaining : 0;
   const fulfill =
     paymentApproved && order.order_status !== "canceled"
       ? nextFulfillment(order.fulfillment_status)
@@ -329,9 +340,10 @@ export async function getOrderDetail(
       cancel:
         order.order_status === "confirmed" &&
         order.fulfillment_status === "unfulfilled" &&
-        (paymentApproved || order.payment_status === "refunded"),
+        !refunds.results.some((refund) => refund.status === "pending") &&
+        (refundMaximum > 0 || (remaining === 0 && order.payment_status === "refunded")),
       fulfill,
-      refundMaximum: Math.max(0, order.grand_total_amount - committedRefund),
+      refundMaximum,
     },
     facts: {
       createdAt: order.created_at,

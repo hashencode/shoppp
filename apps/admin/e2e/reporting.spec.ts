@@ -1,5 +1,10 @@
-import type { ReportExport, ReportOrderRow, ReportingQuery, RevenueReport } from '@shoppp/contracts'
-import { expect, test } from '@playwright/test'
+import type { ReportExport, ReportOrderRow, ReportingQuery } from '@shoppp/contracts'
+import { expect, test, type Page } from '@playwright/test'
+import {
+  productsFixture,
+  revenueFixture,
+  trafficFixture,
+} from '../src/pages/dashboard/dashboard-test-data'
 import { mockAdminSession } from './support'
 
 const readReportingQuery = (url: string): ReportingQuery => {
@@ -12,45 +17,18 @@ const readReportingQuery = (url: string): ReportingQuery => {
   }
 }
 
-const buildRevenueReport = (): RevenueReport => ({
-  comparison: {
-    endDate: '2026-06-30',
-    metrics: {
-      averageOrderValue: 1_000,
-      grossSales: 2_000,
-      netSales: 1_900,
-      orderCount: 2,
-      refundTotal: 100,
-    },
-    startDate: '2026-06-01',
-  },
-  currency: 'USD',
-  current: {
-    endDate: '2026-07-30',
-    metrics: {
-      averageOrderValue: 1_750,
-      grossSales: 3_500,
-      netSales: 2_000,
-      orderCount: 2,
-      refundTotal: 1_500,
-    },
-    series: [
-      {
-        date: '2026-07-30',
-        grossSales: 3_500,
-        netSales: 2_000,
-        orderCount: 2,
-        refundTotal: 1_500,
-      },
-    ],
-    startDate: '2026-07-01',
-  },
-  definitions: {
-    grossSales: 'Paid orders recognized once.',
-    refundTotal: 'Successful refunds at completion.',
-  },
-  timeZone: 'America/New_York',
-})
+async function mockDashboardSources(page: Page) {
+  await page.route('**/admin/reporting/defaults', (route) =>
+    route.fulfill({ json: { data: { defaultCurrency: 'USD' } } })
+  )
+  await page.route('**/admin/reporting/products**', (route) =>
+    route.fulfill({ json: { data: productsFixture(readReportingQuery(route.request().url())) } })
+  )
+  await page.route('**/admin/reporting/traffic**', (route) => {
+    const { startDate, endDate, timeZone } = readReportingQuery(route.request().url())
+    return route.fulfill({ json: { data: trafficFixture({ startDate, endDate, timeZone }) } })
+  })
+}
 
 test('operator reconciles the labeled dashboard, drills down, and confirms a scoped export', async ({
   page,
@@ -61,7 +39,7 @@ test('operator reconciles the labeled dashboard, drills down, and confirms a sco
     }
   })
   await mockAdminSession(page)
-  const reportFixture = buildRevenueReport()
+  await mockDashboardSources(page)
   const row: ReportOrderRow = {
     createdAt: '2026-07-30T00:00:00.000Z',
     currency: 'USD',
@@ -97,14 +75,11 @@ test('operator reconciles the labeled dashboard, drills down, and confirms a sco
   })
   const revenueRequests: ReportingQuery[] = []
   const orderRequests: ReportingQuery[] = []
-  const chooseFilterOption = async (label: 'Currency' | 'Time zone', option: string) => {
-    const combobox = page.getByRole('combobox', { name: label })
-    await combobox.click()
-    if (label === 'Time zone') await combobox.fill(option)
+  const chooseCurrency = async (value: string) => {
+    await page.getByRole('combobox', { name: 'Currency' }).click()
     await page
       .locator('.ant-select-dropdown:visible .ant-select-item-option-content')
-      .filter({ hasText: option })
-      .first()
+      .filter({ hasText: value })
       .click()
   }
 
@@ -112,20 +87,11 @@ test('operator reconciles the labeled dashboard, drills down, and confirms a sco
     const query = readReportingQuery(route.request().url())
     revenueRequests.push(query)
     if (query.currency === 'EUR') await queriedReportGate
-    if (query.currency === 'USD') await staleReportGate
+    if (query.currency === 'GBP') await staleReportGate
     await route.fulfill({
       contentType: 'application/json',
       json: {
-        data: {
-          ...reportFixture,
-          currency: query.currency,
-          timeZone: query.timeZone,
-          current: {
-            ...reportFixture.current,
-            startDate: query.startDate,
-            endDate: query.endDate,
-          },
-        },
+        data: revenueFixture(query),
       },
     })
   })
@@ -147,44 +113,25 @@ test('operator reconciles the labeled dashboard, drills down, and confirms a sco
   })
 
   await page.goto('/dashboard')
-  await expect(page.getByRole('heading', { name: 'Commerce dashboard' })).toBeVisible()
-  await expect(page.getByText('Gross sales (CN¥)')).toBeVisible()
-  await expect.poll(() => revenueRequests.length).toBe(1)
-  const defaultScope = revenueRequests[0]!
-
-  const filterForm = page
-    .locator('form')
-    .filter({ has: page.getByRole('button', { name: 'Query' }) })
-  await expect(filterForm.locator('button').filter({ hasText: /^(Reset|Query)$/ })).toHaveText([
-    'Reset',
-    'Query',
-  ])
-  await chooseFilterOption('Currency', 'EUR')
-  await chooseFilterOption('Time zone', 'Europe/London')
-  await page.waitForTimeout(100)
+  const gross = page.locator('[data-metric="Gross sales"]')
+  await expect(page.getByRole('heading', { name: 'Home', level: 1 })).toBeVisible()
+  await expect(gross.getByTestId('metric-value')).toHaveText('$35.00')
   expect(revenueRequests).toHaveLength(1)
+  const defaultScope = revenueRequests[0]!
+  expect(defaultScope.currency).toBe('USD')
 
-  await page.getByRole('button', { name: 'Query' }).focus()
-  await page.keyboard.press('Enter')
+  await chooseCurrency('EUR')
   await expect.poll(() => revenueRequests.length).toBe(2)
-  expect(revenueRequests[1]).toEqual({
-    ...defaultScope,
-    currency: 'EUR',
-    timeZone: 'Europe/London',
-  })
-  await expect(page.getByText('Loading report…')).toBeVisible()
+  expect(revenueRequests[1]).toEqual({ ...defaultScope, currency: 'EUR' })
+  await expect(gross.locator('.ant-skeleton')).toBeVisible()
   releaseQueriedReport()
-  await expect(page.getByText('Gross sales (€)')).toBeVisible()
-
-  await chooseFilterOption('Currency', 'USD')
-  await page.waitForTimeout(100)
-  expect(revenueRequests).toHaveLength(2)
+  await expect(gross.getByTestId('metric-value')).toHaveText('€35.00')
 
   await page.getByRole('button', { name: 'View underlying orders' }).click()
   await expect(page).toHaveURL(/\/reports\/orders\?/)
-  await expect.poll(() => orderRequests.length).toBe(1)
-  expect(orderRequests[0]).toEqual(revenueRequests[1])
   await expect(page.getByText('ORD-REPORT01')).toBeVisible()
+  expect(orderRequests.length).toBeGreaterThan(0)
+  for (const request of orderRequests) expect(request).toEqual(revenueRequests[1])
   await expect(page.getByText('shopper@example.test')).toBeVisible()
   await page.getByRole('button', { name: 'Export CSV' }).click()
   await page.getByRole('textbox', { name: 'Export reason' }).fill('Finance close reconciliation')
@@ -199,76 +146,97 @@ test('operator reconciles the labeled dashboard, drills down, and confirms a sco
   expect(idempotencyKey).toMatch(/^report-export-/)
 
   await page.goBack()
-  await expect(page.getByRole('heading', { name: 'Commerce dashboard' })).toBeVisible()
-  await expect.poll(() => revenueRequests.length).toBe(3)
-  await expect(page.getByText('Gross sales (CN¥)')).toBeVisible()
-  await chooseFilterOption('Currency', 'USD')
-  await page.getByRole('button', { name: 'Query' }).click()
-  await expect.poll(() => revenueRequests.length).toBe(4)
-  await expect(page.getByText('Loading report…')).toBeVisible()
-  await page.getByRole('button', { name: 'Reset' }).click()
-  await expect.poll(() => revenueRequests.length).toBe(5)
-  expect(revenueRequests[4]).toEqual(defaultScope)
-  await expect(page.getByText('Gross sales (CN¥)')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Home', level: 1 })).toBeVisible()
+  await expect(gross.getByTestId('metric-value')).toHaveText('€35.00')
+  expect(revenueRequests.at(-1)).toEqual({ ...defaultScope, currency: 'EUR' })
+  const beforeCurrencyChanges = revenueRequests.length
+  await chooseCurrency('GBP')
+  await expect(gross.locator('.ant-skeleton')).toBeVisible()
+  await chooseCurrency('USD')
+  await expect(gross.getByTestId('metric-value')).toHaveText('$35.00')
+  expect(revenueRequests.at(-1)).toEqual(defaultScope)
   const staleResponse = page.waitForResponse(
     (response) =>
       response.url().includes('/admin/reporting/revenue') &&
-      new URL(response.url()).searchParams.get('currency') === 'USD'
+      new URL(response.url()).searchParams.get('currency') === 'GBP'
   )
   releaseStaleReport()
   await staleResponse
-  await expect(page.getByText('Gross sales (CN¥)')).toBeVisible()
-  await expect(page.getByText('Gross sales ($)')).toHaveCount(0)
-  expect(revenueRequests).toHaveLength(5)
+  await expect(gross.getByTestId('metric-value')).toHaveText('$35.00')
+  expect(revenueRequests).toHaveLength(beforeCurrencyChanges + 2)
+})
+
+test('keeps the chart beside the product ranking when it arrives after sales', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.addInitScript(() => localStorage.setItem('shoppp.admin.locale', 'en-US'))
+  await mockAdminSession(page)
+  await mockDashboardSources(page)
+  let releaseRanking!: () => void
+  const rankingGate = new Promise<void>((resolve) => {
+    releaseRanking = resolve
+  })
+  await page.route('**/admin/reporting/products**', async (route) => {
+    await rankingGate
+    await route.fallback()
+  })
+  await page.route('**/admin/reporting/revenue**', (route) =>
+    route.fulfill({ json: { data: revenueFixture(readReportingQuery(route.request().url())) } })
+  )
+  await page.goto('/dashboard', { waitUntil: 'domcontentloaded' })
+  const chart = page.getByRole('img', { name: 'Daily gross sales' })
+  await expect(chart.locator('svg')).toBeVisible()
+  const initialWidth = await chart.evaluate((element) => element.clientWidth)
+  releaseRanking()
+  await expect(page.getByRole('heading', { name: 'Top products by sales' })).toBeVisible()
+  await expect
+    .poll(() => chart.evaluate((element) => element.clientWidth))
+    .toBeLessThan(initialWidth)
+  await expect
+    .poll(() =>
+      chart.evaluate((element) => {
+        const svg = element.querySelector('svg')
+        return svg ? Math.abs(svg.getBoundingClientRect().width - element.clientWidth) : Infinity
+      })
+    )
+    .toBeLessThan(2)
 })
 
 test('dashboard keeps Chinese filters readable at a narrow viewport', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.addInitScript(() => window.localStorage.setItem('shoppp.admin.locale', 'zh-CN'))
   await mockAdminSession(page)
-  await page.route('**/admin/reporting/revenue**', async (route) => {
-    const query = readReportingQuery(route.request().url())
-    const report = buildRevenueReport()
-    await route.fulfill({
-      contentType: 'application/json',
-      json: {
-        data: {
-          ...report,
-          currency: query.currency,
-          timeZone: query.timeZone,
-          current: { ...report.current, startDate: query.startDate, endDate: query.endDate },
-        },
-      },
-    })
-  })
+  await mockDashboardSources(page)
+  await page.route('**/admin/reporting/revenue**', (route) =>
+    route.fulfill({ json: { data: revenueFixture(readReportingQuery(route.request().url())) } })
+  )
 
   await page.goto('/dashboard')
-  await expect(page.getByRole('heading', { name: '商业仪表盘' })).toBeVisible()
-  const chineseFilterForm = page.locator('form').first()
-  const chineseResetButton = chineseFilterForm.locator('button').filter({ hasText: '重' })
-  const chineseQueryButton = chineseFilterForm.locator('button').filter({ hasText: '查' })
-  await expect(chineseResetButton).toBeVisible()
-  await expect(chineseQueryButton).toBeVisible()
-  expect(
-    await chineseFilterForm
-      .locator('button')
-      .evaluateAll((buttons) =>
-        buttons
-          .map((button) => button.textContent?.replace(/\s/g, '') ?? '')
-          .filter((text) => text === '重置' || text === '查询')
-      )
-  ).toEqual(['重置', '查询'])
+  await expect(page.getByRole('heading', { name: '首页', level: 1 })).toBeVisible()
+  await expect(page.locator('[data-metric="销售总额"]').getByTestId('metric-value')).toHaveText(
+    'US$35.00'
+  )
   await expect(page.getByRole('combobox', { name: '币种' })).toBeVisible()
-  await expect(page.getByRole('combobox', { name: '时区' })).toBeVisible()
-  await expect(page.getByPlaceholder('开始日期')).toBeVisible()
-  await expect(page.getByPlaceholder('结束日期')).toBeVisible()
-  await expect(chineseResetButton).toBeInViewport()
-  await expect(chineseQueryButton).toBeInViewport()
-  await expect(page.getByText('销售总额 (¥)')).toBeVisible()
+  const preset = page.getByRole('combobox', { name: '日期预设' })
+  await preset.scrollIntoViewIfNeeded()
+  await expect(preset).toBeInViewport()
+  for (const name of ['销售额', '访问量']) {
+    await expect(page.getByRole('tab', { name, exact: true })).toBeInViewport({ ratio: 1 })
+  }
+  for (const field of [page.getByPlaceholder('开始日期'), page.getByPlaceholder('结束日期')]) {
+    await expect(field).toBeInViewport({ ratio: 1 })
+    expect(await field.evaluate((input) => input.scrollWidth <= input.clientWidth)).toBe(true)
+  }
+  await page.getByPlaceholder('开始日期').click()
+  const calendar = page.locator('.ant-picker-dropdown:visible')
+  await expect(calendar).toBeVisible()
+  await expect
+    .poll(() =>
+      calendar.evaluate((element) => {
+        const bounds = element.getBoundingClientRect()
+        return bounds.left >= 0 && bounds.right <= innerWidth
+      })
+    )
+    .toBe(true)
+  await page.keyboard.press('Escape')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  expect(
-    await page.locator('.ant-table-content').evaluate((element) => {
-      return element.scrollWidth > element.clientWidth
-    })
-  ).toBe(true)
 })

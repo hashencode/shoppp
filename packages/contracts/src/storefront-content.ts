@@ -1,5 +1,6 @@
 import * as z from "zod";
 
+import { parseArticleMarkdown } from "./article-markdown";
 import { isoDateTimeSchema, optionalAuditReasonSchema, publicIdSchema } from "./common";
 import {
   credentialFreeHttpsUrlSchema,
@@ -97,25 +98,24 @@ export const storefrontContentSectionSchema = z.discriminatedUnion("kind", [
     .strict(),
 ]);
 
+type SectionSummary = { id: string; kind: string };
+
+function validateDocument(sections: SectionSummary[], context: z.RefinementCtx, inlineLinks = 0) {
+  const ids = sections.map(({ id }) => id);
+  if (new Set(ids).size !== ids.length)
+    context.addIssue({ code: "custom", message: "Section IDs must be unique." });
+  if (new TextEncoder().encode(JSON.stringify(sections)).byteLength > 64_000)
+    context.addIssue({ code: "custom", message: "Content document exceeds 64000 bytes." });
+  if (inlineLinks + sections.filter(({ kind }) => kind === "link").length > 20)
+    context.addIssue({ code: "custom", message: "Content document exceeds 20 links." });
+  if (sections.filter(({ kind }) => kind === "image").length > 20)
+    context.addIssue({ code: "custom", message: "Content document exceeds 20 media sections." });
+}
+
 export const storefrontContentDocumentSchema = z
   .array(storefrontContentSectionSchema)
   .max(40)
-  .superRefine((sections, context) => {
-    const ids = sections.map(({ id }) => id);
-    if (new Set(ids).size !== ids.length) {
-      context.addIssue({ code: "custom", message: "Section IDs must be unique." });
-    }
-    const encodedBytes = new TextEncoder().encode(JSON.stringify(sections)).byteLength;
-    if (encodedBytes > 64_000) {
-      context.addIssue({ code: "custom", message: "Content document exceeds 64000 bytes." });
-    }
-    if (sections.filter(({ kind }) => kind === "link").length > 20) {
-      context.addIssue({ code: "custom", message: "Content document exceeds 20 links." });
-    }
-    if (sections.filter(({ kind }) => kind === "image").length > 20) {
-      context.addIssue({ code: "custom", message: "Content document exceeds 20 media sections." });
-    }
-  });
+  .superRefine(validateDocument);
 
 export const publishableContentSectionSchema = z.discriminatedUnion("kind", [
   storefrontContentSectionSchema.options[0],
@@ -128,14 +128,70 @@ export const publishableContentDocumentSchema = z
   .array(publishableContentSectionSchema)
   .min(1)
   .max(40)
-  .superRefine((sections, context) => {
-    const parsed = storefrontContentDocumentSchema.safeParse(sections);
-    if (!parsed.success) {
-      for (const issue of parsed.error.issues) {
-        context.addIssue({ code: "custom", message: issue.message, path: issue.path });
-      }
-    }
+  .superRefine(validateDocument);
+
+const markdownSectionShape = z
+  .object({
+    id: stableAuthorityIdSchema,
+    kind: z.literal("markdown"),
+    text: z.string().min(1).max(64_000),
+  })
+  .strict();
+
+function readMarkdownSection(text: string, context: z.RefinementCtx, path: PropertyKey[]) {
+  const parsed = parseArticleMarkdown(text);
+  if (parsed.ok && parsed.blocks.length) return parsed;
+  context.addIssue({
+    code: "custom",
+    path,
+    message: parsed.ok
+      ? "Write some article text."
+      : `Invalid article Markdown at line ${parsed.line} (${parsed.error}).`,
   });
+  return undefined;
+}
+
+const articleSectionShape = z.discriminatedUnion("kind", [
+  ...publishableContentSectionSchema.options,
+  markdownSectionShape,
+]);
+export const articleContentSectionSchema = articleSectionShape.superRefine((section, context) => {
+  if (section.kind === "markdown") readMarkdownSection(section.text, context, ["text"]);
+});
+export type ArticleContentSection = z.infer<typeof articleContentSectionSchema>;
+
+function validateArticleDocument(
+  sections: (ArticleContentSection | z.infer<typeof storefrontContentSectionSchema>)[],
+  context: z.RefinementCtx,
+) {
+  let blockCount = sections.length;
+  let inlineLinks = 0;
+  for (const [index, section] of sections.entries()) {
+    if (section.kind !== "markdown") continue;
+    const parsed = readMarkdownSection(section.text, context, [index, "text"]);
+    if (parsed) {
+      blockCount += parsed.blocks.length - 1;
+      inlineLinks += parsed.linkCount;
+    }
+  }
+  if (blockCount > 40)
+    context.addIssue({ code: "custom", message: "Content document exceeds 40 blocks." });
+  validateDocument(sections, context, inlineLinks);
+}
+
+export const articleContentDocumentSchema = z
+  .array(articleSectionShape)
+  .min(1)
+  .max(40)
+  .superRefine(validateArticleDocument);
+
+// Older schema-v3 manifests also allow empty documents and policy-style lists.
+export const releasedArticleDocumentSchema = z
+  .array(
+    z.discriminatedUnion("kind", [...storefrontContentSectionSchema.options, markdownSectionShape]),
+  )
+  .max(40)
+  .superRefine(validateArticleDocument);
 
 export const storeIdentitySchema = z
   .object({
@@ -236,7 +292,11 @@ const contentAuthorityShape = {
 
 export const contentPageSchema = z.object(contentAuthorityShape).strict();
 export const contentArticleSchema = z
-  .object({ ...contentAuthorityShape, coverAssetId: contentMediaAssetIdSchema.optional() })
+  .object({
+    ...contentAuthorityShape,
+    body: articleContentDocumentSchema,
+    coverAssetId: contentMediaAssetIdSchema.optional(),
+  })
   .strict();
 
 const contentEditableFields = {
@@ -262,6 +322,7 @@ export const contentPageWriteRequestSchema = z
 export const contentArticleWriteRequestSchema = z
   .object({
     ...contentEditableFields,
+    body: articleContentDocumentSchema,
     coverAssetId: contentMediaAssetIdSchema.nullable(),
     expectedVersion: z.int().positive().optional(),
     reason: optionalAuditReasonSchema,

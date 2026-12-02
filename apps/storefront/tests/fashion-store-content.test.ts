@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { h } from "vue";
+import { renderToString } from "vue/server-renderer";
+import { ArticleMarkdown } from "../app/theme-engine/article-markdown";
 import type { CatalogReleaseV3, ExperienceSnapshot } from "@shoppp/contracts";
 
 import releaseFixture from "../fixtures/release.json";
@@ -209,7 +212,8 @@ describe("Fashion Store released Content destinations", () => {
     ).toBeUndefined();
   });
 
-  test("composes the frozen structured document for the resolved release route", () => {
+  test("composes the frozen structured document for the resolved release route", async () => {
+    const source = "3. **Wash** gently\n4. _Dry_ flat\n\n[Care](https://studio.example/care) & kit";
     const selected = release([
       {
         digest: "f".repeat(64),
@@ -219,6 +223,7 @@ describe("Fashion Store released Content destinations", () => {
           sections: [
             { id: "section.heading", kind: "heading", level: 2, text: "Released heading" },
             { id: "section.body", kind: "paragraph", text: "Released body." },
+            { id: "section.rich", kind: "markdown", text: source },
           ],
           summary: "Frozen summary",
         },
@@ -245,11 +250,20 @@ describe("Fashion Store released Content destinations", () => {
         sections: expect.arrayContaining([
           expect.objectContaining({ kind: "heading", text: "Released heading" }),
           expect.objectContaining({ kind: "paragraph", text: "Released body." }),
+          expect.objectContaining({ kind: "markdown", text: source }),
         ]),
         title: "Notes",
         version: 4,
       }),
     );
+    const html = await renderToString(h(ArticleMarkdown, { text: source }));
+    expect(html).toContain('<ol start="3">');
+    expect(html).toContain("<li><p><strong>Wash</strong> gently</p></li>");
+    expect(html).toContain("<em>Dry</em> flat");
+    expect(html).toContain('<a href="https://studio.example/care">Care</a> &amp; kit');
+    expect(
+      await renderToString(h(ArticleMarkdown, { text: "<script>test</script>" })),
+    ).not.toContain("<script");
   });
 
   test("keeps frozen Contact merchant content alongside canonical public channels", () => {

@@ -181,6 +181,61 @@ describe('NavigationPage ordering', () => {
 })
 
 describe('MenuEditor integration', () => {
+  it.each([
+    ['header', 'save'],
+    ['footer', 'publish'],
+    ['header', 'archive'],
+  ] as const)('recovers a committed %s %s after losing the response', async (placement, action) => {
+    const path = `*/admin/storefront/navigation/${placement}`
+    const label = action === 'save' ? 'Save draft' : action === 'publish' ? 'Publish' : 'Archive'
+    const requests: { key: string | null; body: string }[] = []
+    const saved = record({
+      placement,
+      version: 2,
+      items: [{ ...items[0]!, label: action === 'save' ? 'Start' : 'Home' }],
+      status: action === 'save' ? 'draft' : action === 'publish' ? 'published' : 'archived',
+    })
+    server.use(
+      http.get(path, () => HttpResponse.json({ data: record({ placement }) })),
+      http[action === 'save' ? 'put' : 'post'](
+        action === 'save' ? path : `${path}/${action}`,
+        async ({ request }) => {
+          const key = request.headers.get('Idempotency-Key')
+          const body = await request.text()
+          requests.push({ key, body })
+          if (requests.length === 1) return HttpResponse.error()
+          if (key !== requests[0]!.key || body !== requests[0]!.body) {
+            return HttpResponse.json(
+              { error: { code: 'navigation_conflict', message: 'Already committed' } },
+              { status: 409 }
+            )
+          }
+          return HttpResponse.json({ data: saved })
+        }
+      )
+    )
+    renderEditor(['navigation.read', 'navigation.write', 'navigation.publish'], placement)
+    await screen.findByDisplayValue('Home')
+    let submit = screen.getByRole('button', { name: label })
+    if (action === 'save') {
+      fireEvent.change(screen.getByRole('textbox', { name: 'Item label' }), {
+        target: { value: 'Start' },
+      })
+    } else {
+      fireEvent.click(submit)
+      const dialog = within(await screen.findByRole('dialog'))
+      fireEvent.change(dialog.getByRole('textbox'), { target: { value: 'Reviewed menu' } })
+      submit = dialog.getByRole('button', { name: label })
+    }
+    fireEvent.click(submit)
+    await screen.findByText('Request failed. Please try again later.')
+    fireEvent.click(submit)
+    await screen.findByText('Saved v2')
+    expect(requests).toHaveLength(2)
+    expect(requests[0]!.key).toBeTruthy()
+    expect(requests[1]).toEqual(requests[0])
+  })
+
   it('moves a leaf through its tree action menu and saves every item and target', async () => {
     currentRecord = record({ items })
     let savedBody: unknown
@@ -239,7 +294,7 @@ describe('MenuEditor integration', () => {
     ).toBe('true')
   })
 
-  it('resets the whole menu draft, notes, selection and expansion to the loaded version', async () => {
+  it('resets the whole menu draft, selection and expansion to the loaded version', async () => {
     currentRecord = record({ items })
     renderEditor(['navigation.read', 'navigation.write', 'navigation.publish'])
     await screen.findByDisplayValue('Home')
@@ -248,18 +303,13 @@ describe('MenuEditor integration', () => {
       target: { value: 'Draft child' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Add menu item' }))
-    fireEvent.change(screen.getByRole('textbox', { name: 'Notes (optional)' }), {
-      target: { value: 'Draft note' },
-    })
     fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }))
     fireEvent.click(screen.getByRole('button', { name: 'Reset changes' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }))
     await screen.findByDisplayValue('Home')
     expect(screen.getByText('Men', { exact: true })).toBeTruthy()
     expect(screen.queryByText('Untitled item', { exact: true })).toBeNull()
-    expect(
-      (screen.getByRole('textbox', { name: 'Notes (optional)' }) as HTMLTextAreaElement).value
-    ).toBe('')
+    expect(screen.queryByRole('textbox', { name: 'Notes (optional)' })).toBeNull()
     expect(screen.queryByRole('textbox', { name: 'Transition reason' })).toBeNull()
   })
 
@@ -281,6 +331,34 @@ describe('MenuEditor integration', () => {
         screen.getByRole('button', { name: 'Menu item actions for Home' })
       )
     )
+  })
+
+  it('opens the footer menu from a collection repair link', async () => {
+    server.use(
+      http.get('*/admin/storefront/navigation/footer', () =>
+        HttpResponse.json({
+          data: record({
+            placement: 'footer',
+            items: [{ ...items[0]!, id: 'nav.footer', label: 'Footer collections' }],
+          }),
+        })
+      )
+    )
+    const previousUrl = window.location.href
+    window.history.replaceState(null, '', '/storefront/navigation?placement=footer')
+    try {
+      renderInLocale(
+        <AuthTestProvider role="content_operator" permissions={['navigation.read']}>
+          <NavigationPage />
+        </AuthTestProvider>
+      )
+      await screen.findByDisplayValue('Footer collections')
+      expect(screen.getByRole('tab', { name: 'Footer menu' }).getAttribute('aria-selected')).toBe(
+        'true'
+      )
+    } finally {
+      window.history.replaceState(null, '', previousUrl)
+    }
   })
 
   it('keeps header and footer drafts independent while switching tabs', async () => {
@@ -349,9 +427,6 @@ describe('MenuEditor integration', () => {
     })
     fireEvent.click(screen.getByText('Start here', { exact: true }))
     expect(screen.getByDisplayValue('Start here')).toBeTruthy()
-    fireEvent.change(screen.getByRole('textbox', { name: 'Notes (optional)' }), {
-      target: { value: 'Menu draft note' },
-    })
     fireEvent.click(screen.getByRole('button', { name: 'Save draft' }))
     await waitFor(() =>
       expect(savedBody).toEqual({
@@ -361,7 +436,7 @@ describe('MenuEditor integration', () => {
           items[1],
           { ...items[2]!, target: { kind: 'route', path: '/collections/all-men' } },
         ],
-        reason: 'Menu draft note',
+        reason: '',
       })
     )
   })
@@ -616,6 +691,31 @@ describe('MenuEditor integration', () => {
     )
   })
 
+  it('shows the name of an off-page linked resource and identifies a stale target by its menu label', async () => {
+    const reference = { id: 'page.offpage', kind: 'page' as const }
+    currentRecord = record({
+      items: [{ ...items[0]!, target: { kind: 'internal', reference } }],
+      inclusion: { ...record().inclusion, staleCauses: ['target:nav.home'] },
+    })
+    server.use(
+      http.get('*/admin/storefront/navigation/resources', ({ request }) => {
+        expect(new URL(request.url).searchParams.get('selected')).toBe(reference.id)
+        return HttpResponse.json({
+          data: [],
+          total: 0,
+          page: 1,
+          pageSize: 12,
+          selectedResource: { ...reference, name: 'Contact us', path: '/contact' },
+        })
+      })
+    )
+    const view = renderEditor(['navigation.read', 'content.read'])
+    await screen.findByText('Contact us · /contact')
+    expect(view.container.textContent).not.toContain(reference.id)
+    expect(screen.getByText('Review the destination for “Home”.')).toBeTruthy()
+    expect(view.container.textContent).not.toContain('nav.home')
+  })
+
   it('keeps unsaved menu edits from being discarded by publish', async () => {
     renderEditor(['navigation.read', 'navigation.write', 'navigation.publish'])
     await screen.findByDisplayValue('Home')
@@ -638,7 +738,9 @@ describe('MenuEditor integration', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete menu item' }))
     const add = screen.getByRole('button', { name: 'Add menu item' })
     await waitFor(() => expect(document.activeElement).toBe(add))
-    expect(screen.getByText('No optional menu items')).toBeTruthy()
+    expect(screen.getByText('No menu items yet.')).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Edit menu item' })).toBeNull()
+    expect(document.querySelectorAll('.ant-empty')).toHaveLength(1)
   })
   it.each(['header', 'footer'] as const)(
     'saves every %s menu item and target then archives the exact saved version',

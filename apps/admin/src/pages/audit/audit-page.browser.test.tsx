@@ -23,13 +23,13 @@ afterEach(() => {
 })
 
 const auditEvent = (id: string): AuditEvent => ({
-  action: `orders.${id}`,
+  action: 'iam.password.login',
   actorId: 'identity_operator',
   actorType: 'admin',
   createdAt: '2026-09-15T08:00:00.000Z',
   id,
   metadata: {},
-  reason: null,
+  reason: `Recorded ${id}`,
   requestId: `request-${id}`,
   result: 'succeeded',
   targetId: id,
@@ -52,7 +52,7 @@ describe('Audit page in a real browser', () => {
     })
 
     renderI18nBrowser(<AuditPage />, ['audit.read'])
-    await expect.element(page.getByText('orders.first')).toBeVisible()
+    await expect.element(page.getByText('Recorded first')).toBeVisible()
     assertNativeBrowserAndCss()
 
     const actionInput =
@@ -69,10 +69,16 @@ describe('Audit page in a real browser', () => {
     expect(getComputedStyle(listRegion).padding).toBe('16px')
     assertWithinViewport(actionInput)
     await page
-      .getByRole('textbox', {
-        name: document.documentElement.lang === 'zh-CN' ? '筛选审计操作' : 'Filter audit action',
+      .getByRole('combobox', {
+        name: document.documentElement.lang === 'zh-CN' ? '筛选操作' : 'Filter audit action',
       })
-      .fill('unsubmitted.action')
+      .fill(document.documentElement.lang === 'zh-CN' ? '取消订单' : 'Cancel orders')
+    await page
+      .getByText(document.documentElement.lang === 'zh-CN' ? '取消订单' : 'Cancel orders', {
+        exact: true,
+      })
+      .last()
+      .click()
     expect(transport.requests).toHaveLength(1)
 
     await page
@@ -80,7 +86,7 @@ describe('Audit page in a real browser', () => {
         name: document.documentElement.lang === 'zh-CN' ? '下一页' : 'Next page',
       })
       .click()
-    await expect.element(page.getByText('orders.second')).toBeVisible()
+    await expect.element(page.getByText('Recorded second')).toBeVisible()
     expect(transport.requests).toHaveLength(2)
     expect(transport.requests[1]?.params).toMatchObject({ cursor: 'cursor-next', pageSize: 25 })
     expect(document.body.textContent).not.toMatch(/\btotal\b/i)

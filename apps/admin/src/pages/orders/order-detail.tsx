@@ -1,44 +1,24 @@
-import type {
-  AdminOrderDetail,
-  FulfillmentTransitionRequest,
-  OrderTimelineEntry,
-} from '@shoppp/contracts'
-import {
-  Alert,
-  Button,
-  Card,
-  Descriptions,
-  Form,
-  Input,
-  InputNumber,
-  Modal,
-  Result,
-  Space,
-  Table,
-  Tag,
-  App,
-} from 'antd'
-import dayjs from 'dayjs'
-import React, { useCallback, useEffect, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import type { AdminOrderDetail, FulfillmentTransitionRequest } from '@shoppp/contracts'
+import { Alert, App, Button, Card, Form, Input, InputNumber, Modal, Space } from 'antd'
+import React, { useEffect, useRef, useState } from 'react'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+
 import { hasPermission } from '../../infrastructure/auth/permissions'
 import { useAuth } from '../../infrastructure/auth/use-auth'
-import { useLocalizedApiError } from '../../shared/i18n/api-error'
+import { normalizeApiError, type ApiError } from '../../infrastructure/http/api-client'
 import {
   cancelOrder,
   fetchOrderDetail,
   refundOrder,
   transitionFulfillment,
 } from '../../services/orders/api'
+import { PageHeaderWithBack } from '../../shared/components/form-page-header'
+import { QueryStateBlock } from '../../shared/components/query-state-block'
 import { useCurrentTranslate, useI18n } from '../../shared/contexts/i18n-context'
-import {
-  hasShipmentDetails,
-  timelineKind,
-  timelineLabel,
-  timelineStatus,
-} from './order-timeline-messages'
-
 import { useFormDialog } from '../../shared/hooks/use-form-dialog'
+import { useLocalizedApiError } from '../../shared/i18n/api-error'
+import { formatMinorCurrency, getCurrencyFormatter } from '../../shared/i18n/format-currency'
+import { OrderFacts } from './order-facts'
 
 void React
 
@@ -48,331 +28,272 @@ type Action =
   | { toStatus: FulfillmentTransitionRequest['toStatus']; type: 'fulfill' }
 
 type ActionValues = {
-  amount?: number
+  amount?: string
   carrier?: string
   reason: string
   trackingNumber?: string
 }
 
-const money = (amount: number, currency: string, locale: string) =>
-  new Intl.NumberFormat(locale, { style: 'currency', currency }).format(amount / 100)
+const fulfillmentAction = {
+  picking: 'Start picking',
+  packed: 'Mark as packed',
+  shipped: 'Add shipment',
+  delivered: 'Mark as delivered',
+}
 
-const actionTitle = (
-  action: Action | null,
-  t: (message: string, values?: Record<string, string | number>) => string
-) => {
-  if (!action) return t('Confirm operation')
-  if (action.type === 'cancel') return t('Cancel and refund order')
-  if (action.type === 'refund') return t('Issue refund')
-  return t('Move fulfillment to {status}', { status: t(action.toStatus) })
+const actionTitle = (action: Action) =>
+  action.type === 'fulfill'
+    ? fulfillmentAction[action.toStatus]
+    : action.type === 'refund'
+      ? 'Issue refund'
+      : 'Cancel and refund order'
+
+const toRefundMinorAmount = (value: string | undefined, digits: number) => {
+  if (!value || !/^\d+(\.\d+)?$/.test(value)) return NaN
+  const [whole, fraction = ''] = value.split('.')
+  if (fraction.length > digits) return NaN
+  return Number(whole + fraction.padEnd(digits, '0'))
 }
 
 export const OrderDetailPage = () => {
-  const { message } = App.useApp()
   const { reference = '' } = useParams()
+  return <OrderDetail key={reference} reference={reference} />
+}
+
+const OrderDetail = ({ reference }: { reference: string }) => {
+  const { message } = App.useApp()
+  const navigate = useNavigate()
+  const [params] = useSearchParams()
   const { role, permissions } = useAuth()
   const { locale, t } = useI18n()
   const translateNow = useCurrentTranslate()
   const localizeError = useLocalizedApiError()
   const [detail, setDetail] = useState<AdminOrderDetail | null>(null)
   const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState<string | null>(null)
+  const [readVersion, setReadVersion] = useState(0)
+  const [loadError, setLoadError] = useState<ApiError | null>(null)
   const [action, setAction] = useState<Action | null>(null)
   const [form] = Form.useForm<ActionValues>()
+  const attempt = useRef<{ body: string; key: string } | null>(null)
   const actionDialog = useFormDialog({
     open: Boolean(action),
     form,
     onClose: () => setAction(null),
   })
 
-  const load = useCallback(async () => {
-    setLoading(true)
-    setLoadError(null)
-    try {
-      setDetail(await fetchOrderDetail(reference))
-    } catch (error) {
-      setLoadError(localizeError(error))
-    } finally {
-      setLoading(false)
-    }
-  }, [localizeError, reference])
-
   useEffect(() => {
-    const timer = window.setTimeout(() => void load(), 0)
-    return () => window.clearTimeout(timer)
-  }, [load])
+    let active = true
+    void fetchOrderDetail(reference)
+      .then((result) => {
+        if (active) {
+          setDetail(result)
+          setLoadError(null)
+        }
+      })
+      .catch((cause) => {
+        if (!active) return
+        const error = normalizeApiError(cause)
+        if (error.status && error.status >= 400 && error.status < 500) setDetail(null)
+        setLoadError(error)
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [reference, readVersion])
+
+  const reload = () => {
+    setLoading(true)
+    setReadVersion((version) => version + 1)
+  }
+  const back = () => {
+    const from = params.get('from')
+    navigate(
+      from === 'fulfillment'
+        ? '/fulfillment'
+        : from === 'setup-guide'
+          ? '/orders?from=setup-guide'
+          : '/orders'
+    )
+  }
+  const header = (
+    <PageHeaderWithBack title={detail?.facts.publicReference ?? reference} onBack={back} />
+  )
+
+  if (!detail) {
+    return (
+      <div className="space-y-4">
+        {header}
+        <Card variant="borderless">
+          {loading ? (
+            <QueryStateBlock state="loading" title={t('Loading order…')} />
+          ) : (
+            <QueryStateBlock
+              state="error"
+              title={
+                loadError?.status === 404 ? t('Order not found') : t('Order could not be loaded')
+              }
+              description={loadError ? localizeError(loadError) : undefined}
+              primaryActionLabel={t('Retry')}
+              onPrimaryAction={reload}
+            />
+          )}
+        </Card>
+      </div>
+    )
+  }
 
   const openAction = (next: Action) => {
     form.resetFields()
     setAction(next)
   }
+  const { currency } = detail.facts
+  const { fractionDigits, divisor } = getCurrencyFormatter(locale, currency)
+  const { refundMaximum } = detail.allowedActions
+  const canFulfill = hasPermission(role, 'orders.fulfill', permissions)
+  const canRefund = hasPermission(role, 'orders.refund', permissions) && refundMaximum > 0
+  const canCancel =
+    hasPermission(role, 'orders.cancel', permissions) && detail.allowedActions.cancel
+  const writesDisabled = Boolean(loadError) || loading
 
   const submitAction = async (values: ActionValues) => {
-    if (
-      !action ||
-      !detail ||
-      !hasPermission(
-        role,
-        action.type === 'refund'
-          ? 'orders.refund'
-          : action.type === 'cancel'
-            ? 'orders.cancel'
-            : 'orders.fulfill',
-        permissions
-      )
-    )
-      return
-
+    if (!action || writesDisabled) return
+    const keyFor = (input: object) => {
+      const body = JSON.stringify([action.type, input])
+      if (attempt.current?.body !== body) attempt.current = { body, key: crypto.randomUUID() }
+      return attempt.current.key
+    }
+    const common = { confirm: true as const, reason: values.reason.trim() }
     try {
       let updated: AdminOrderDetail
-      if (action.type === 'refund') {
-        updated = await refundOrder(reference, {
-          amount: values.amount ?? 0,
-          confirm: true,
-          reason: values.reason,
-        })
-      } else if (action.type === 'cancel') {
-        updated = await cancelOrder(reference, {
-          confirm: true,
-          reason: values.reason,
-        })
-      } else {
-        updated = await transitionFulfillment(reference, {
-          ...(action.toStatus === 'shipped'
-            ? {
-                carrier: values.carrier ?? '',
-                trackingNumber: values.trackingNumber ?? '',
-              }
-            : {}),
-          confirm: true,
-          reason: values.reason,
+      if (action.type === 'refund' && canRefund) {
+        const amount = toRefundMinorAmount(values.amount, fractionDigits)
+        if (!Number.isSafeInteger(amount) || amount <= 0 || amount > refundMaximum) return
+        const input = { ...common, amount }
+        updated = await refundOrder(reference, input, keyFor(input))
+      } else if (action.type === 'cancel' && canCancel) {
+        updated = await cancelOrder(reference, common, keyFor(common))
+      } else if (
+        action.type === 'fulfill' &&
+        canFulfill &&
+        detail.allowedActions.fulfill.includes(action.toStatus)
+      ) {
+        const input = {
+          ...common,
           toStatus: action.toStatus,
-        })
-      }
+          ...(action.toStatus === 'shipped' && {
+            carrier: values.carrier?.trim(),
+            trackingNumber: values.trackingNumber?.trim(),
+          }),
+        }
+        updated = await transitionFulfillment(reference, input, keyFor(input))
+      } else return
       if (!actionDialog.isCurrent()) return
+      attempt.current = null
       setDetail(updated)
       actionDialog.complete()
       void message.success(translateNow('Order operation recorded.'))
     } catch (error) {
-      void message.error(localizeError(error))
+      if (actionDialog.isCurrent()) void message.error(localizeError(error))
     }
   }
 
-  if (loading && !detail) return <Card loading />
-  if (loadError || !detail) {
-    return (
-      <Result
-        status="error"
-        title={t('Order could not be loaded')}
-        subTitle={loadError ?? t('The order is unavailable.')}
-        extra={<Button onClick={() => void load()}>{t('Retry')}</Button>}
-      />
-    )
-  }
-
-  const { facts } = detail
-  const canFulfill = hasPermission(role, 'orders.fulfill', permissions)
-  const canRefund = hasPermission(role, 'orders.refund', permissions)
-  const canCancel = hasPermission(role, 'orders.cancel', permissions)
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <p className="text-sm text-[color:var(--ant-color-text-secondary)]">
-            {t('Immutable order facts')}
-          </p>
-          <h1 className="text-2xl font-semibold">{facts.publicReference}</h1>
-          <p className="text-[color:var(--ant-color-text-secondary)]">{facts.email}</p>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {header}
         <Space wrap>
-          <Tag color={facts.paymentStatus === 'paid' ? 'success' : 'blue'}>
-            {t('Payment')} · {t(facts.paymentStatus)}
-          </Tag>
-          <Tag>
-            {t('Order')} · {t(facts.orderStatus)}
-          </Tag>
-          <Tag color={facts.fulfillmentStatus === 'shipped' ? 'cyan' : 'default'}>
-            {t('Fulfillment')} · {t(facts.fulfillmentStatus)}
-          </Tag>
-        </Space>
-      </div>
-
-      <Card title={t('Order facts')}>
-        <Descriptions column={{ xs: 1, sm: 2, lg: 3 }} size="small">
-          <Descriptions.Item label={t('Created')}>
-            {dayjs(facts.createdAt).format('YYYY-MM-DD HH:mm')}
-          </Descriptions.Item>
-          <Descriptions.Item label={t('Currency')}>{facts.currency}</Descriptions.Item>
-          <Descriptions.Item label={t('Total')}>
-            {money(facts.totals.grandTotal, facts.currency, locale)}
-          </Descriptions.Item>
-          <Descriptions.Item label={t('Ship to')} span={3}>
-            {facts.shippingAddress.name}, {facts.shippingAddress.line1},{' '}
-            {facts.shippingAddress.city} {facts.shippingAddress.region}{' '}
-            {facts.shippingAddress.postalCode}, {facts.shippingAddress.countryCode}
-          </Descriptions.Item>
-        </Descriptions>
-        <Table
-          className="mt-4"
-          rowKey="sku"
-          pagination={false}
-          dataSource={facts.lines}
-          scroll={{ x: 760 }}
-          columns={[
-            { key: 'product', title: t('Product'), dataIndex: 'productName', width: 240 },
-            { key: 'variant', title: t('Variant'), dataIndex: 'variantName', width: 160 },
-            { key: 'sku', title: 'SKU', dataIndex: 'sku', width: 150 },
-            { key: 'quantity', title: t('Quantity'), dataIndex: 'quantity', width: 100 },
-            {
-              key: 'total',
-              title: t('Line total'),
-              width: 130,
-              render: (_, line) => money(line.lineTotalAmount, line.currency, locale),
-            },
-          ]}
-        />
-      </Card>
-
-      <Card title={t('Allowed operations')}>
-        <Space wrap>
-          {canFulfill
-            ? detail.allowedActions.fulfill.map((toStatus) => (
-                <Button
-                  key={toStatus}
-                  type="primary"
-                  onClick={() => openAction({ type: 'fulfill', toStatus })}
-                >
-                  {toStatus === 'shipped'
-                    ? t('Add shipment')
-                    : t('Mark {status}', { status: t(toStatus) })}
-                </Button>
-              ))
-            : null}
-          {canRefund && detail.allowedActions.refundMaximum > 0 ? (
-            <Button onClick={() => openAction({ type: 'refund' })}>{t('Refund')}</Button>
-          ) : null}
-          {canCancel && detail.allowedActions.cancel ? (
-            <Button danger onClick={() => openAction({ type: 'cancel' })}>
+          <Button loading={loading} onClick={reload}>
+            {t('Refresh')}
+          </Button>
+          {canFulfill &&
+            detail.allowedActions.fulfill.map((toStatus) => (
+              <Button
+                key={toStatus}
+                type="primary"
+                disabled={writesDisabled}
+                onClick={() => openAction({ type: 'fulfill', toStatus })}
+              >
+                {t(fulfillmentAction[toStatus])}
+              </Button>
+            ))}
+          {canRefund && (
+            <Button disabled={writesDisabled} onClick={() => openAction({ type: 'refund' })}>
+              {t('Refund')}
+            </Button>
+          )}
+          {canCancel && (
+            <Button danger disabled={writesDisabled} onClick={() => openAction({ type: 'cancel' })}>
               {t('Cancel order')}
             </Button>
-          ) : null}
-          {!detail.allowedActions.fulfill.length &&
-          !detail.allowedActions.cancel &&
-          detail.allowedActions.refundMaximum === 0 ? (
-            <span className="text-[color:var(--ant-color-text-secondary)]">
-              {t('No operation is currently available.')}
-            </span>
-          ) : null}
+          )}
         </Space>
-      </Card>
-
-      <Card title={t('Operational timeline')}>
-        <Table
-          rowKey="id"
-          pagination={false}
-          dataSource={detail.timeline}
-          locale={{ emptyText: t('No operational events recorded.') }}
-          scroll={{ x: 1500 }}
-          columns={[
-            {
-              key: 'created',
-              title: t('Time'),
-              dataIndex: 'createdAt',
-              width: 170,
-              render: (value: string) => dayjs(value).format('YYYY-MM-DD HH:mm'),
-            },
-            {
-              key: 'kind',
-              title: t('Dimension'),
-              dataIndex: 'kind',
-              width: 130,
-              render: (value: string) => timelineKind(value, t),
-            },
-            {
-              key: 'label',
-              title: t('Event'),
-              width: 240,
-              render: (_: unknown, entry: OrderTimelineEntry) => (
-                <span className="whitespace-pre-wrap break-words">{timelineLabel(entry, t)}</span>
-              ),
-            },
-            {
-              key: 'status',
-              title: t('Result / state'),
-              width: 150,
-              render: (_: unknown, entry: OrderTimelineEntry) => timelineStatus(entry, t),
-            },
-            {
-              key: 'carrier',
-              title: t('Carrier'),
-              width: 180,
-              render: (_: unknown, entry: OrderTimelineEntry) => (
-                <span className="whitespace-pre-wrap break-words">
-                  {hasShipmentDetails(entry) ? (entry.carrier ?? '—') : '—'}
-                </span>
-              ),
-            },
-            {
-              key: 'tracking',
-              title: t('Tracking number'),
-              width: 220,
-              render: (_: unknown, entry: OrderTimelineEntry) => (
-                <span className="whitespace-pre-wrap break-words">
-                  {hasShipmentDetails(entry) ? (entry.trackingNumber ?? '—') : '—'}
-                </span>
-              ),
-            },
-            { key: 'actor', title: t('Actor'), dataIndex: 'actor', width: 150 },
-            { key: 'reason', title: t('Reason'), dataIndex: 'reason', width: 260 },
-          ]}
+      </div>
+      {loadError && (
+        <Alert
+          type="warning"
+          showIcon
+          title={t('Order could not be refreshed')}
+          description={localizeError(loadError)}
         />
-      </Card>
-
+      )}
+      <OrderFacts detail={detail} />
       <Modal
-        title={actionTitle(action, t)}
+        title={action ? t(actionTitle(action)) : undefined}
         open={Boolean(action)}
         okText={t('Confirm operation')}
+        cancelText={t('Cancel')}
         okButtonProps={{ danger: action?.type === 'cancel' || action?.type === 'refund' }}
+        cancelButtonProps={{ disabled: actionDialog.busy }}
         confirmLoading={actionDialog.busy}
         destroyOnHidden
         onCancel={actionDialog.requestClose}
-        footer={(_, { OkBtn }) => <OkBtn />}
         mask={{ closable: !actionDialog.busy }}
         keyboard={!actionDialog.busy}
         onOk={() => form.submit()}
       >
-        <Alert
-          className="mb-4"
-          type="warning"
-          showIcon
-          message={t('This action is audited and cannot be silently reversed.')}
-        />
+        {action?.type === 'cancel' && (
+          <Alert
+            className="mb-4"
+            type="warning"
+            showIcon
+            title={t('Cancel this order and refund the remaining balance?')}
+          />
+        )}
         <Form<ActionValues>
           form={form}
           layout="vertical"
           onFinish={() => void actionDialog.submit(submitAction)}
           disabled={actionDialog.busy}
         >
-          {action?.type === 'refund' ? (
+          {action?.type === 'refund' && (
             <Form.Item
               name="amount"
-              label={t('Amount in minor units (maximum {maximum})', {
-                maximum: detail.allowedActions.refundMaximum,
+              label={t('Refund amount ({currency})', { currency })}
+              extra={t('Available to refund: {amount}', {
+                amount: formatMinorCurrency(refundMaximum, currency, locale),
               })}
               rules={[
                 { required: true, message: t('Enter a refund amount.') },
                 {
-                  type: 'number',
-                  min: 1,
-                  max: detail.allowedActions.refundMaximum,
-                  message: t('Use the remaining refundable amount or less.'),
+                  validator: (_, value: string | undefined) => {
+                    if (!value) return Promise.resolve()
+                    const amount = toRefundMinorAmount(value, fractionDigits)
+                    return Number.isSafeInteger(amount) && amount > 0 && amount <= refundMaximum
+                      ? Promise.resolve()
+                      : Promise.reject(
+                          new Error(t('Enter a valid amount within the refundable balance.'))
+                        )
+                  },
                 },
               ]}
             >
-              <InputNumber precision={0} className="w-full" />
+              <InputNumber stringMode step={1 / divisor} className="w-full" />
             </Form.Item>
-          ) : null}
-          {action?.type === 'fulfill' && action.toStatus === 'shipped' ? (
+          )}
+          {action?.type === 'fulfill' && action.toStatus === 'shipped' && (
             <>
               <Form.Item
                 name="carrier"
@@ -391,13 +312,17 @@ export const OrderDetailPage = () => {
                 <Input maxLength={160} />
               </Form.Item>
             </>
-          ) : null}
+          )}
           <Form.Item
             name="reason"
             label={t('Reason')}
             rules={[
               { required: true, whitespace: true, message: t('Enter a reason.') },
-              { min: 3, message: t('Use at least 3 characters.') },
+              {
+                min: 3,
+                transform: (value: string) => value?.trim(),
+                message: t('Use at least 3 characters.'),
+              },
               { max: 500, message: t('Use at most 500 characters.') },
             ]}
           >

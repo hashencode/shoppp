@@ -1,13 +1,14 @@
 import {
   adminInvitationStatusSchema,
   adminUserStatusSchema,
+  formatAdminRoleName,
   type AdminInvitation,
   type AdminInvitationStatus,
   type AdminRole,
   type AdminUser,
   type AdminUserStatus,
 } from '@shoppp/contracts'
-import { Alert, App, Button, Card, Form, Input, Modal, Select, Table, Tabs, Tag, theme } from 'antd'
+import { Alert, App, Button, Form, Input, Select, Table, Tag, Typography } from 'antd'
 import type { ColumnsType, TablePaginationConfig } from 'antd/es/table'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
@@ -32,7 +33,10 @@ import { useI18n } from '../../shared/contexts/i18n-context'
 import { useTheme } from '../../shared/contexts/theme-context'
 import { useListViewPreferences } from '../../shared/hooks/use-list-view-preferences'
 import { useStandardPagination } from '../../shared/hooks/use-standard-pagination'
-import { CustomPageRecipe } from '../../shared/template-kit/recipes/custom-page-recipe'
+import { StandardListPageLayout } from '../../shared/template-kit/recipes/standard-list-page-recipe'
+import { CrudFormDrawerRecipe } from '../../shared/template-kit/recipes/crud-form-drawer-recipe'
+import { ListSearchSettingsDropdown } from '../../shared/components/list-search-settings-dropdown'
+import { localizeApiError, useLocalizedApiError } from '../../shared/i18n/api-error'
 import {
   buildSearchGridProps,
   buildStandardListPagination,
@@ -44,8 +48,6 @@ import {
   useTemplateListController,
 } from '../../shared/template-kit/list'
 import { UserDetailPage } from './user-detail-page'
-import { useFormDialog } from '../../shared/hooks/use-form-dialog'
-import './users-page.css'
 
 void React
 
@@ -124,9 +126,8 @@ const deliveryTag = (invitation: AdminInvitation, t: Translate) => {
 }
 
 type IndependentListContentProps<TItem> = {
-  activeTabKey: ActiveTab
-  tabList: Array<{ key: ActiveTab; tab: React.ReactNode }>
-  onTabChange: (key: ActiveTab) => void
+  inviteButton: React.ReactNode
+  loadingTitle: string
   tableId: string
   columns: ColumnsType<TItem>
   rowKey: string
@@ -147,9 +148,8 @@ type IndependentListContentProps<TItem> = {
 }
 
 const IndependentListContent = <TItem extends object>({
-  activeTabKey,
-  tabList,
-  onTabChange,
+  inviteButton,
+  loadingTitle,
   tableId,
   columns,
   rowKey,
@@ -160,6 +160,7 @@ const IndependentListContent = <TItem extends object>({
   onReload,
   onResetEmpty,
 }: IndependentListContentProps<TItem>) => {
+  const { t } = useI18n()
   const { data, error, loading, showEmpty, showError, showInitialLoading, showPartial } = queryState
   const defaultColumnKeys = useMemo(
     () =>
@@ -222,54 +223,51 @@ const IndependentListContent = <TItem extends object>({
   )
 
   return (
-    <div className="p-4">
-      <Tabs
-        className="iam-users-list-tabs"
-        items={tabList.map(({ key, tab }) => ({ key, label: tab }))}
-        activeKey={activeTabKey}
-        onChange={(key) => onTabChange(key as ActiveTab)}
-        tabBarExtraContent={
-          <ListToolbarActions
-            tableSize={tableSize}
-            onTableSizeChange={setTableSize}
-            onClearColumnSort={clearColumnOrder}
-            clearColumnSortDisabled={!hasCustomColumnOrder}
-            reloadLoading={loading}
-            onReload={onReload}
-            columnSettingOptions={buildListToolbarColumnSettingOptions(orderedColumns)}
-            selectedColumnKeys={selectedColumnKeys}
-            onSelectedColumnKeysChange={setSelectedColumnKeys}
-            onColumnSettingOrderChange={setColumnOrder}
-          />
-        }
-      />
+    <>
+      <div className="mb-4 flex flex-wrap items-center justify-end gap-2">
+        {inviteButton}
+        <ListToolbarActions
+          showLeadingDivider={Boolean(inviteButton)}
+          tableSize={tableSize}
+          onTableSizeChange={setTableSize}
+          onClearColumnSort={clearColumnOrder}
+          clearColumnSortDisabled={!hasCustomColumnOrder}
+          reloadLoading={loading}
+          onReload={onReload}
+          columnSettingOptions={buildListToolbarColumnSettingOptions(orderedColumns)}
+          selectedColumnKeys={selectedColumnKeys}
+          onSelectedColumnKeysChange={setSelectedColumnKeys}
+          onColumnSettingOrderChange={setColumnOrder}
+        />
+      </div>
       <TemplateListContent
         showInitialLoading={showInitialLoading}
         showError={showError}
         showPartial={showPartial}
         showEmpty={showEmpty}
-        errorMessage={error?.message}
-        partialMessage={error?.message}
+        errorMessage={error ? localizeApiError(error, t) : undefined}
+        partialMessage={error ? localizeApiError(error, t) : undefined}
         onRetry={onReload}
         onReloadPartial={onReload}
         onResetEmpty={onResetEmpty}
         copy={{
-          errorTitle: 'List could not be loaded',
-          emptyTitle,
+          errorTitle: t('List could not be loaded'),
+          loadingTitle,
           emptyDescription: emptyTitle,
         }}
         tableNode={tableNode}
       />
-    </div>
+    </>
   )
 }
 
 export const UsersPage = () => {
-  const { token } = theme.useToken()
   const { message } = App.useApp()
-  const [selectedUserId, setSelectedUserId] = useState<string | null>(null)
+  const [selectedUser, setSelectedUser] = useState<{ id: string; key: number } | null>(null)
+  const nextDrawer = useRef(0)
   const { locale, t } = useI18n()
-  const { searchCompactLayout } = useTheme()
+  const { searchCompactLayout, setSearchCompactLayout } = useTheme()
+  const formatError = useLocalizedApiError()
   const { permissions, role: roleKey, session } = useAuth()
   const canWrite = hasPermission(roleKey, 'iam.users.write', permissions)
   const canReadRoles = hasPermission(roleKey, 'iam.roles.read', permissions)
@@ -285,21 +283,7 @@ export const UsersPage = () => {
   const [invitationRequestVersion, setInvitationRequestVersion] = useState(0)
   const [userTotal, setUserTotal] = useState(0)
   const [invitationTotal, setInvitationTotal] = useState(0)
-  const [inviteOpen, setInviteOpen] = useState(false)
-  const [inviteError, setInviteError] = useState<string | null>(null)
-  const [form] = Form.useForm<InviteValues>()
-  const invitationDialog = useFormDialog({
-    open: inviteOpen,
-    form,
-    onClose: () => setInviteOpen(false),
-    toSubmission: (values) => ({
-      ...values,
-      email: values.email?.trim() || '',
-      displayName: values.displayName?.trim() || undefined,
-    }),
-  })
-  const inviteKey = useRef(newIdempotencyKey('admin-invite'))
-
+  const [inviteKey, setInviteKey] = useState<number | null>(null)
   const {
     current: userPage,
     pageSize: userPageSize,
@@ -420,7 +404,7 @@ export const UsersPage = () => {
         name: 'search',
         label: t('Search'),
         inputProps: {
-          'aria-label': t('Search users and invitations'),
+          'aria-label': t('Search staff and invitations'),
           placeholder: t('Search by name or email'),
         },
       },
@@ -434,8 +418,8 @@ export const UsersPage = () => {
               value,
             })),
             selectProps: {
-              'aria-label': t('User status'),
-              placeholder: t('All user states'),
+              'aria-label': t('Staff status'),
+              placeholder: t('All staff statuses'),
             },
           }
         : {
@@ -492,19 +476,34 @@ export const UsersPage = () => {
     applyVisibleFilters(nextValues)
   }, [activeTab, applyVisibleFilters, filterForm])
 
+  const inspectUser = useCallback((id: string) => {
+    setSelectedUser({ id, key: ++nextDrawer.current })
+  }, [])
   const userColumns = useMemo<ColumnsType<AdminUser>>(
     () => [
       {
         key: 'user',
-        title: t('User'),
+        title: t('Staff member'),
         render: (_: unknown, user) => (
           <div>
-            <div className="font-medium">{user.displayName}</div>
-            <div className="text-sm text-slate-500">{user.email}</div>
+            <div>
+              <Button
+                type="link"
+                className="!h-auto !p-0 font-medium"
+                onClick={() => inspectUser(user.id)}
+              >
+                {user.displayName}
+              </Button>
+            </div>
+            <Typography.Text type="secondary">{user.email}</Typography.Text>
           </div>
         ),
       },
-      { key: 'role', title: t('Role'), render: (_: unknown, user) => user.role.name },
+      {
+        key: 'role',
+        title: t('Role'),
+        render: (_: unknown, user) => formatAdminRoleName(user.role, locale),
+      },
       {
         key: 'status',
         title: t('Status'),
@@ -515,13 +514,13 @@ export const UsersPage = () => {
         title: t('Actions'),
         width: 100,
         render: (_: unknown, user) => (
-          <Button type="link" className="!px-0" onClick={() => setSelectedUserId(user.id)}>
+          <Button type="link" className="!px-0" onClick={() => inspectUser(user.id)}>
             {t('Inspect')}
           </Button>
         ),
       },
     ],
-    [t]
+    [inspectUser, locale, t]
   )
   const invitationColumns = useMemo<ColumnsType<AdminInvitation>>(
     () => [
@@ -530,15 +529,15 @@ export const UsersPage = () => {
         title: t('Invitee'),
         render: (_: unknown, invitation) => (
           <div>
-            <div className="font-medium">{invitation.displayName ?? t('Pending user')}</div>
-            <div className="text-sm text-slate-500">{invitation.email}</div>
+            <div className="font-medium">{invitation.displayName ?? t('Invited staff member')}</div>
+            <Typography.Text type="secondary">{invitation.email}</Typography.Text>
           </div>
         ),
       },
       {
         key: 'role',
         title: t('Role'),
-        render: (_: unknown, invitation) => invitation.role.name,
+        render: (_: unknown, invitation) => formatAdminRoleName(invitation.role, locale),
       },
       {
         key: 'expires',
@@ -579,7 +578,7 @@ export const UsersPage = () => {
                       void message.success(t('Invitation queued for resend.'))
                       await reloadLatestInvitations()
                     } catch (error) {
-                      void message.error(normalizeApiError(error).message)
+                      void message.error(formatError(error))
                     }
                   },
                 },
@@ -601,7 +600,7 @@ export const UsersPage = () => {
                       void message.success(t('Invitation revoked.'))
                       await reloadLatestInvitations()
                     } catch (error) {
-                      void message.error(normalizeApiError(error).message)
+                      void message.error(formatError(error))
                     }
                   },
                 },
@@ -610,50 +609,55 @@ export const UsersPage = () => {
           ) : null,
       },
     ],
-    [canWrite, locale, message, reloadLatestInvitations, t]
+    [canWrite, formatError, locale, message, reloadLatestInvitations, t]
   )
 
-  const pageExtra = canInvite ? (
+  const inviteButton = canInvite ? (
     <Button
       type="primary"
       disabled={rolesController.loading || Boolean(rolesController.error)}
-      onClick={() => {
-        inviteKey.current = newIdempotencyKey('admin-invite')
-        setInviteError(null)
-        form.resetFields()
-        setInviteOpen(true)
-      }}
+      onClick={() => setInviteKey(++nextDrawer.current)}
     >
-      {t('Invite user')}
+      {t('Invite staff')}
     </Button>
   ) : null
-  const listTabs: Array<{ key: ActiveTab; tab: React.ReactNode }> = [
-    { key: 'users', tab: t('Users') },
-    { key: 'invitations', tab: t('Invitations') },
+  const listTabs: Array<{ key: ActiveTab; label: string }> = [
+    { key: 'users', label: t('Staff members') },
+    { key: 'invitations', label: t('Invitations') },
   ]
 
   return (
-    <CustomPageRecipe title={t('Staff')} extra={pageExtra}>
-      {canWrite && !canReadRoles ? (
-        <Alert
-          type="info"
-          showIcon
-          title={t(
-            'Invitation creation requires role visibility. You can still resend or revoke existing invitations.'
-          )}
-        />
-      ) : null}
-      {canInvite && rolesController.error ? (
-        <Alert
-          type="error"
-          showIcon
-          title={rolesController.error.message}
-          action={<Button onClick={() => void loadRoles()}>{t('Retry')}</Button>}
-        />
-      ) : null}
-
-      <Card variant="borderless" styles={{ body: { padding: 0 } }}>
-        <div className="p-4" style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}>
+    <>
+      <StandardListPageLayout
+        pageTitle={t('Staff')}
+        cardTabs={{
+          tabList: listTabs,
+          activeTabKey: activeTab,
+          onTabChange: (key) => setActiveTab(key as ActiveTab),
+        }}
+        beforeFilter={
+          <>
+            {canWrite && !canReadRoles ? (
+              <Alert
+                type="info"
+                showIcon
+                title={t(
+                  'You can resend or revoke existing invitations. To invite someone new, ask for permission to view roles.'
+                )}
+              />
+            ) : null}
+            {canInvite && rolesController.error ? (
+              <Alert
+                type="error"
+                showIcon
+                title={t('Roles could not be loaded.')}
+                description={localizeApiError(rolesController.error, t)}
+                action={<Button onClick={() => void loadRoles()}>{t('Retry')}</Button>}
+              />
+            ) : null}
+          </>
+        }
+        filter={
           <TemplateListFilterForm<FilterValues>
             form={filterForm}
             formProps={{ initialValues: {} }}
@@ -663,116 +667,145 @@ export const UsersPage = () => {
             wrapperCol={searchGridProps.inputItem}
             actionsColProps={searchGridProps.actions}
             compactLayout={searchCompactLayout}
+            extraActionsPlacement="before-primary-actions"
+            extraActions={
+              <ListSearchSettingsDropdown
+                compactLayout={{ enabled: searchCompactLayout, onChange: setSearchCompactLayout }}
+              />
+            }
             submitLoading={
               activeTab === 'users' ? usersController.loading : invitationsController.loading
             }
             onSubmit={applyVisibleFilters}
             onReset={resetVisibleFilters}
           />
-        </div>
-
+        }
+      >
         {activeTab === 'users' ? (
           <IndependentListContent<AdminUser>
             key="iam-users-list"
-            activeTabKey={activeTab}
-            tabList={listTabs}
-            onTabChange={setActiveTab}
+            inviteButton={inviteButton}
             tableId="iam-users-list"
             columns={userColumns}
             rowKey="id"
             queryState={usersController}
             pagination={buildStandardListPagination(userPagination, locale)}
             scrollX={720}
-            emptyTitle={t('No users match these filters.')}
+            loadingTitle={t('Loading staff…')}
+            emptyTitle={t('No staff match these filters.')}
             onReload={() => void loadUsers()}
             onResetEmpty={resetVisibleFilters}
           />
         ) : (
           <IndependentListContent<AdminInvitation>
             key="iam-invitations-list"
-            activeTabKey={activeTab}
-            tabList={listTabs}
-            onTabChange={setActiveTab}
+            inviteButton={inviteButton}
             tableId="iam-invitations-list"
             columns={invitationColumns}
             rowKey="id"
             queryState={invitationsController}
             pagination={buildStandardListPagination(invitationPagination, locale)}
             scrollX={670 + INVITATION_ACTION_LAYOUT.columnWidth}
+            loadingTitle={t('Loading invitations…')}
             emptyTitle={t('No invitations match these filters.')}
             onReload={() => void loadInvitations()}
             onResetEmpty={resetVisibleFilters}
           />
         )}
-      </Card>
+      </StandardListPageLayout>
 
-      {selectedUserId ? (
+      {selectedUser ? (
         <UserDetailPage
-          key={selectedUserId}
-          resourceId={selectedUserId}
-          onClose={() =>
-            setSelectedUserId((current) => (current === selectedUserId ? null : current))
-          }
+          key={selectedUser.key}
+          resourceId={selectedUser.id}
+          onClose={() => setSelectedUser((current) => (current === selectedUser ? null : current))}
           onSaved={loadUsers}
         />
       ) : null}
-      <Modal
-        title={t('Invite user')}
-        open={canInvite && inviteOpen}
-        okText={t('Send invitation')}
-        confirmLoading={invitationDialog.busy}
-        onCancel={invitationDialog.requestClose}
-        footer={(_, { OkBtn }) => <OkBtn />}
-        mask={{ closable: !invitationDialog.busy }}
-        keyboard={!invitationDialog.busy}
-        onOk={() => form.submit()}
-        destroyOnHidden
-        forceRender
-      >
-        {inviteError ? <Alert className="mb-4" type="error" showIcon title={inviteError} /> : null}
-        <Form<InviteValues>
-          form={form}
-          layout="vertical"
-          onFinish={() =>
-            void invitationDialog.submit(async (values) => {
-              if (!canInvite) return
+      {canInvite && inviteKey !== null ? (
+        <InvitationDrawer
+          key={inviteKey}
+          roles={assignableRoles}
+          onClose={() => setInviteKey((current) => (current === inviteKey ? null : current))}
+          onSaved={reloadLatestInvitations}
+        />
+      ) : null}
+    </>
+  )
+}
 
-              setInviteError(null)
-              try {
-                await createAdminInvitation({
-                  ...values,
-                  displayName: values.displayName?.trim() || undefined,
-                  email: values.email.trim(),
-                  idempotencyKey: inviteKey.current,
-                })
-                if (!invitationDialog.isCurrent()) return
-                void message.success(t('Invitation created.'))
-                invitationDialog.complete()
-                void reloadLatestInvitations().catch(() => undefined)
-              } catch (error) {
-                setInviteError(normalizeApiError(error).message)
-              }
-            })
+function InvitationDrawer({
+  roles,
+  onClose,
+  onSaved,
+}: {
+  roles: AdminRole[]
+  onClose: () => void
+  onSaved: () => Promise<void>
+}) {
+  const { t, locale } = useI18n()
+  const [form] = Form.useForm<InviteValues>()
+  const attempt = useRef<{ body: string; key: string } | null>(null)
+  return (
+    <CrudFormDrawerRecipe<InviteValues>
+      spec={{
+        title: t('Invite staff'),
+        successTitle: t('Invitation created.'),
+        submitLabel: t('Send invitation'),
+        parsedMode: { ok: true, mode: 'add' },
+        permissionDenied: false,
+        detailLoading: false,
+        detailError: null,
+        saveLoading: false,
+        isReadonly: false,
+        form,
+        initialValues: {},
+        autoComplete: 'off',
+        onRetryDetail: () => undefined,
+        onResetAll: () => form.resetFields(),
+        hasUnsavedChanges: () => {
+          const { email, displayName, roleId } = form.getFieldsValue(true)
+          return Boolean(email?.trim() || displayName?.trim() || roleId)
+        },
+        onClose,
+        onSaved,
+        onSubmit: async (values) => {
+          const invitation = {
+            email: values.email.trim(),
+            displayName: values.displayName?.trim() || undefined,
+            roleId: values.roleId,
           }
-          disabled={invitationDialog.busy}
-        >
-          <Form.Item name="email" label={t('Email')} rules={[{ required: true, type: 'email' }]}>
-            <Input autoComplete="off" />
-          </Form.Item>
-          <Form.Item name="displayName" label={t('Display name')}>
-            <Input autoComplete="off" />
-          </Form.Item>
-          <Form.Item name="roleId" label={t('Role')} rules={[{ required: true }]}>
-            <Select
-              options={assignableRoles.map((candidate) => ({
-                label: candidate.name,
-                value: candidate.id,
-              }))}
-              placeholder={t(assignableRoles.length ? 'Select a role' : 'No assignable roles')}
-            />
-          </Form.Item>
-        </Form>
-      </Modal>
-    </CustomPageRecipe>
+          const body = JSON.stringify(invitation)
+          if (attempt.current?.body !== body)
+            attempt.current = { body, key: newIdempotencyKey('admin-invite') }
+          const idempotencyKey = attempt.current.key
+          try {
+            await createAdminInvitation({ ...invitation, idempotencyKey })
+            return { success: true }
+          } catch (cause) {
+            return { success: false, error: normalizeApiError(cause) }
+          }
+        },
+        renderFields: () => (
+          <>
+            <Form.Item name="email" label={t('Email')} rules={[{ required: true, type: 'email' }]}>
+              <Input />
+            </Form.Item>
+            <Form.Item name="displayName" label={t('Display name')}>
+              <Input />
+            </Form.Item>
+            <Form.Item name="roleId" label={t('Role')} rules={[{ required: true }]}>
+              <Select
+                options={roles.map((candidate) => ({
+                  label: formatAdminRoleName(candidate, locale),
+                  value: candidate.id,
+                }))}
+                placeholder={t(roles.length ? 'Select a role' : 'No assignable roles')}
+              />
+            </Form.Item>
+          </>
+        ),
+      }}
+    />
   )
 }

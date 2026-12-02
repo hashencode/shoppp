@@ -1,8 +1,9 @@
-import type {
-  AdminPermission,
-  AdminRole,
-  CreateAdminRoleRequest,
-  UpdateAdminRoleRequest,
+import {
+  DEFAULT_ADMIN_ROLE_NAMES,
+  type AdminPermission,
+  type AdminRole,
+  type CreateAdminRoleRequest,
+  type UpdateAdminRoleRequest,
 } from "@shoppp/contracts";
 import type { Context } from "hono";
 
@@ -156,8 +157,16 @@ export async function listAdminRoles(
   input: { page: number; pageSize: number; search?: string | undefined },
 ): Promise<{ items: AdminRole[]; page: number; pageSize: number; total: number }> {
   const search = input.search?.trim().toLowerCase();
-  const where = search ? "WHERE lower(role.name) LIKE ? OR lower(role.key) LIKE ?" : "";
+  let where = search ? "WHERE lower(role.name) LIKE ? OR lower(role.key) LIKE ?" : "";
   const bindings = search ? [`%${search}%`, `%${search}%`] : [];
+  const translatedMatches = search
+    ? DEFAULT_ADMIN_ROLE_NAMES.filter(({ zhCN }) => zhCN.includes(search))
+    : [];
+  if (translatedMatches.length) {
+    const pairs = translatedMatches.map(() => "(?, ?)").join(", ");
+    where += ` OR (role.system = 1 AND (role.key, role.name) IN (VALUES ${pairs}))`;
+    bindings.push(...translatedMatches.flatMap(({ key, name }) => [key, name]));
+  }
   const [count, rows] = await Promise.all([
     db
       .prepare(`SELECT COUNT(*) AS count FROM admin_roles role ${where}`)

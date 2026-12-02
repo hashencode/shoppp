@@ -45,6 +45,26 @@ beforeEach(async () => {
 });
 
 describe("admin role lifecycle", () => {
+  test("finds default Chinese role names and custom names in the same paginated query", async () => {
+    const app = appFor("role-admin");
+    const created = await app.fetch(
+      request("/admin/iam/roles", "POST", {
+        key: "regional_support",
+        name: "北区客服",
+        permissions: ["orders.read"],
+      }),
+      env,
+    );
+    expect(created.status).toBe(201);
+    const query = () =>
+      app.fetch(
+        request("/admin/iam/roles?search=" + encodeURIComponent("客服") + "&pageSize=1"),
+        env,
+      );
+    const first = await query();
+    expect(await first.json()).toMatchObject({ data: { items: [{ key: "support" }], total: 2 } });
+  });
+
   test("creates, lists, and conditionally updates a custom role", async () => {
     const app = appFor("role-admin");
     const created = await app.fetch(
@@ -214,6 +234,12 @@ describe("admin role lifecycle", () => {
     );
     expect(system.status).toBe(200);
     expect(await system.json()).toMatchObject({ data: { name: "Changed support", version: 2 } });
+    const localizedSearch = await appFor("role-admin").fetch(
+      request("/admin/iam/roles?search=" + encodeURIComponent("客服")),
+      env,
+    );
+    const found = (await localizedSearch.json()) as { data: { items: { key: string }[] } };
+    expect(found.data.items.map(({ key }) => key)).not.toContain("support");
 
     const archiveSystem = await appFor("role-admin").fetch(
       request(`/admin/iam/roles/${ADMIN_ROLE_IDS.support}`, "PATCH", {

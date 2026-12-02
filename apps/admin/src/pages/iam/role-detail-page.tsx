@@ -1,6 +1,11 @@
-import { ADMIN_PERMISSION_CATALOG, type AdminPermission, type AdminRole } from '@shoppp/contracts'
-import { Alert, Button, Form, Input, Popconfirm, Space, Tag, App, Typography, theme } from 'antd'
-import React, { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
+import {
+  ADMIN_PERMISSION_CATALOG,
+  formatAdminRoleName,
+  type AdminPermission,
+  type AdminRole,
+} from '@shoppp/contracts'
+import { Alert, Button, Form, Input, Popconfirm, Space, Tag, App, Typography } from 'antd'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 
 import { hasPermission } from '../../infrastructure/auth/permissions'
@@ -12,7 +17,8 @@ import { useI18n } from '../../shared/contexts/i18n-context'
 import { getFormModeViewModel } from '../../routes/form-route-contract'
 import { BasicCrudFormRecipe } from '../../shared/template-kit/recipes/basic-crud-form-recipe'
 import { CrudFormDrawerRecipe } from '../../shared/template-kit/recipes/crud-form-drawer-recipe'
-import './role-detail-page.css'
+import { formatRoleDescription } from './role-description'
+import { localizeApiError } from '../../shared/i18n/api-error'
 
 void React
 
@@ -28,8 +34,7 @@ export const RoleDetailPage = ({
   const { id: routeId = '' } = useParams()
   const id = resourceId ?? routeId
   const navigate = useNavigate()
-  const { t } = useI18n()
-  const { token } = theme.useToken()
+  const { locale, t } = useI18n()
   const { permissions, role: roleKey, session } = useAuth()
   const canWrite = hasPermission(roleKey, 'iam.roles.write', permissions)
   const [role, setRole] = useState<AdminRole | null>(null)
@@ -48,14 +53,14 @@ export const RoleDetailPage = ({
       confirmationModal.current?.destroy()
     }
   }, [])
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<ApiError | null>(null)
   const [detailError, setDetailError] = useState<ApiError | null>(null)
   const [form] = Form.useForm<RoleValues>()
 
   const isOwnRole = session?.role.id === id
   const isWithinAuthority =
     role?.permissions.every((permission) => permissions?.includes(permission)) ?? false
-  const canEdit = canWrite && !role?.protected && !isOwnRole && isWithinAuthority
+  const canEdit = canWrite && role?.id === id && !role.protected && !isOwnRole && isWithinAuthority
   const canArchive = canEdit && role?.system === false && role.enabled
 
   const load = useCallback(async () => {
@@ -94,40 +99,10 @@ export const RoleDetailPage = ({
     async (cause: unknown) => {
       if (!alive.current) return
       const apiError = normalizeApiError(cause)
-      if (apiError.code === 'stale_role_version') {
-        await load()
-        if (!alive.current) return
-        setError(
-          t(
-            'This role changed by another administrator. The latest state has been loaded; review it before retrying.'
-          )
-        )
-        return
-      }
-      if (apiError.code === 'role_has_dependencies') {
-        const details = (apiError.details ?? {}) as DependencyDetails
-        setError(
-          t(
-            'This role cannot be archived because it has {identities} assigned identities and {invitations} pending invitations. Reassign or revoke them first.',
-            {
-              identities: details.identities ?? 0,
-              invitations: details.pendingInvitations ?? 0,
-            }
-          )
-        )
-        return
-      }
-      if (apiError.code === 'self_role_edit_denied') {
-        setError(t('You cannot edit the role that authorizes your current session.'))
-        return
-      }
-      if (apiError.code === 'system_role_archive_denied') {
-        setError(t('System roles can be edited but cannot be archived.'))
-        return
-      }
-      setError(apiError.message)
+      if (apiError.code === 'stale_role_version') await load()
+      if (alive.current) setError(apiError)
     },
-    [load, t]
+    [load]
   )
 
   const save = async (values: RoleValues) => {
@@ -156,7 +131,7 @@ export const RoleDetailPage = ({
       return { success: true as const }
     } catch (cause) {
       await explainError(cause)
-      return { success: false as const, error: normalizeApiError(cause) }
+      return { cancelled: true as const }
     } finally {
       saveLock.current = false
       if (alive.current) setSaving(false)
@@ -178,9 +153,7 @@ export const RoleDetailPage = ({
       const confirmationGeneration = generation.current
       confirmationModal.current = modal.confirm({
         title: t('Confirm permission reduction'),
-        content: t(
-          'Removed permissions take effect for assigned principals on their next API request.'
-        ),
+        content: t('Staff with this role will lose the selected permissions on their next action.'),
         okText: t('Confirm reduction'),
         okButtonProps: { danger: true },
         onOk: async () => {
@@ -230,13 +203,66 @@ export const RoleDetailPage = ({
     form.setFieldsValue(roleValues)
     setError(null)
   }
+  const dirty = () =>
+    canEdit && JSON.stringify(submission(form.getFieldsValue(true))) !== JSON.stringify(baseline)
+  const roleName = role ? formatAdminRoleName(role, locale) : t('Role')
+  const errorText = () => {
+    if (!error) return ''
+    if (error.code === 'stale_role_version')
+      return t(
+        'This role changed by another administrator. The latest state has been loaded; review it before retrying.'
+      )
+    if (error.code === 'role_has_dependencies') {
+      const details = (error.details ?? {}) as DependencyDetails
+      return t(
+        'Before archiving, reassign the {identities} accounts using this role and revoke its {invitations} pending invitations.',
+        {
+          identities: details.identities ?? 0,
+          invitations: details.pendingInvitations ?? 0,
+        }
+      )
+    }
+    if (error.code === 'self_role_edit_denied') return t('You cannot change your own role.')
+    if (error.code === 'system_role_archive_denied')
+      return t('System roles can be edited but cannot be archived.')
+    return localizeApiError(error, t)
+  }
   const fields = (
-    <div
-      className="role-detail-layout-container"
-      style={{ '--role-divider-color': token.colorBorderSecondary } as CSSProperties}
-    >
-      <div className="role-detail-layout">
-        <section className="min-w-0 space-y-4">
+    <div className="[container-type:inline-size]">
+      {error && (
+        <Alert
+          className={onClose ? 'mb-4' : 'm-6'}
+          type="error"
+          showIcon
+          title={errorText()}
+          action={
+            <Button
+              onClick={() => {
+                if (!dirty()) return void load()
+                modal.confirm({
+                  title: t('Reload and discard local edits'),
+                  content: t('Unsaved changes will be discarded.'),
+                  okText: t('Reload'),
+                  onOk: load,
+                })
+              }}
+            >
+              {t('Reload')}
+            </Button>
+          }
+        />
+      )}
+      <div
+        className={
+          onClose
+            ? 'space-y-6'
+            : 'grid grid-cols-1 [@container(min-width:900px)]:grid-cols-[360px_minmax(0,1fr)]'
+        }
+      >
+        <section
+          aria-label={t('Basic information')}
+          className={onClose ? 'min-w-0 space-y-4' : 'min-w-0 space-y-4 p-6'}
+        >
           <Space wrap>
             <Typography.Title level={5} className="!mb-0">
               {t('Basic information')}
@@ -252,31 +278,47 @@ export const RoleDetailPage = ({
             {role && !role.enabled ? <Tag disabled={false}>{t('Archived')}</Tag> : null}
           </Space>
           <div>
-            <Form.Item label={t('Role key')}>
-              <Input value={role?.key} aria-label={t('Role key')} disabled />
-            </Form.Item>
-            <Form.Item name="name" label={t('Role name')} rules={[{ required: true }]}>
+            <Form.Item
+              name="name"
+              label={t('Role name')}
+              rules={[{ required: true, whitespace: true, max: 120 }]}
+              getValueProps={(name: string) => ({
+                value: role && name ? formatAdminRoleName({ ...role, name }, locale) : name,
+              })}
+            >
               <Input />
             </Form.Item>
-            <Form.Item name="description" label={t('Description')}>
+            <Form.Item
+              name="description"
+              label={t('Description')}
+              rules={[{ max: 500 }]}
+              getValueProps={(description: string) => ({
+                value: role ? formatRoleDescription({ ...role, description }, t) : description,
+              })}
+            >
               <Input.TextArea rows={3} />
             </Form.Item>
           </div>
           {!role?.protected && isOwnRole ? (
             <Typography.Paragraph type="secondary">
-              {t('You cannot edit the role that authorizes your current session.')}
+              {t('You cannot change your own role.')}
             </Typography.Paragraph>
           ) : role && !role.protected && !isWithinAuthority ? (
             <Alert
               type="warning"
               showIcon
-              title={t(
-                'This role contains permissions outside your current authority and cannot be edited by this session.'
-              )}
+              title={t('Only someone who can grant all of these permissions can edit this role.')}
             />
           ) : null}
         </section>
-        <section className="role-detail-permissions space-y-4">
+        <section
+          aria-label={t('Role permissions')}
+          className={
+            onClose
+              ? 'min-w-0 space-y-4 border-0 border-t border-solid border-[var(--ant-color-border-secondary)] pt-6'
+              : 'min-w-0 space-y-4 border-0 border-t border-solid border-[var(--ant-color-border-secondary)] p-6 [@container(min-width:900px)]:border-l [@container(min-width:900px)]:border-t-0'
+          }
+        >
           <Space wrap>
             <Typography.Title level={5} className="!mb-0">
               {t('Role permissions')}
@@ -303,7 +345,9 @@ export const RoleDetailPage = ({
       {canArchive ? (
         <Popconfirm
           title={t('Archive this role?')}
-          description={t('It must have no assigned identities or active invitations.')}
+          description={t(
+            'Reassign any accounts and revoke outstanding invitations for this role first.'
+          )}
           okText={t('Confirm archive')}
           onConfirm={async () => {
             if (!alive.current || !role || !canArchive || saveLock.current) return
@@ -332,24 +376,14 @@ export const RoleDetailPage = ({
           </Button>
         </Popconfirm>
       ) : null}
-
-      {error ? (
-        <Alert
-          className="mt-4"
-          type="error"
-          showIcon
-          title={error}
-          action={<Button onClick={() => void load()}>{t('Reload')}</Button>}
-        />
-      ) : null}
     </>
   )
   if (onClose)
     return (
       <CrudFormDrawerRecipe<RoleValues>
         spec={{
-          title: role?.name ?? t('Role'),
-          successTitle: t('Role updated. New permissions apply on the next API request.'),
+          title: roleName,
+          successTitle: t('Role updated. The new permissions apply on the next action.'),
           parsedMode: { ok: true, mode: canEdit ? 'modify' : 'readonly', resourceKey: id },
           permissionDenied: false,
           detailLoading: loading,
@@ -361,8 +395,7 @@ export const RoleDetailPage = ({
           initialValues: roleValues,
           onRetryDetail: () => void load(),
           onResetAll: reset,
-          hasUnsavedChanges: () =>
-            JSON.stringify(submission(form.getFieldsValue(true))) !== JSON.stringify(baseline),
+          hasUnsavedChanges: dirty,
           onClose,
           onSaved: onSaved ?? (async () => undefined),
           onSubmit: submit,
@@ -373,7 +406,7 @@ export const RoleDetailPage = ({
     )
 
   return (
-    <div className="role-detail-page">
+    <div className="[&_.ant-card-body]:!p-0 [&_.ant-card-body>.ant-form]:mt-0">
       <BasicCrudFormRecipe<RoleValues>
         spec={{
           parsedMode: id
@@ -391,28 +424,34 @@ export const RoleDetailPage = ({
           isReadonly: !canEdit,
           form,
           initialValues: roleValues,
-          title: role?.name ?? t('Role'),
+          title: t('Role details'),
           contentWidthPreset: 'wide',
           stateCopy: {
-            submitSuccessMessage: t('Role updated. New permissions apply on the next API request.'),
+            submitSuccessMessage: t('Role updated. The new permissions apply on the next action.'),
           },
-          onBackToList: () => navigate('/access/roles'),
+          onBackToList: () => {
+            const back = () => navigate('/access/roles')
+            if (!dirty()) return back()
+            modal.confirm({
+              title: t('Unsaved changes'),
+              content: t('Unsaved changes will be discarded.'),
+              okText: t('Discard changes and close'),
+              onOk: back,
+            })
+          },
           onRetryDetail: () => void load(),
           onResetAll: reset,
           onSubmit: async (values) => {
             const result = await submit(values)
             if ('success' in result && result.success && alive.current)
-              void message.success(
-                t('Role updated. New permissions apply on the next API request.')
-              )
+              void message.success(t('Role updated. The new permissions apply on the next action.'))
           },
           renderFields: () => fields,
-          renderAfterForm:
-            canArchive || error ? (
-              <div className="p-6" style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}>
-                {renderFeedback()}
-              </div>
-            ) : null,
+          renderAfterForm: canArchive ? (
+            <div className="border-0 border-t border-solid border-[var(--ant-color-border-secondary)] p-6">
+              {renderFeedback()}
+            </div>
+          ) : null,
         }}
       />
     </div>

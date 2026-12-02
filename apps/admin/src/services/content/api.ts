@@ -4,6 +4,7 @@ import type {
   ContentPage,
   ContentPageWriteRequest,
   ContentTransitionRequest,
+  StorefrontResourceReference,
 } from '@shoppp/contracts'
 
 import { apiClient } from '../../infrastructure/http/api-client'
@@ -17,6 +18,12 @@ export type ContentInclusion = {
 export type ContentPageRecord = ContentPage & { inclusion: ContentInclusion; route: string }
 export type ContentArticleRecord = ContentArticle & { inclusion: ContentInclusion; route: string }
 export type ContentKind = 'page' | 'article'
+
+export const contentRefreshChannel = (kind: ContentKind) => ({
+  channelName: `content-${kind}`,
+  eventType: 'content-updated',
+})
+
 export type ContentMediaAsset = {
   alt: string
   height: number
@@ -32,7 +39,8 @@ export async function fetchContentMedia(
   query = '',
   source: ContentMediaSource = 'content',
   page = 1,
-  selected?: string
+  selected?: string,
+  pageSize = 100
 ): Promise<ContentMediaAsset[]> {
   const paths: Record<ContentMediaSource, string> = {
     content: '/admin/content/media',
@@ -40,9 +48,33 @@ export async function fetchContentMedia(
     collection: '/admin/catalog/collections/media',
   }
   const response = await apiClient.get<{ data: ContentMediaAsset[] }>(paths[source], {
-    params: { page, pageSize: 100, query: query || undefined, selected },
+    params: { page, pageSize, query: query || undefined, selected },
   })
   return response.data.data
+}
+
+type LinkDestination = StorefrontResourceReference & { name: string; path: string }
+
+export const fetchContentLinkTargets = async (
+  source: 'policy' | 'content',
+  input: {
+    kind: StorefrontResourceReference['kind']
+    page: number
+    pageSize: number
+    query: string
+    selected?: string
+  }
+) => {
+  const response = await apiClient.get<{
+    data: LinkDestination[]
+    selectedResource?: LinkDestination | null
+    page: number
+    pageSize: number
+    total: number
+  }>(source === 'policy' ? '/admin/settings/policies/resources' : '/admin/content/resources', {
+    params: { ...input, query: input.query || undefined },
+  })
+  return response.data
 }
 
 const base = (kind: ContentKind) => `/admin/content/${kind === 'page' ? 'pages' : 'articles'}`
@@ -74,20 +106,23 @@ export async function fetchContentRecord(kind: ContentKind, id: string) {
 
 export async function createContentRecord(
   kind: 'page',
-  input: ContentPageWriteRequest
+  input: ContentPageWriteRequest,
+  idempotencyKey: string
 ): Promise<ContentPageRecord>
 export async function createContentRecord(
   kind: 'article',
-  input: ContentArticleWriteRequest
+  input: ContentArticleWriteRequest,
+  idempotencyKey: string
 ): Promise<ContentArticleRecord>
 export async function createContentRecord(
   kind: ContentKind,
-  input: ContentPageWriteRequest | ContentArticleWriteRequest
+  input: ContentPageWriteRequest | ContentArticleWriteRequest,
+  idempotencyKey: string
 ) {
   const response = await apiClient.post<{ data: ContentPageRecord | ContentArticleRecord }>(
     base(kind),
     input,
-    { headers: { 'Idempotency-Key': `content-${kind}-create-${crypto.randomUUID()}` } }
+    { headers: { 'Idempotency-Key': idempotencyKey } }
   )
   return response.data.data
 }
@@ -95,22 +130,25 @@ export async function createContentRecord(
 export async function updateContentRecord(
   kind: 'page',
   id: string,
-  input: ContentPageWriteRequest
+  input: ContentPageWriteRequest,
+  idempotencyKey: string
 ): Promise<ContentPageRecord>
 export async function updateContentRecord(
   kind: 'article',
   id: string,
-  input: ContentArticleWriteRequest
+  input: ContentArticleWriteRequest,
+  idempotencyKey: string
 ): Promise<ContentArticleRecord>
 export async function updateContentRecord(
   kind: ContentKind,
   id: string,
-  input: ContentPageWriteRequest | ContentArticleWriteRequest
+  input: ContentPageWriteRequest | ContentArticleWriteRequest,
+  idempotencyKey: string
 ) {
   const response = await apiClient.put<{ data: ContentPageRecord | ContentArticleRecord }>(
     `${base(kind)}/${encodeURIComponent(id)}`,
     input,
-    { headers: { 'Idempotency-Key': `content-${kind}-update-${crypto.randomUUID()}` } }
+    { headers: { 'Idempotency-Key': idempotencyKey } }
   )
   return response.data.data
 }
@@ -119,12 +157,13 @@ export async function transitionContentRecord(
   kind: ContentKind,
   id: string,
   action: 'archive' | 'publish',
-  input: ContentTransitionRequest
+  input: ContentTransitionRequest,
+  idempotencyKey: string
 ) {
   const response = await apiClient.post<{ data: ContentPageRecord | ContentArticleRecord }>(
     `${base(kind)}/${encodeURIComponent(id)}/${action}`,
     input,
-    { headers: { 'Idempotency-Key': `content-${kind}-${action}-${crypto.randomUUID()}` } }
+    { headers: { 'Idempotency-Key': idempotencyKey } }
   )
   return response.data.data
 }

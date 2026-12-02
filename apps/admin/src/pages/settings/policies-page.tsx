@@ -4,7 +4,7 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 
 import { hasPermission } from '../../infrastructure/auth/permissions'
 import { useAuth } from '../../infrastructure/auth/use-auth'
-import { normalizeApiError, type ApiError } from '../../infrastructure/http/api-client'
+import type { ApiError } from '../../infrastructure/http/api-client'
 import {
   fetchPolicies,
   type PolicyAuthorityView,
@@ -82,10 +82,7 @@ export const PoliciesPage = () => {
     request,
     selectItems,
     transformResponse: acceptPage,
-    mapError: (cause) => {
-      const error = normalizeApiError(cause)
-      return { ...error, message: localizeApiError(error, t) }
-    },
+    formatError: (error) => localizeApiError(error, t),
     refreshChannel: policyRefreshChannel,
     stateCopy: {
       emptyTitle: t('No policies saved'),

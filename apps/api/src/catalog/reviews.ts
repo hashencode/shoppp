@@ -1,6 +1,7 @@
 import type { Context } from "hono";
 import type { ModerateProductReview, SubmitProductReview } from "@shoppp/contracts";
 
+import { currentProductNameSql, publishedProductRevisionJoinSql } from "./product-display";
 import type { ApiEnvironment } from "../http/context";
 import { ApiError } from "../http/errors";
 
@@ -12,13 +13,16 @@ interface ReviewRow {
   moderated_by: string | null;
   moderation_reason: string | null;
   product_id: string;
+  product_name: string;
   rating: number;
   status: "pending" | "approved" | "rejected";
   submitted_at: string;
 }
 
-const reviewProjection = `body, display_name, id, moderated_at, moderated_by,
-  moderation_reason, product_id, rating, status, submitted_at`;
+const selectReview = `SELECT r.body, r.display_name, r.id, r.moderated_at, r.moderated_by,
+  r.moderation_reason, r.product_id, ${currentProductNameSql} AS product_name, r.rating, r.status, r.submitted_at
+  FROM product_reviews r JOIN products p ON p.id = r.product_id
+  ${publishedProductRevisionJoinSql}`;
 
 function view(row: ReviewRow) {
   return {
@@ -29,6 +33,7 @@ function view(row: ReviewRow) {
     moderatedBy: row.moderated_by,
     moderationReason: row.moderation_reason,
     productId: row.product_id,
+    productName: row.product_name,
     rating: row.rating,
     status: row.status,
     submittedAt: row.submitted_at,
@@ -70,10 +75,10 @@ export async function listPendingProductReviews(db: D1Database, after?: string) 
   }
   const result = await db
     .prepare(
-      `SELECT ${reviewProjection} FROM product_reviews
-        WHERE status = 'pending'
-          AND (? IS NULL OR submitted_at > ? OR (submitted_at = ? AND id > ?))
-        ORDER BY submitted_at, id LIMIT 51`,
+      `${selectReview}
+        WHERE r.status = 'pending'
+          AND (? IS NULL OR r.submitted_at > ? OR (r.submitted_at = ? AND r.id > ?))
+        ORDER BY r.submitted_at, r.id LIMIT 51`,
     )
     .bind(
       cursor?.submitted_at ?? null,
@@ -90,10 +95,7 @@ export async function listPendingProductReviews(db: D1Database, after?: string) 
 }
 
 export async function getProductReview(db: D1Database, id: string) {
-  const row = await db
-    .prepare(`SELECT ${reviewProjection} FROM product_reviews WHERE id = ?`)
-    .bind(id)
-    .first<ReviewRow>();
+  const row = await db.prepare(`${selectReview} WHERE r.id = ?`).bind(id).first<ReviewRow>();
   if (!row) throw new ApiError(404, "review_not_found", "The review was not found.");
   return view(row);
 }

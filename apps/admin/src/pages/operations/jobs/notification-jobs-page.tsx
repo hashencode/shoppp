@@ -4,10 +4,11 @@ import {
   type NotificationJob,
   type NotificationJobStatus,
 } from '@shoppp/contracts'
-import { App, Button, Form, Input, Modal, Table, Tag } from 'antd'
+import { Alert, App, Button, Form, Input, Modal, Table, Tag } from 'antd'
 import dayjs from 'dayjs'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
+import { normalizeApiError } from '../../../infrastructure/http/api-client'
 import { hasPermission } from '../../../infrastructure/auth/permissions'
 import { useAuth } from '../../../infrastructure/auth/use-auth'
 import {
@@ -33,6 +34,32 @@ const statusColors: Record<NotificationJobStatus, string> = {
   pending: 'processing',
   processing: 'blue',
   sent: 'success',
+}
+
+const statusLabels: Record<NotificationJobStatus, string> = {
+  dead_letter: 'Needs attention',
+  failed: 'Waiting to retry',
+  pending: 'Queued',
+  processing: 'In progress',
+  sent: 'Finished',
+}
+
+const typeLabels: Record<NotificationJob['type'], string> = {
+  order_receipt: 'Order receipt',
+  payment_failed: 'Payment failure notification',
+  cancellation: 'Cancellation notification',
+  refund: 'Refund notification',
+  shipment: 'Shipment notification',
+  payment_reconciliation: 'Payment reconciliation',
+  admin_invitation: 'Staff invitation',
+  admin_password_reset: 'Password reset email',
+}
+
+const attemptLabels: Record<NotificationJob['attempts'][number]['result'], string> = {
+  sent: 'Finished',
+  retryable_failure: 'Will retry',
+  permanent_failure: 'Stopped',
+  exhausted: 'Retry limit reached',
 }
 
 const notificationStatuses = notificationJobStatusSchema.options
@@ -82,6 +109,8 @@ export const NotificationJobsPage = () => {
   const translateNow = useCurrentTranslate()
   const localizeError = useLocalizedApiError()
   const [replayJob, setReplayJob] = useState<NotificationJob | null>(null)
+  const [replayError, setReplayError] = useState<Error | null>(null)
+  const replayRequest = useRef<{ reason: string; key: string } | null>(null)
   const [form] = Form.useForm<{ reason: string }>()
   const replayDialog = useFormDialog({
     open: Boolean(replayJob),
@@ -99,10 +128,10 @@ export const NotificationJobsPage = () => {
       {
         type: 'input',
         name: 'query',
-        label: t('Job ID'),
+        label: t('Search tasks'),
         inputProps: {
           'aria-label': t('Search notification jobs'),
-          placeholder: t('Order reference or job ID'),
+          placeholder: t('Order number or support reference'),
           type: 'search',
         },
       },
@@ -110,7 +139,7 @@ export const NotificationJobsPage = () => {
         type: 'select',
         name: 'status',
         label: t('Status'),
-        options: notificationStatuses.map((value) => ({ label: t(value), value })),
+        options: notificationStatuses.map((value) => ({ label: t(statusLabels[value]), value })),
         selectProps: {
           'aria-label': t('Filter notification status'),
           allowClear: true,
@@ -120,7 +149,7 @@ export const NotificationJobsPage = () => {
         type: 'select',
         name: 'type',
         label: t('Job type'),
-        options: notificationTypes.map((value) => ({ label: t(value), value })),
+        options: notificationTypes.map((value) => ({ label: t(typeLabels[value]), value })),
         selectProps: {
           'aria-label': t('Filter notification type'),
           allowClear: true,
@@ -141,7 +170,7 @@ export const NotificationJobsPage = () => {
   >(
     () => ({
       pageTitle: t('Task recovery'),
-      cardTitle: t('Task recovery'),
+      cardTitle: t('Tasks'),
       tableId: 'notification-jobs-list',
       initialFilters: {},
       toFilters,
@@ -154,74 +183,86 @@ export const NotificationJobsPage = () => {
       buildRequestFilters: buildNotificationJobRequestFilters,
       request: fetchNotificationJobs,
       selectItems: (response) => response?.data ?? [],
-      mapError: (error) => new Error(localizeError(error)),
+      mapError: normalizeApiError,
+      formatError: localizeError,
       filterFields,
       buildColumns: ({ resolveActionColumnWidth }) => [
-        { key: 'id', title: t('Job ID'), dataIndex: 'id', width: 230 },
-        { key: 'kind', title: t('Kind'), dataIndex: 'kind', width: 160 },
         {
           key: 'type',
           title: t('Job type'),
           dataIndex: 'type',
-          width: 190,
-          render: (value: string) => t(value),
+          width: 155,
+          render: (value: NotificationJob['type']) => t(typeLabels[value]),
         },
         {
           key: 'status',
           title: t('Status'),
           dataIndex: 'status',
-          width: 130,
+          width: 122,
           render: (value: NotificationJobStatus) => (
-            <Tag color={statusColors[value]}>{t(value)}</Tag>
+            <Tag color={statusColors[value]}>{t(statusLabels[value])}</Tag>
           ),
         },
         {
           key: 'order',
           title: t('Order'),
           dataIndex: 'orderReference',
-          width: 180,
-          render: (value: string | null) => value ?? t('Checkout only'),
+          width: 132,
+          render: (value: string | null) => value ?? '—',
         },
-        { key: 'recipient', title: t('Recipient'), dataIndex: 'recipient', width: 220 },
+        {
+          key: 'recipient',
+          title: t('Recipient'),
+          dataIndex: 'recipient',
+          width: 182,
+          render: (value: string, job) => {
+            if (job.kind === 'provider_recovery') {
+              const provider = value.replace(/^Provider · /, '')
+              return provider && provider !== 'unknown'
+                ? t('Payment service · {name}', { name: provider })
+                : t('Payment service')
+            }
+            return value === 'unavailable' ? '—' : value
+          },
+        },
         {
           key: 'attempts',
           title: t('Attempts'),
-          width: 120,
-          render: (_: unknown, job) => `${job.attemptCount} / ${job.maxAttempts}`,
-        },
-        {
-          key: 'error',
-          title: t('Last error'),
-          dataIndex: 'lastErrorCode',
-          width: 220,
-          render: (value: string | null) => value ?? '—',
+          width: 95,
+          dataIndex: 'attemptCount',
         },
         {
           key: 'updated',
           title: t('Updated'),
           dataIndex: 'updatedAt',
-          width: 180,
+          width: 160,
           render: (value: string) => dayjs(value).format('YYYY-MM-DD HH:mm'),
         },
-        {
-          key: 'actions',
-          title: t('Actions'),
-          width: resolveActionColumnWidth(120),
-          fixed: 'right' as const,
-          render: (_: unknown, job) =>
-            canReplay && job.status === 'dead_letter' ? (
-              <Button
-                type="link"
-                className="!px-0"
-                onClick={() => {
-                  form.resetFields()
-                  setReplayJob(job)
-                }}
-              >
-                {t('Replay')}
-              </Button>
-            ) : null,
-        },
+        ...(canReplay
+          ? [
+              {
+                key: 'actions',
+                title: t('Actions'),
+                width: resolveActionColumnWidth(90),
+                fixed: 'right' as const,
+                render: (_: unknown, job: NotificationJob) =>
+                  job.status === 'dead_letter' ? (
+                    <Button
+                      type="link"
+                      className="!px-0"
+                      onClick={() => {
+                        replayRequest.current = null
+                        setReplayError(null)
+                        form.resetFields()
+                        setReplayJob(job)
+                      }}
+                    >
+                      {t('Retry task')}
+                    </Button>
+                  ) : null,
+              },
+            ]
+          : []),
       ],
       buildTableNode: ({
         columns,
@@ -244,48 +285,83 @@ export const NotificationJobsPage = () => {
             size={tableSize}
             pagination={pagination}
             virtual={virtualScroll.enabled}
-            scroll={virtualScroll.enabled ? virtualScroll.scroll : { x: 1730 }}
+            scroll={virtualScroll.enabled ? virtualScroll.scroll : { x: 970 }}
             expandable={{
               expandedRowRender: (job) => (
-                <Table
-                  rowKey="id"
-                  pagination={false}
-                  dataSource={job.attempts}
-                  locale={{ emptyText: t('No delivery attempt has run yet.') }}
-                  scroll={{ x: 880 }}
-                  columns={[
-                    {
-                      key: 'number',
-                      title: t('Attempt'),
-                      dataIndex: 'attemptNumber',
-                      width: 100,
-                    },
-                    { key: 'result', title: t('Result'), dataIndex: 'result', width: 190 },
-                    { key: 'error', title: t('Error code'), dataIndex: 'errorCode', width: 220 },
-                    {
-                      key: 'provider',
-                      title: t('Provider message'),
-                      dataIndex: 'providerMessageId',
-                      width: 220,
-                    },
-                    {
-                      key: 'completed',
-                      title: t('Completed'),
-                      dataIndex: 'completedAt',
-                      width: 180,
-                      render: (value: string) => dayjs(value).format('YYYY-MM-DD HH:mm'),
-                    },
-                  ]}
-                />
+                <div className="grid gap-3">
+                  <dl className="flex flex-wrap gap-x-8 gap-y-2">
+                    <div>
+                      <dt>{t('Support reference')}</dt>
+                      <dd className="break-all font-medium">{job.id}</dd>
+                    </div>
+                    <div>
+                      <dt>{t('Attempt limit per run')}</dt>
+                      <dd className="font-medium">{job.maxAttempts}</dd>
+                    </div>
+                    {job.lastErrorCode && (
+                      <div>
+                        <dt>{t('Last error code')}</dt>
+                        <dd className="break-all font-medium">{job.lastErrorCode}</dd>
+                      </div>
+                    )}
+                  </dl>
+                  <Table
+                    rowKey="id"
+                    pagination={false}
+                    dataSource={job.attempts}
+                    locale={{ emptyText: t('No attempts recorded yet.') }}
+                    scroll={{ x: 690 }}
+                    columns={[
+                      {
+                        key: 'number',
+                        title: t('Attempt'),
+                        dataIndex: 'attemptNumber',
+                        width: 72,
+                      },
+                      {
+                        key: 'result',
+                        title: t('Result'),
+                        dataIndex: 'result',
+                        width: 144,
+                        render: (value: keyof typeof attemptLabels) => t(attemptLabels[value]),
+                      },
+                      {
+                        key: 'error',
+                        title: t('Error code'),
+                        dataIndex: 'errorCode',
+                        width: 165,
+                        render: (value?: string | null) => value ?? '—',
+                      },
+                      {
+                        key: 'provider',
+                        title: t('Provider reference'),
+                        dataIndex: 'providerMessageId',
+                        width: 160,
+                        render: (value?: string | null) => value ?? '—',
+                      },
+                      {
+                        key: 'completed',
+                        title: t('Completed'),
+                        dataIndex: 'completedAt',
+                        width: 180,
+                        render: (value: string) => dayjs(value).format('YYYY-MM-DD HH:mm'),
+                      },
+                    ]}
+                  />
+                </div>
               ),
             }}
           />
         </>
       ),
       stateCopy: {
-        errorTitle: t('List could not be loaded'),
-        emptyTitle: t('No notification jobs match these filters.'),
-        emptyDescription: t('Reset the filters and search again.'),
+        loadingTitle: t('Loading tasks…'),
+        errorTitle: t('Tasks could not be loaded'),
+        partialTitle: t('Tasks could not be refreshed'),
+        emptyTitle: t('No tasks to show'),
+        emptyDescription: t(
+          'Notifications and payment checks appear here. Clear any filters to see all tasks.'
+        ),
       },
     }),
     [canReplay, captureReload, filterFields, form, localizeError, t]
@@ -294,14 +370,23 @@ export const NotificationJobsPage = () => {
   const submitReplay = async ({ reason }: { reason: string }) => {
     if (!replayJob || !canReplay) return
 
+    const note = reason.trim()
+    if (replayRequest.current?.reason !== note) {
+      replayRequest.current = { reason: note, key: `notification-replay-${crypto.randomUUID()}` }
+    }
+    setReplayError(null)
     try {
-      await replayNotification(replayJob.id, { confirm: true, reason })
+      await replayNotification(
+        replayJob.id,
+        { confirm: true, reason: note },
+        replayRequest.current.key
+      )
       if (!replayDialog.isCurrent()) return
       replayDialog.complete()
-      void message.success(translateNow('Notification queued for safe replay.'))
+      void message.success(translateNow('Task queued for retry.'))
       void reloadRef.current().catch(() => undefined)
     } catch (error) {
-      void message.error(localizeError(error))
+      if (replayDialog.isCurrent()) setReplayError(normalizeApiError(error))
     }
   }
 
@@ -309,17 +394,26 @@ export const NotificationJobsPage = () => {
     <>
       <StandardListPageRecipe spec={spec} />
       <Modal
-        title={t('Replay notification')}
+        title={t('Retry task')}
         open={Boolean(replayJob)}
-        okText={t('Confirm replay')}
+        okText={t('Confirm retry')}
         confirmLoading={replayDialog.busy}
         destroyOnHidden
         onCancel={replayDialog.requestClose}
-        footer={(_, { OkBtn }) => <OkBtn />}
+        cancelText={t('Cancel')}
+        cancelButtonProps={{ disabled: replayDialog.busy }}
         mask={{ closable: !replayDialog.busy }}
         keyboard={!replayDialog.busy}
         onOk={() => form.submit()}
       >
+        {replayJob && (
+          <p className="mb-4">
+            {[t(typeLabels[replayJob.type]), replayJob.orderReference].filter(Boolean).join(' · ')}
+          </p>
+        )}
+        {replayError && (
+          <Alert className="mb-4" type="error" showIcon title={localizeError(replayError)} />
+        )}
         <Form
           form={form}
           layout="vertical"
@@ -330,7 +424,11 @@ export const NotificationJobsPage = () => {
             name="reason"
             label={t('Reason')}
             rules={[
-              { required: true, whitespace: true, message: t('Enter a replay reason.') },
+              {
+                required: true,
+                whitespace: true,
+                message: t('Enter a reason for retrying this task.'),
+              },
               { min: 3, message: t('Use at least 3 characters.') },
               { max: 500, message: t('Use at most 500 characters.') },
             ]}

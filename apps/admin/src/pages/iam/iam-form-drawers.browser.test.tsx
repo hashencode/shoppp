@@ -89,14 +89,14 @@ describe('IAM desktop form Drawers', () => {
     )
     await expect.element(page.getByText(support.name, { exact: true })).toBeVisible()
     expect(window.innerWidth).toBeGreaterThanOrEqual(720)
-    await page.getByRole('button', { name: 'Inspect', exact: true }).nth(0).click()
+    await page.getByRole('button', { name: support.name, exact: true }).click()
     await expect.element(page.getByLabel('Role name', { exact: true })).toHaveValue(support.name)
     const wrapper = document.querySelector('.ant-drawer-content-wrapper') as HTMLElement
     const body = document.querySelector('.ant-drawer-body') as HTMLElement
     await waitFor(() => expect(Math.round(wrapper.getBoundingClientRect().width)).toBe(720))
     expect(body.scrollWidth).toBeLessThanOrEqual(body.clientWidth)
     await expect.element(page.getByRole('tree', { name: 'Role permissions' })).toBeVisible()
-    const sections = body.querySelectorAll('.role-detail-layout > section')
+    const sections = body.querySelectorAll('section[aria-label]')
     expect(sections[1]!.getBoundingClientRect().top).toBeGreaterThanOrEqual(
       sections[0]!.getBoundingClientRect().bottom
     )
@@ -156,7 +156,7 @@ describe('IAM desktop form Drawers', () => {
         page.getByText('Admin has all permissions. This role cannot be edited.', { exact: true })
       )
       .toBeVisible()
-    expect(document.querySelectorAll('.role-detail-permissions .ant-tag')).toHaveLength(1)
+    expect(document.querySelectorAll('section[aria-label="Role permissions"] .ant-tag')).toHaveLength(1)
     expect(document.querySelector('.ant-drawer-footer')?.textContent).toBe('Close')
     await expect.element(page.getByLabel('Search permissions', { exact: true })).toBeEnabled()
     await page.getByRole('button', { name: 'Collapse all', exact: true }).click()

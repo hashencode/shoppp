@@ -36,6 +36,7 @@ export type ProductReview = {
   moderatedBy: string | null
   moderationReason: string | null
   productId: string
+  productName: string
   rating: number
   status: 'pending' | 'approved' | 'rejected'
   submittedAt: string
@@ -217,6 +218,7 @@ export type PublishedProductRevisionState = {
 }
 
 export type CatalogListFilters = {
+  id?: string
   query?: string
   status?: ProductStatus
   page?: number

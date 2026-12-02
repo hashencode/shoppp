@@ -73,7 +73,7 @@ describe('TemplateFormStateGate', () => {
       </MemoryRouter>
     )
 
-    expect(screen.getByText('请返回列表重新选择记录。')).toBeTruthy()
+    expect(screen.getByText('找不到这条记录，请返回列表重新选择。')).toBeTruthy()
   })
 
   it('shows error state when detail loading fails with other error', () => {

@@ -1,5 +1,4 @@
-import { App, Form, Input, InputNumber, Modal, Table, Tag } from 'antd'
-import dayjs from 'dayjs'
+import { Alert, App, Form, Input, InputNumber, Modal, Table, Tag, Typography } from 'antd'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { hasPermission } from '../../infrastructure/auth/permissions'
@@ -7,12 +6,11 @@ import { useAuth } from '../../infrastructure/auth/use-auth'
 import {
   adjustInventory,
   fetchInventory,
-  fetchInventoryDetail,
-  type InventoryDetail,
   type InventoryListItem,
 } from '../../services/inventory/api'
 import { useCurrentTranslate, useI18n } from '../../shared/contexts/i18n-context'
-import { useLocalizedApiError } from '../../shared/i18n/api-error'
+import { normalizeApiError, type ApiError } from '../../infrastructure/http/api-client'
+import { localizeApiError } from '../../shared/i18n/api-error'
 import { ListRowActions } from '../../shared/components/list-row-actions'
 import {
   StandardListPageRecipe,
@@ -20,6 +18,7 @@ import {
   type TemplateListFilterField,
 } from '../../shared/template-kit/list'
 
+import { InventoryHistory } from './inventory-history'
 import { useFormDialog } from '../../shared/hooks/use-form-dialog'
 
 void React
@@ -51,7 +50,7 @@ const buildInventoryRequestFilters: StandardListPageSpec<
   InventoryFilters,
   InventoryListResponse,
   InventoryListItem,
-  Error
+  { message: string }
 >['buildRequestFilters'] = ({ filters, current, pageSize }) => ({
   ...filters,
   page: current,
@@ -74,11 +73,11 @@ export const InventoryPage = () => {
   const { role, permissions } = useAuth()
   const { t } = useI18n()
   const translateNow = useCurrentTranslate()
-  const localizeError = useLocalizedApiError()
   const canAdjust = hasPermission(role, 'inventory.adjust', permissions)
   const [selected, setSelected] = useState<InventoryListItem | null>(null)
-  const [detail, setDetail] = useState<InventoryDetail | null>(null)
-  const [historyOpen, setHistoryOpen] = useState(false)
+  const [history, setHistory] = useState<{ item: InventoryListItem; key: string } | null>(null)
+  const [adjustmentError, setAdjustmentError] = useState<ApiError | null>(null)
+  const lastAdjustment = useRef<{ input: AdjustmentValues; key: string } | null>(null)
   const [adjustOpen, setAdjustOpen] = useState(false)
   const [form] = Form.useForm<AdjustmentValues>()
   const adjustmentDialog = useFormDialog({
@@ -91,23 +90,11 @@ export const InventoryPage = () => {
     reloadRef.current = reload
   }, [])
 
-  const openHistory = useCallback(
-    async (item: InventoryListItem) => {
-      setSelected(item)
-      setHistoryOpen(true)
-      setDetail(null)
-      try {
-        setDetail(await fetchInventoryDetail(item.variantId, item.warehouseId))
-      } catch (error) {
-        void message.error(localizeError(error))
-      }
-    },
-    [message, localizeError]
-  )
-
   const openAdjustment = useCallback(
     (item: InventoryListItem) => {
       setSelected(item)
+      setAdjustmentError(null)
+      lastAdjustment.current = null
       form.resetFields()
       setAdjustOpen(true)
     },
@@ -119,10 +106,11 @@ export const InventoryPage = () => {
       {
         type: 'input',
         name: 'query',
-        label: t('Inventory'),
+        label: t('Product'),
         inputProps: {
           'aria-label': t('Search inventory'),
-          placeholder: t('Search product or SKU'),
+          placeholder: t('Search product, variant or SKU'),
+          maxLength: 160,
         },
       },
     ],
@@ -135,7 +123,7 @@ export const InventoryPage = () => {
       InventoryFilters,
       InventoryListResponse,
       InventoryListItem,
-      Error
+      { message: string }
     >
   >(
     () => ({
@@ -153,7 +141,7 @@ export const InventoryPage = () => {
       buildRequestFilters: buildInventoryRequestFilters,
       request: fetchInventory,
       selectItems: (response) => response?.data ?? [],
-      mapError: (error) => new Error(localizeError(error)),
+      formatError: (error) => localizeApiError(error, t),
       filterFields,
       buildColumns: ({ resolveActionColumnLayout }) => {
         const actionLayout = resolveActionColumnLayout(ACTION_LAYOUT_COMBINATIONS)
@@ -165,9 +153,9 @@ export const InventoryPage = () => {
             render: (_: unknown, item) => (
               <>
                 <div>{item.productName}</div>
-                <span className="text-sm text-slate-500">
+                <Typography.Text type="secondary" className="text-sm">
                   {item.variantName} · {item.sku}
-                </span>
+                </Typography.Text>
               </>
             ),
           },
@@ -183,7 +171,7 @@ export const InventoryPage = () => {
           },
           {
             key: 'adjusted',
-            title: t('Adjusted'),
+            title: t('Manual adjustments'),
             dataIndex: 'adjusted',
             width: 110,
             render: (value: number) => (value > 0 ? `+${value}` : value),
@@ -201,7 +189,7 @@ export const InventoryPage = () => {
                     key: 'history',
                     label: t('History'),
                     contentWidth: ACTION_CONTENT_WIDTHS.history,
-                    onClick: () => openHistory(item),
+                    onClick: () => setHistory({ item, key: crypto.randomUUID() }),
                   },
                   {
                     key: 'adjust',
@@ -244,12 +232,14 @@ export const InventoryPage = () => {
         )
       },
       stateCopy: {
-        errorTitle: t('List could not be loaded'),
+        loadingTitle: t('Loading inventory…'),
+        errorTitle: t('Inventory could not be loaded'),
+        partialTitle: t('Inventory could not be refreshed'),
         emptyTitle: t('No data matches the current filters'),
-        emptyDescription: t('Reset the filters and search again.'),
+        emptyDescription: t('No inventory matches these filters.'),
       },
     }),
-    [canAdjust, captureReload, filterFields, localizeError, openAdjustment, openHistory, t]
+    [canAdjust, captureReload, filterFields, openAdjustment, t]
   )
 
   return (
@@ -257,36 +247,24 @@ export const InventoryPage = () => {
       <StandardListPageRecipe spec={spec} />
 
       <Modal
-        title={selected ? `${t('History')} · ${selected.sku}` : t('Inventory history')}
-        open={historyOpen}
+        title={
+          history
+            ? t('Inventory history · {sku}', { sku: history.item.sku })
+            : t('Inventory history')
+        }
+        open={Boolean(history)}
+        destroyOnHidden
         footer={null}
         width={760}
-        onCancel={() => setHistoryOpen(false)}
+        onCancel={() => setHistory(null)}
       >
-        <Table
-          rowKey="id"
-          loading={!detail}
-          dataSource={detail?.history ?? []}
-          pagination={false}
-          scroll={{ x: 660 }}
-          locale={{ emptyText: t('No manual adjustments yet.') }}
-          columns={[
-            {
-              key: 'created',
-              title: t('Time'),
-              dataIndex: 'created_at',
-              width: 160,
-              render: (value: string) => dayjs(value).format('YYYY-MM-DD HH:mm'),
-            },
-            { key: 'delta', title: t('Delta'), dataIndex: 'quantity_delta', width: 90 },
-            { key: 'reason', title: t('Reason'), dataIndex: 'reason', width: 280 },
-            { key: 'actor', title: t('Actor'), dataIndex: 'actor_name', width: 130 },
-          ]}
-        />
+        {history && <InventoryHistory key={history.key} item={history.item} />}
       </Modal>
 
       <Modal
-        title={selected ? `${t('Adjust')} · ${selected.sku}` : t('Adjust inventory')}
+        title={
+          selected ? t('Adjust inventory · {sku}', { sku: selected.sku }) : t('Adjust inventory')
+        }
         open={adjustOpen}
         okText={t('Apply adjustment')}
         confirmLoading={adjustmentDialog.busy}
@@ -296,6 +274,23 @@ export const InventoryPage = () => {
         keyboard={!adjustmentDialog.busy}
         onOk={() => form.submit()}
       >
+        {selected && (
+          <Typography.Paragraph type="secondary">
+            {t('{product} · {warehouse} · {quantity} on hand', {
+              product: selected.productName,
+              warehouse: selected.warehouseName,
+              quantity: selected.onHand,
+            })}
+          </Typography.Paragraph>
+        )}
+        {adjustmentError && (
+          <Alert
+            type="error"
+            showIcon
+            className="mb-4"
+            title={localizeApiError(adjustmentError, t)}
+          />
+        )}
         <Form<AdjustmentValues>
           form={form}
           layout="vertical"
@@ -303,14 +298,32 @@ export const InventoryPage = () => {
             void adjustmentDialog.submit(async (values) => {
               if (!selected || !canAdjust) return
 
+              const input = { quantityDelta: values.quantityDelta, reason: values.reason.trim() }
+              const previous = lastAdjustment.current
+              const key =
+                previous?.input.quantityDelta === input.quantityDelta &&
+                previous.input.reason === input.reason
+                  ? previous.key
+                  : `inventory-adjust-${crypto.randomUUID()}`
+              lastAdjustment.current = { input, key }
               try {
-                await adjustInventory(selected.variantId, selected.warehouseId, values)
+                await adjustInventory(selected.variantId, selected.warehouseId, input, key)
                 if (!adjustmentDialog.isCurrent()) return
                 void message.success(translateNow('Inventory adjustment recorded.'))
                 adjustmentDialog.complete()
                 void reloadRef.current().catch(() => undefined)
               } catch (error) {
-                void message.error(localizeError(error))
+                if (!adjustmentDialog.isCurrent()) return
+                const failure = normalizeApiError(error)
+                if (
+                  failure.status &&
+                  failure.status < 500 &&
+                  failure.code !== 'idempotency_in_progress' &&
+                  failure.code !== 'idempotency_unavailable'
+                ) {
+                  lastAdjustment.current = null
+                }
+                setAdjustmentError(failure)
               }
             })
           }
@@ -318,9 +331,15 @@ export const InventoryPage = () => {
         >
           <Form.Item
             name="quantityDelta"
-            label={t('Quantity delta')}
+            label={t('Quantity change')}
             rules={[
               { required: true, message: t('Enter a quantity delta.') },
+              {
+                type: 'integer',
+                min: Number.MIN_SAFE_INTEGER,
+                max: Number.MAX_SAFE_INTEGER,
+                message: t('Enter a whole number within the allowed range.'),
+              },
               {
                 validator: (_, value) =>
                   value === 0
@@ -341,7 +360,11 @@ export const InventoryPage = () => {
             label={t('Reason')}
             rules={[
               { required: true, whitespace: true, message: t('Enter an adjustment reason.') },
-              { min: 3, message: t('Use at least 3 characters.') },
+              {
+                min: 3,
+                transform: (value: string) => value?.trim(),
+                message: t('Use at least 3 characters.'),
+              },
               { max: 500, message: t('Use at most 500 characters.') },
             ]}
           >

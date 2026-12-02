@@ -1,7 +1,11 @@
 import * as z from "zod";
 
 import { moneySchema, optionalAuditReasonSchema, publicIdSchema } from "./common";
-import { navigationMenuSchema, storefrontContentDocumentSchema } from "./storefront-content";
+import {
+  navigationMenuSchema,
+  releasedArticleDocumentSchema,
+  storefrontContentDocumentSchema,
+} from "./storefront-content";
 
 export const catalogPriceSchema = moneySchema
   .extend({ compareAtAmount: z.int().nonnegative().optional() })
@@ -804,26 +808,34 @@ export const catalogReleaseSourceSchema = z
     version: z.int().positive(),
   })
   .strict();
-export const catalogReleaseContentRecordSchema = z
+const releaseContentPayload = z
+  .object({
+    coverAssetId: z.string().optional(),
+    effectiveDate: z.iso.date().optional(),
+    sections: storefrontContentDocumentSchema,
+    seo: z.record(z.string(), z.unknown()).optional(),
+    summary: z.string().max(500).optional(),
+  })
+  .strict();
+
+const releaseContentRecord = z
   .object({
     digest: z.string().regex(/^[a-f0-9]{64}$/),
     id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{2,159}$/),
-    kind: z.enum(["article", "page", "policy"]),
-    payload: z
-      .object({
-        coverAssetId: z.string().optional(),
-        effectiveDate: z.iso.date().optional(),
-        sections: storefrontContentDocumentSchema,
-        seo: z.record(z.string(), z.unknown()).optional(),
-        summary: z.string().max(500).optional(),
-      })
-      .strict(),
     route: catalogRouteSchema,
     slug: catalogSlugSchema,
     title: z.string().trim().min(1).max(300),
     version: z.int().positive(),
   })
   .strict();
+
+export const catalogReleaseContentRecordSchema = z.discriminatedUnion("kind", [
+  releaseContentRecord.extend({ kind: z.enum(["page", "policy"]), payload: releaseContentPayload }),
+  releaseContentRecord.extend({
+    kind: z.literal("article"),
+    payload: releaseContentPayload.extend({ sections: releasedArticleDocumentSchema }),
+  }),
+]);
 export const catalogReleaseNavigationRecordSchema = z
   .object({
     digest: z.string().regex(/^[a-f0-9]{64}$/),

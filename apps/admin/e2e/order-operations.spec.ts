@@ -110,16 +110,16 @@ test('operator completes picking, packing, and one tracked shipment', async ({ p
   })
 
   await page.goto('/orders/ORD-FULFILL-E2E')
-  await page.getByRole('button', { name: 'Mark picking' }).click()
+  await page.getByRole('button', { name: 'Start picking' }).click()
   await confirmReason(page, 'Warehouse accepted the order')
-  await page.getByRole('button', { name: 'Mark packed' }).click()
+  await page.getByRole('button', { name: 'Mark as packed' }).click()
   await confirmReason(page, 'Package passed final inspection')
   await page.getByRole('button', { name: 'Add shipment' }).click()
   await page.getByRole('textbox', { name: 'Carrier' }).fill('DHL')
   await page.getByRole('textbox', { name: 'Tracking number' }).fill('DHL-TRACK-001')
   await confirmReason(page, 'Parcel handed to carrier')
 
-  await expect(page.getByText('Fulfillment · shipped')).toBeVisible()
+  await expect(page.getByText('Shipped', { exact: true })).toBeVisible()
   expect(bodies).toEqual([
     { confirm: true, reason: 'Warehouse accepted the order', toStatus: 'picking' },
     { confirm: true, reason: 'Package passed final inspection', toStatus: 'packed' },
@@ -136,7 +136,9 @@ test('operator completes picking, packing, and one tracked shipment', async ({ p
   expect(new Set(idempotencyKeys).size).toBe(3)
 })
 
-test('operator issues a confirmed partial refund without changing fulfillment', async ({ page }) => {
+test('operator issues a confirmed partial refund without changing fulfillment', async ({
+  page,
+}) => {
   await mockAdminSession(page)
   let detail = baseDetail('ORD-REFUND-E2E')
   let refundBody: unknown
@@ -173,11 +175,11 @@ test('operator issues a confirmed partial refund without changing fulfillment', 
 
   await page.goto('/orders/ORD-REFUND-E2E')
   await page.getByRole('button', { name: 'Refund' }).click()
-  await page.getByRole('spinbutton', { name: /Amount in minor units/ }).fill('3000')
+  await page.getByRole('spinbutton', { name: /Refund amount/ }).fill('30.00')
   await confirmReason(page, 'Damaged outer packaging')
 
-  await expect(page.getByText('Payment · partially_refunded')).toBeVisible()
-  await expect(page.getByText('Fulfillment · unfulfilled')).toBeVisible()
+  await expect(page.getByText('Partially refunded', { exact: true })).toBeVisible()
+  await expect(page.getByText('Unfulfilled', { exact: true })).toBeVisible()
   expect(refundBody).toEqual({
     amount: 3000,
     confirm: true,
@@ -228,9 +230,16 @@ test('operator confirms cancellation and sees independent terminal states', asyn
   await page.getByRole('button', { name: 'Cancel order' }).click()
   await confirmReason(page, 'Customer requested cancellation')
 
-  await expect(page.getByText('Payment · refunded')).toBeVisible()
-  await expect(page.getByText('Order · canceled')).toBeVisible()
-  await expect(page.getByText('Fulfillment · canceled')).toBeVisible()
+  await expect(page.getByText('Refunded', { exact: true })).toBeVisible()
+  await expect(
+    page.locator('.ant-descriptions-item').filter({ hasText: 'Order state' }).getByText('Canceled')
+  ).toBeVisible()
+  await expect(
+    page
+      .locator('.ant-descriptions-item')
+      .filter({ hasText: 'Fulfillment status' })
+      .getByText('Canceled')
+  ).toBeVisible()
   expect(cancelBody).toEqual({
     confirm: true,
     reason: 'Customer requested cancellation',

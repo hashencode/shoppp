@@ -14,6 +14,7 @@ export type OrderFilters = {
   pageSize?: number
   paymentStatus?: AdminOrder['paymentStatus']
   query?: string
+  queue?: 'fulfillment'
 }
 
 export const fetchOrders = async (
@@ -33,42 +34,41 @@ export const fetchOrderDetail = async (reference: string): Promise<AdminOrderDet
   return response.data.data
 }
 
-const mutationHeaders = (scope: string) => ({
-  'Idempotency-Key': `${scope}-${crypto.randomUUID()}`,
-})
-
 export const transitionFulfillment = async (
   reference: string,
-  input: FulfillmentTransitionRequest
+  input: FulfillmentTransitionRequest,
+  idempotencyKey = `fulfillment-${crypto.randomUUID()}`
 ): Promise<AdminOrderDetail> => {
   const response = await apiClient.post<{ data: AdminOrderDetail }>(
     `/admin/orders/${encodeURIComponent(reference)}/fulfillment`,
     input,
-    { headers: mutationHeaders('fulfillment') }
+    { headers: { 'Idempotency-Key': idempotencyKey } }
   )
   return response.data.data
 }
 
 export const refundOrder = async (
   reference: string,
-  input: RefundRequest
+  input: RefundRequest,
+  idempotencyKey = `refund-${crypto.randomUUID()}`
 ): Promise<AdminOrderDetail> => {
   const response = await apiClient.post<{ data: AdminOrderDetail }>(
     `/admin/orders/${encodeURIComponent(reference)}/refunds`,
     input,
-    { headers: mutationHeaders('refund') }
+    { headers: { 'Idempotency-Key': idempotencyKey } }
   )
   return response.data.data
 }
 
 export const cancelOrder = async (
   reference: string,
-  input: CancelOrderRequest
+  input: CancelOrderRequest,
+  idempotencyKey = `cancel-${crypto.randomUUID()}`
 ): Promise<AdminOrderDetail> => {
   const response = await apiClient.post<{ data: AdminOrderDetail }>(
     `/admin/orders/${encodeURIComponent(reference)}/cancel`,
     input,
-    { headers: mutationHeaders('cancel') }
+    { headers: { 'Idempotency-Key': idempotencyKey } }
   )
   return response.data.data
 }

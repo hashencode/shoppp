@@ -224,6 +224,75 @@ describe("catalog management and publishing", () => {
     await seedPublishedPolicies();
   });
 
+  test("uses the published product name in the exact picker, collections and reviews while a newer draft exists", async () => {
+    await seedHumanAdmin(env.DB, {
+      email: "display-reader@example.test",
+      id: "admin-display-reader",
+      roleId: ADMIN_ROLE_IDS.admin,
+      subject: "display-reader",
+    });
+    const { app } = appFor("display-reader");
+    const productId = crypto.randomUUID();
+    const reviewId = crypto.randomUUID();
+    await env.DB.prepare(
+      `INSERT INTO products (id, slug, name, description, status, seo_title, seo_description, created_at, updated_at)
+       VALUES (?, 'shirt', 'Original Shirt', '', 'published', '', '', ?, ?)`,
+    )
+      .bind(productId, NOW, NOW)
+      .run();
+    const collection = await createCollection(app, { productIds: [productId] });
+    await env.DB.batch([
+      ...[
+        ["published", "Autumn Shirt"],
+        ["draft", "Unreleased Shirt"],
+      ].map(([status, name]) =>
+        env.DB.prepare(
+          `INSERT INTO product_revisions
+           (id, product_id, base_product_version, status, content_json, created_by, created_at, updated_at, published_at)
+           VALUES (?, ?, 1, ?, ?, 'admin-display-reader', ?, ?, ?)`,
+        ).bind(
+          crypto.randomUUID(),
+          productId,
+          status,
+          JSON.stringify({ name }),
+          NOW,
+          NOW,
+          status === "published" ? NOW : null,
+        ),
+      ),
+      env.DB.prepare(
+        `INSERT INTO product_reviews (id, product_id, rating, display_name, body, consent_accepted_at, status, submitted_at)
+         VALUES (?, ?, 5, 'Shopper', 'This shirt fits well.', ?, 'pending', ?)`,
+      ).bind(reviewId, productId, NOW, NOW),
+    ]);
+    const read = async (path: string) => {
+      const response = await app.fetch(request(path), env);
+      expect(response.status, await response.clone().text()).toBe(200);
+      return response.json();
+    };
+    expect(await read(`/admin/catalog/products?id=${productId}`)).toMatchObject({
+      data: [{ id: productId, name: "Autumn Shirt" }],
+      meta: { total: 1 },
+    });
+    expect(await read("/admin/catalog/products?id=missing")).toMatchObject({
+      data: [],
+      meta: { total: 0 },
+    });
+    const members = [{ id: productId, name: "Autumn Shirt", position: 0 }];
+    expect(await read("/admin/catalog/collections")).toMatchObject({
+      data: [{ id: collection.id, products: members }],
+    });
+    expect(await read(`/admin/catalog/collections/${collection.id}`)).toMatchObject({
+      data: { products: members },
+    });
+    expect(await read("/admin/catalog/reviews")).toMatchObject({
+      data: { items: [{ id: reviewId, productName: "Autumn Shirt" }] },
+    });
+    expect(await read(`/admin/catalog/reviews/${reviewId}`)).toMatchObject({
+      data: { productName: "Autumn Shirt" },
+    });
+  });
+
   test("returns reusable product tags with their saved names and slugs", async () => {
     const { app } = appFor();
     const tags = [
@@ -945,6 +1014,9 @@ describe("catalog management and publishing", () => {
             {
               environment: env.ENVIRONMENT,
               fieldPath: "items.current-v1.target",
+              href: "/storefront/navigation?placement=header",
+              itemLabel: "current-v1",
+              placement: "header",
               id: "menu.scope",
               version: 1,
             },
@@ -2545,6 +2617,17 @@ describe("catalog management and publishing", () => {
     expect(pages.flatMap(({ data }) => data.map(({ id }) => id)).sort()).toEqual(
       [media!.id, revisionMedia.id].sort(),
     );
+    const olderCover = pages[1]!.data[0]!.id;
+    const pinnedCover = await app.fetch(
+      request(
+        `/admin/catalog/collections/media?pageSize=1&selected=${encodeURIComponent(olderCover)}`,
+      ),
+      env,
+    );
+    expect(await pinnedCover.json()).toMatchObject({
+      data: [{ id: olderCover }],
+      meta: { total: 2 },
+    });
     const coverSaved = await app.fetch(
       request("/admin/catalog/collections", {
         body: JSON.stringify({

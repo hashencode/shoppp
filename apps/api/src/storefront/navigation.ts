@@ -8,6 +8,8 @@ import {
 } from "@shoppp/contracts";
 import type { Context } from "hono";
 
+import { currentProductNameSql, publishedProductRevisionJoinSql } from "../catalog/product-display";
+import { contentRoute } from "../content/resources";
 import type { ApiEnvironment } from "../http/context";
 import { ApiError } from "../http/errors";
 import { prepareAuditEvent, prepareConditionalAuditEvent } from "../iam/audit";
@@ -27,6 +29,7 @@ export async function listNavigationResources(
     page: number;
     pageSize: number;
     query: string;
+    selected?: string | undefined;
   },
 ) {
   const definitions = {
@@ -49,35 +52,51 @@ export async function listNavigationResources(
       pathPrefix: "/policies/",
       table: "policy_versions",
     },
-    product: { id: "id", name: "name", pathPrefix: "/products/", table: "products" },
+    product: {
+      id: "p.id",
+      name: currentProductNameSql,
+      pathPrefix: "/products/",
+      table: `products p ${publishedProductRevisionJoinSql}`,
+    },
   } as const;
   const definition = definitions[input.kind];
-  const query = `%${input.query.replaceAll("%", "\\%").replaceAll("_", "\\_")}%`;
-  const predicate = `status = 'published' AND (${definition.name} LIKE ? ESCAPE '\\' OR slug LIKE ? ESCAPE '\\')`;
-  const count = await db
-    .prepare(`SELECT COUNT(*) AS count FROM ${definition.table} WHERE ${predicate}`)
-    .bind(query, query)
-    .first<{ count: number }>();
-  const rows = await db
-    .prepare(
-      `SELECT ${definition.id} AS id, ${definition.name} AS name, slug
-         FROM ${definition.table}
-        WHERE ${predicate}
-        ORDER BY ${definition.name}, ${definition.id}
-        LIMIT ? OFFSET ?`,
-    )
-    .bind(query, query, input.pageSize, (input.page - 1) * input.pageSize)
-    .all<{ id: string; name: string; slug: string }>();
+  const prefix = input.kind === "product" ? "p." : "";
+  const published = `SELECT ${definition.id} AS id, ${definition.name} AS name, ${prefix}slug AS slug
+    FROM ${definition.table} WHERE ${prefix}status = 'published'`;
+  const predicate = "WHERE name LIKE ? ESCAPE '\\' OR slug LIKE ? ESCAPE '\\'";
+  const query = `%${input.query.replace(/[\\%_]/g, "\\$&")}%`;
+  type ResourceRow = { id: string; name: string; slug: string };
+  const [count, rows, selected] = await Promise.all([
+    db
+      .prepare(`SELECT COUNT(*) AS count FROM (${published}) ${predicate}`)
+      .bind(query, query)
+      .first<{ count: number }>(),
+    db
+      .prepare(`SELECT * FROM (${published}) ${predicate} ORDER BY name, id LIMIT ? OFFSET ?`)
+      .bind(query, query, input.pageSize, (input.page - 1) * input.pageSize)
+      .all<ResourceRow>(),
+    input.selected
+      ? db
+          .prepare(`SELECT * FROM (${published}) WHERE id = ?`)
+          .bind(input.selected)
+          .first<ResourceRow>()
+      : null,
+  ]);
+  const toResource = (row: ResourceRow) => ({
+    id: row.id,
+    kind: input.kind,
+    name: row.name,
+    path:
+      input.kind === "page" || input.kind === "article"
+        ? contentRoute(input.kind, row.slug)
+        : `${definition.pathPrefix}${row.slug}`,
+  });
   return {
-    data: rows.results.map((row) => ({
-      id: row.id,
-      kind: input.kind,
-      name: row.name,
-      path: `${definition.pathPrefix}${row.slug}`,
-    })),
+    data: rows.results.map(toResource),
     page: input.page,
     pageSize: input.pageSize,
     total: count?.count ?? 0,
+    ...(input.selected ? { selectedResource: selected ? toResource(selected) : null } : {}),
   };
 }
 

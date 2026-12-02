@@ -1,10 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { Alert, Button, Table, Tag } from 'antd'
+import React, { useCallback, useMemo, useState } from 'react'
+import { Button, Space, Table, Tag } from 'antd'
 import dayjs from 'dayjs'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { hasPermission } from '../../infrastructure/auth/permissions'
 import { useAuth } from '../../infrastructure/auth/use-auth'
-import { normalizeApiError, type ApiError } from '../../infrastructure/http/api-client'
+import { useLocalizedApiError } from '../../shared/i18n/api-error'
 import { fetchCatalogCollections, type CatalogCollection } from '../../services/catalog/api'
 import { ListRowActions } from '../../shared/components/list-row-actions'
 import { useI18n } from '../../shared/contexts/i18n-context'
@@ -14,18 +14,13 @@ import {
   type TemplateListFilterField,
 } from '../../shared/template-kit/list'
 
-import { CollectionFormPage } from './collection-form-page'
-
-const CollectionReloadCapture = ({
-  reload,
-  capture,
-}: {
-  reload: () => Promise<void>
-  capture: React.Dispatch<React.SetStateAction<(() => Promise<void>) | null>>
-}) => {
-  useEffect(() => capture(() => reload), [capture, reload])
-  return null
-}
+import { CollectionDetailsDrawer } from './collection-details-drawer'
+import { openAppPathInNewWindow } from '../../shared/utils/app-base'
+import {
+  collectionFormPath,
+  collectionRefreshChannel,
+  productReturnPath,
+} from './collection-navigation'
 
 void React
 
@@ -41,16 +36,15 @@ const statusStyle: Record<CatalogCollection['status'], { color: string; label: s
 
 export const CollectionListPage = () => {
   const { t } = useI18n()
-  const [editorSearch, setEditorSearch] = useState<string | null>(null)
-  const [reload, setReload] = useState<(() => Promise<void>) | null>(null)
+  const localizeError = useLocalizedApiError()
   const { role, permissions } = useAuth()
+  const [viewed, setViewed] = useState<CatalogCollection | null>(null)
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const handoffProductId = searchParams.get('handoffProductId') || undefined
   const showAll = searchParams.get('show') === 'all'
-  const returnTo = searchParams.get('returnTo') || undefined
+  const returnTo = productReturnPath(searchParams)
   const canWrite = hasPermission(role, 'catalog.write', permissions)
-  const canPublish = hasPermission(role, 'catalog.publish', permissions)
   const fields = useMemo<TemplateListFilterField<SearchValues>[]>(
     () => [
       {
@@ -74,20 +68,24 @@ export const CollectionListPage = () => {
   )
   const openFormPage = useCallback(
     (mode: 'add' | 'modify' | 'readonly', id?: string) => {
-      const params = new URLSearchParams({ mode })
-      if (id) params.set('id', id)
-      if (handoffProductId) params.set('handoffProductId', handoffProductId)
-      if (returnTo) params.set('returnTo', returnTo)
-      setEditorSearch((current) => current ?? params.toString())
+      const path = collectionFormPath(mode, searchParams, id)
+      if (handoffProductId || searchParams.get('from') === 'setup-guide') void navigate(path)
+      else openAppPathInNewWindow(path)
     },
-    [handoffProductId, returnTo]
+    [handoffProductId, navigate, searchParams]
   )
   const spec = useMemo<
-    StandardListPageSpec<SearchValues, RequestFilters, Response, CatalogCollection, ApiError>
+    StandardListPageSpec<
+      SearchValues,
+      RequestFilters,
+      Response,
+      CatalogCollection,
+      { message: string }
+    >
   >(
     () => ({
       buildColumns: ({ openFormPage: open, resolveActionColumnLayout }) => {
-        const actionLayout = resolveActionColumnLayout([[58], [58, 58], [58, 58, 70]])
+        const actionLayout = resolveActionColumnLayout(canWrite ? [[58, 58]] : [[58]])
         return [
           {
             dataIndex: 'name',
@@ -95,16 +93,17 @@ export const CollectionListPage = () => {
             title: t('Collection'),
             width: 220,
             render: (value: string, record) => (
-              <Button type="link" className="!p-0" onClick={() => open('readonly', record.id)}>
+              <Button type="link" className="!p-0" onClick={() => setViewed(record)}>
                 {value}
               </Button>
             ),
           },
-          { dataIndex: 'slug', key: 'slug', title: t('Slug'), width: 210 },
+          { dataIndex: 'slug', key: 'slug', title: t('URL suffix'), width: 210 },
           {
             key: 'products',
             title: t('Products'),
             width: 220,
+            ellipsis: true,
             render: (_, record) =>
               record.products.length ? record.products.map(({ name }) => name).join(', ') : '—',
           },
@@ -114,7 +113,9 @@ export const CollectionListPage = () => {
             title: t('Status'),
             width: 120,
             render: (status: CatalogCollection['status']) => (
-              <Tag color={statusStyle[status].color}>{t(statusStyle[status].label)}</Tag>
+              <Tag color={statusStyle[status]?.color}>
+                {t(statusStyle[status]?.label ?? 'Unknown')}
+              </Tag>
             ),
           },
           {
@@ -122,7 +123,8 @@ export const CollectionListPage = () => {
             key: 'updatedAt',
             title: t('Updated'),
             width: 180,
-            render: (value: string) => dayjs(value).format('YYYY-MM-DD HH:mm'),
+            render: (value: string) =>
+              value && dayjs(value).isValid() ? dayjs(value).format('YYYY-MM-DD HH:mm') : '—',
           },
           {
             key: 'actions',
@@ -137,7 +139,7 @@ export const CollectionListPage = () => {
                     contentWidth: 58,
                     key: 'view',
                     label: t('View'),
-                    onClick: () => open('readonly', record.id),
+                    onClick: () => setViewed(record),
                   },
                   {
                     contentWidth: 58,
@@ -145,13 +147,6 @@ export const CollectionListPage = () => {
                     label: t('Edit'),
                     onClick: () => open('modify', record.id),
                     visible: canWrite,
-                  },
-                  {
-                    contentWidth: 70,
-                    key: 'publish',
-                    label: t('Publish'),
-                    onClick: () => open('modify', record.id),
-                    visible: canWrite && canPublish && record.status === 'draft',
                   },
                 ]}
               />
@@ -178,42 +173,42 @@ export const CollectionListPage = () => {
       ),
       cardTitle:
         handoffProductId && !showAll ? t('Collections containing this Product') : t('Collections'),
-      toolbarExtra: ({ reload }) => <CollectionReloadCapture reload={reload} capture={setReload} />,
-      toolbarExtraVisible: false,
+      refreshChannel: collectionRefreshChannel,
       createAction: { label: t('New collection'), permission: 'catalog.write' },
       filterFields: fields,
       formRoute: '/catalog/collections/form',
       initialFilters: {},
-      mapError: normalizeApiError,
+      mapError: (error) => ({
+        get message() {
+          return localizeError(error)
+        },
+      }),
       openFormPage,
       pageTitle: t('Product collections'),
       pagination: { includeAllDataOption: false, maxPageSize: 100 },
       request: fetchCatalogCollections,
       renderBeforeFilter: handoffProductId ? (
-        <Alert
-          type="info"
-          title={
-            showAll
-              ? t('Choose any Collection to add the selected Product')
-              : t('Showing Collections that contain the selected Product')
-          }
-          action={
-            <Button
-              onClick={() => {
-                const params = new URLSearchParams({ handoffProductId })
-                if (returnTo) params.set('returnTo', returnTo)
-                if (!showAll) params.set('show', 'all')
-                navigate(`/catalog/collections?${params.toString()}`)
-              }}
-            >
-              {t(showAll ? 'Show matching Collections' : 'Show all Collections')}
-            </Button>
-          }
-        />
+        <Space wrap>
+          {returnTo && <Button onClick={() => navigate(returnTo)}>{t('Back to product')}</Button>}
+          <Button
+            onClick={() => {
+              const params = new URLSearchParams(searchParams)
+              if (showAll) params.delete('show')
+              else params.set('show', 'all')
+              void navigate(`/catalog/collections?${params}`, { replace: true })
+            }}
+          >
+            {t(showAll ? 'Show matching Collections' : 'Show all Collections')}
+          </Button>
+        </Space>
       ) : undefined,
       selectItems: (response) => response?.data ?? [],
       stateCopy: {
-        emptyDescription: t('Reset the filters or create the first Collection.'),
+        loadingTitle: t('Loading collections…'),
+        partialTitle: t('Collections could not be refreshed'),
+        emptyDescription: canWrite
+          ? t('Reset the filters or create the first Collection.')
+          : t('Reset the filters and search again.'),
         emptyTitle: t('No Collections match these filters'),
         errorTitle: t('Collections could not be loaded'),
       },
@@ -224,21 +219,27 @@ export const CollectionListPage = () => {
         status: values.status,
       }),
     }),
-    [canPublish, canWrite, fields, handoffProductId, navigate, openFormPage, returnTo, showAll, t]
+    [
+      canWrite,
+      fields,
+      handoffProductId,
+      localizeError,
+      navigate,
+      openFormPage,
+      returnTo,
+      searchParams,
+      showAll,
+      t,
+    ]
   )
   return (
     <>
       <StandardListPageRecipe spec={spec} />
-      {editorSearch !== null ? (
-        <CollectionFormPage
-          key={editorSearch}
-          drawer={{
-            search: editorSearch,
-            onClose: () => setEditorSearch(null),
-            onSaved: reload ?? (async () => undefined),
-          }}
-        />
-      ) : null}
+      <CollectionDetailsDrawer
+        collection={viewed}
+        status={viewed && <Tag color={statusStyle[viewed.status]?.color}>{t(statusStyle[viewed.status]?.label ?? 'Unknown')}</Tag>}
+        onClose={() => setViewed(null)}
+      />
     </>
   )
 }

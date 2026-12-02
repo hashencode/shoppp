@@ -350,6 +350,7 @@ export const auditEventSchema = z
   .object({
     action: z.string().min(1),
     actorId: z.string().nullable(),
+    actorDisplayName: z.string().optional(),
     actorType: z.enum(["shopper", "admin", "machine", "provider"]),
     createdAt: isoDateTimeSchema,
     id: z.string().min(1),

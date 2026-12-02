@@ -97,14 +97,14 @@ describe('IAM controls in a real browser', () => {
     renderI18nBrowser(<Probe />, [])
     assertNativeBrowserAndCss()
     if (document.documentElement.lang !== 'zh-CN') await switchBrowserLocale()
-    const read = page.getByRole('checkbox', { name: /查看用户.*查看人工管理员账号及邀请。/ })
+    const read = page.getByRole('checkbox', { name: /查看员工.*查看员工账号和邀请。/ })
     await expect.element(read).toBeVisible()
     await read.press('Space')
     await waitFor(() =>
       expect(document.querySelector('output')?.textContent).toBe('iam.users.read')
     )
     await page
-      .getByRole('checkbox', { name: /管理用户.*邀请人工管理员、分配角色，以及启用或禁用账号。/ })
+      .getByRole('checkbox', { name: /管理员工.*邀请员工、分配角色、启用或停用账号。/ })
       .click()
     await waitFor(() =>
       expect(document.querySelector('output')?.textContent).toBe('iam.users.read,iam.users.write')
@@ -138,15 +138,12 @@ describe('IAM controls in a real browser', () => {
     expect(document.querySelectorAll('.ant-card')).toHaveLength(1)
     const queryForm = listCard.querySelector('form')!
     const queryRegion = queryForm.parentElement!
-    const listRegion = tabs.closest('.iam-users-list-tabs')!.parentElement!
+    const listRegion = listCard.querySelector('.ant-table-wrapper')!.parentElement!
     expect(getComputedStyle(queryRegion).padding).toBe('16px')
     expect(getComputedStyle(queryRegion).borderBottomWidth).toBe('1px')
     expect(getComputedStyle(queryRegion).borderBottomStyle).toBe('solid')
     expect(getComputedStyle(listRegion).padding).toBe('16px')
-    expect(
-      getComputedStyle(document.querySelector('.iam-users-list-tabs > .ant-tabs-nav')!, '::before')
-        .borderBottomWidth
-    ).toBe('0px')
+    expect(tabs.closest('.ant-card-head')).toBeTruthy()
     expect(document.documentElement.lang).not.toBe(navigator.language)
     await page
       .getByRole('tab', {
@@ -202,11 +199,12 @@ describe('IAM controls in a real browser', () => {
     for (let index = 0; index < 2; index += 1) {
       await expect
         .element(
-          page.getByText(new Date(instant).toLocaleString(document.documentElement.lang), {
+          page.getByRole('textbox', {
+            name: document.documentElement.lang === 'zh-CN' ? '更新时间' : 'Updated',
             exact: true,
           })
         )
-        .toBeVisible()
+        .toHaveValue(new Date(instant).toLocaleString(document.documentElement.lang))
       expect(input.value).toBe('Unsaved / 用户')
       assertWithinViewport(input)
       await switchBrowserLocale()

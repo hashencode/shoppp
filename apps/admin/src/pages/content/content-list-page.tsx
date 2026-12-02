@@ -4,8 +4,8 @@ import dayjs from 'dayjs'
 
 import { hasPermission } from '../../infrastructure/auth/permissions'
 import { useAuth } from '../../infrastructure/auth/use-auth'
-import { normalizeApiError, type ApiError } from '../../infrastructure/http/api-client'
 import {
+  contentRefreshChannel,
   fetchContentList,
   type ContentArticleRecord,
   type ContentKind,
@@ -19,7 +19,6 @@ import {
   type StandardListPageSpec,
   type TemplateListFilterField,
 } from '../../shared/template-kit/list'
-import { useCrudFormNavigation } from '../../shared/template-kit/hooks'
 
 void React
 
@@ -28,7 +27,11 @@ type SearchValues = { query?: string; status?: ContentRecord['status'] }
 type Filters = SearchValues & { page?: number; pageSize?: number }
 type Response = { data: ContentRecord[]; total: number }
 
-const buildRequestFilters = ({ current, filters, pageSize }: {
+const buildRequestFilters = ({
+  current,
+  filters,
+  pageSize,
+}: {
   current: number
   filters: SearchValues
   pageSize: number
@@ -60,7 +63,7 @@ const ContentList = ({ kind }: { kind: ContentKind }) => {
   const fields = useMemo<TemplateListFilterField<SearchValues>[]>(
     () => [
       {
-        inputProps: { placeholder: t('Search title or slug') },
+        inputProps: { maxLength: 160, placeholder: t('Search title or URL suffix') },
         label: t('Content'),
         name: 'query',
         type: 'input',
@@ -78,38 +81,47 @@ const ContentList = ({ kind }: { kind: ContentKind }) => {
     ],
     [t]
   )
-  const { openFormPage } = useCrudFormNavigation(formRoute)
   const request = useCallback((filters: Filters) => fetchContentList(kind, filters), [kind])
-  const mapError = useCallback((error: unknown) => {
-    const normalized = normalizeApiError(error)
-    normalized.message = localizeApiError(normalized, t)
-    return normalized
-  }, [t])
   const spec = useMemo<
-    StandardListPageSpec<SearchValues, Filters, Response, ContentRecord, ApiError>
+    StandardListPageSpec<SearchValues, Filters, Response, ContentRecord, { message: string }>
   >(
     () => ({
       buildColumns: ({ openFormPage: open, resolveActionColumnLayout }) => {
-        const actionLayout = resolveActionColumnLayout([[58], [58, 58], [58, 58, 70]])
+        const ordinaryActions = canWrite ? [58, 58] : [58]
+        const actionLayout = resolveActionColumnLayout(
+          canPublish ? [ordinaryActions, [...ordinaryActions, 70]] : [ordinaryActions]
+        )
         return [
           {
             dataIndex: 'title',
             key: 'title',
             title: t('Title'),
-            width: 240,
+            width: 210,
+            ellipsis: true,
             render: (title: string, record) => (
-              <Button type="link" className="!p-0" onClick={() => open('readonly', record.id)}>
+              <Button
+                type="link"
+                className="!block !max-w-full truncate !p-0"
+                title={title}
+                onClick={() => open('readonly', record.id)}
+              >
                 {title}
               </Button>
             ),
           },
-          { dataIndex: 'slug', key: 'slug', title: t('Slug'), width: 200 },
-          { dataIndex: 'route', key: 'route', title: t('Storefront route'), width: 260 },
+          { dataIndex: 'slug', key: 'slug', title: t('URL suffix'), width: 160, ellipsis: true },
+          {
+            dataIndex: 'route',
+            key: 'route',
+            title: t('Storefront path'),
+            width: 220,
+            ellipsis: true,
+          },
           {
             dataIndex: 'status',
             key: 'status',
             title: t('Status'),
-            width: 120,
+            width: 100,
             render: (status: ContentRecord['status']) => (
               <Tag color={statusColor[status]}>{t(statusLabel[status])}</Tag>
             ),
@@ -118,7 +130,7 @@ const ContentList = ({ kind }: { kind: ContentKind }) => {
             dataIndex: 'updatedAt',
             key: 'updatedAt',
             title: t('Updated'),
-            width: 180,
+            width: 160,
             render: (value: string) => dayjs(value).format('YYYY-MM-DD HH:mm'),
           },
           {
@@ -157,7 +169,15 @@ const ContentList = ({ kind }: { kind: ContentKind }) => {
         ]
       },
       buildRequestFilters,
-      buildTableNode: ({ columns, dataSource, loading, pagination, tableClassName, tableSize }) => (
+      buildTableNode: ({
+        columns,
+        dataSource,
+        loading,
+        pagination,
+        tableClassName,
+        tableSize,
+        virtualScroll,
+      }) => (
         <Table<ContentRecord>
           className={tableClassName}
           columns={columns}
@@ -166,6 +186,8 @@ const ContentList = ({ kind }: { kind: ContentKind }) => {
           pagination={pagination}
           rowKey="id"
           size={tableSize}
+          virtual={virtualScroll.enabled}
+          scroll={virtualScroll.enabled ? virtualScroll.scroll : { x: 'max-content' }}
         />
       ),
       cardTitle: label,
@@ -176,21 +198,25 @@ const ContentList = ({ kind }: { kind: ContentKind }) => {
       filterFields: fields,
       formRoute,
       initialFilters: {},
-      mapError,
-      openFormPage,
+      formatError: (error) => localizeApiError(error, t),
+      refreshChannel: contentRefreshChannel(kind),
       pageTitle: label,
       pagination: { includeAllDataOption: false, maxPageSize: 100 },
       request,
       selectItems: (response) => response?.data ?? [],
       stateCopy: {
-        emptyDescription: t('Reset the filters or create the first record.'),
-        emptyTitle: t('No content matches these filters'),
+        loadingTitle: kind === 'page' ? t('Loading pages…') : t('Loading articles…'),
+        emptyDescription:
+          kind === 'page'
+            ? t('No pages match these filters.')
+            : t('No articles match these filters.'),
+        partialTitle: t('Refresh failed. Showing previously loaded data.'),
         errorTitle: t('Content could not be loaded'),
       },
       tableId: `content-${kind}s`,
       toFilters,
     }),
-    [canPublish, canWrite, fields, formRoute, kind, label, mapError, openFormPage, request, t]
+    [canPublish, canWrite, fields, formRoute, kind, label, request, t]
   )
   return <StandardListPageRecipe spec={spec} />
 }

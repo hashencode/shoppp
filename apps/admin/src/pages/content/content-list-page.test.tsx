@@ -9,7 +9,7 @@ import { ThemeProvider } from '../../shared/contexts/theme-context'
 import { useI18n } from '../../shared/contexts/i18n-context'
 import { AuthTestProvider } from '../../test/auth-context-fixture'
 import { renderInLocale } from '../../test/render-in-locale'
-import { ContentArticlesListPage } from './content-list-page'
+import { ContentArticlesListPage, ContentPagesListPage } from './content-list-page'
 
 void React
 
@@ -20,7 +20,11 @@ if (!window.matchMedia) {
   })
 }
 if (!window.ResizeObserver) {
-  window.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver
+  window.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver
 }
 
 const serverRecord = {
@@ -61,7 +65,9 @@ const LocaleHarness = () => {
   const { locale, setLocale } = useI18n()
   return (
     <>
-      <button onClick={() => setLocale(locale === 'en-US' ? 'zh-CN' : 'en-US')}>Switch locale</button>
+      <button onClick={() => setLocale(locale === 'en-US' ? 'zh-CN' : 'en-US')}>
+        Switch locale
+      </button>
       <ContentArticlesListPage />
     </>
   )
@@ -147,7 +153,8 @@ describe.sequential('ContentArticlesListPage', () => {
       'en-US'
     )
     await waitFor(() => expect(requestQueries.length).toBeGreaterThan(0))
-    expect(screen.queryByText('Useful notes')).toBeNull()
+    expect(await screen.findByText('No articles match these filters.')).toBeTruthy()
+    expect(screen.queryByText('Reset the filters or create the first record.')).toBeNull()
     const countBeforeLocale = requestQueries.length
     fireEvent.click(screen.getByRole('button', { name: 'Switch locale' }))
     await new Promise((resolve) => setTimeout(resolve, 30))
@@ -183,6 +190,67 @@ describe.sequential('ContentArticlesListPage', () => {
     expect(await screen.findByText('Useful notes')).toBeTruthy()
   })
 
+  it('keeps rows and retranslates the same-scope refresh error without another request', async () => {
+    renderInLocale(
+      <AuthTestProvider permissions={['content.read']}>
+        <ThemeProvider>
+          <MemoryRouter>
+            <LocaleHarness />
+          </MemoryRouter>
+        </ThemeProvider>
+      </AuthTestProvider>,
+      'en-US'
+    )
+    await screen.findByText('Useful notes')
+    responseMode = 'error'
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    await screen.findByText('Refresh failed. Showing previously loaded data.')
+    expect(screen.getByText('Useful notes')).toBeTruthy()
+    const calls = requestQueries.length
+    fireEvent.click(screen.getByRole('button', { name: 'Switch locale' }))
+    expect(await screen.findByText('刷新失败，当前显示上次加载的数据。')).toBeTruthy()
+    expect(screen.getByText('请求失败，请稍后重试。')).toBeTruthy()
+    expect(requestQueries).toHaveLength(calls)
+  })
+
+  it('loads a page list and refreshes it only for writes to pages', async () => {
+    let calls = 0
+    server.use(
+      http.get('*/admin/content/pages', () => {
+        calls += 1
+        return HttpResponse.json({
+          data: [
+            { ...serverRecord, title: calls === 1 ? 'About us' : 'Our story', route: '/about' },
+          ],
+          meta: { total: 1 },
+        })
+      })
+    )
+    renderInLocale(
+      <AuthTestProvider permissions={['content.read']}>
+        <ThemeProvider>
+          <MemoryRouter>
+            <ContentPagesListPage />
+          </MemoryRouter>
+        </ThemeProvider>
+      </AuthTestProvider>
+    )
+    await screen.findByText('About us')
+    const unrelated = new BroadcastChannel('content-article')
+    const pages = new BroadcastChannel('content-page')
+    try {
+      unrelated.postMessage({ type: 'content-updated' })
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(calls).toBe(1)
+      pages.postMessage({ type: 'content-updated' })
+      expect(await screen.findByText('Our story')).toBeTruthy()
+      expect(calls).toBe(2)
+    } finally {
+      unrelated.close()
+      pages.close()
+    }
+  })
+
   it('applies a typed query only on Search and reset restores the unfiltered request', async () => {
     renderInLocale(
       <AuthTestProvider permissions={['content.read']}>
@@ -195,7 +263,7 @@ describe.sequential('ContentArticlesListPage', () => {
     )
     await waitFor(() => expect(requestQueries).toEqual(['']))
     await screen.findByText('Useful notes')
-    fireEvent.change(screen.getByPlaceholderText('Search title or slug'), {
+    fireEvent.change(screen.getByPlaceholderText('Search title or URL suffix'), {
       target: { value: '  release notes  ' },
     })
     await new Promise((resolve) => setTimeout(resolve, 20))
@@ -204,6 +272,8 @@ describe.sequential('ContentArticlesListPage', () => {
     await waitFor(() => expect(requestQueries).toEqual(['', 'release notes']))
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }))
     await waitFor(() => expect(requestQueries).toEqual(['', 'release notes', '']))
-    expect((screen.getByPlaceholderText('Search title or slug') as HTMLInputElement).value).toBe('')
+    expect(
+      (screen.getByPlaceholderText('Search title or URL suffix') as HTMLInputElement).value
+    ).toBe('')
   })
 })

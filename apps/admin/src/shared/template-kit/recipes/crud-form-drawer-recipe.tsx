@@ -157,7 +157,9 @@ export const CrudFormDrawerRecipe = <TValues extends object>({
         state={notFound ? 'empty' : 'error'}
         title={t(notFound ? 'Record not found or deleted' : 'Form details could not be loaded')}
         description={
-          notFound ? t('Close and select another record.') : localizeApiError(spec.detailError, t)
+          notFound
+            ? t('This record could not be found. Return to the list and select another.')
+            : localizeApiError(spec.detailError, t)
         }
         primaryActionLabel={notFound ? undefined : t('Retry')}
         onPrimaryAction={notFound ? undefined : spec.onRetryDetail}
@@ -186,6 +188,7 @@ export const CrudFormDrawerRecipe = <TValues extends object>({
       footer={
         ready && showActions ? (
           <FormSubmitActions
+            submitLabel={spec.submitLabel}
             submitLoading={busy}
             submitDisabled={busy}
             resetDisabled={busy}

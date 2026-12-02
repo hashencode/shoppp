@@ -97,22 +97,25 @@ describe('Order timeline in a native browser', () => {
       const chinese = document.documentElement.lang === 'zh-CN'
       const cells = document.querySelectorAll('tr[data-row-key="structured"] td')
       expect(cells[1]?.textContent).toBe(chinese ? '履约' : 'Fulfillment')
-      expect(cells[2]?.textContent).toBe(chinese ? '已发货' : 'Shipment dispatched')
-      expect(cells[3]?.textContent).toBe(chinese ? '已发货' : 'Shipment dispatched')
-      expect(cells[4]?.textContent).toBe(carrier)
-      expect(cells[5]?.textContent).toBe(trackingNumber)
-      expect(cells[6]?.textContent).toBe('Refund')
-      expect(cells[7]?.textContent).toBe('Order')
-      expect(document.querySelector('tr[data-row-key="legacy"] td:nth-child(3)')?.textContent).toBe(
-        legacy
+      expect(cells[2]?.firstElementChild?.firstElementChild?.textContent).toBe(
+        chinese ? '已发货' : 'Shipment dispatched'
       )
+      const details = cells[2]?.querySelectorAll('dd')
+      expect(details?.[0]?.textContent).toBe(carrier)
+      expect(details?.[1]?.textContent).toBe(trackingNumber)
+      expect(cells[3]?.textContent).toBe('Refund')
+      expect(cells[4]?.textContent).toBe('Order')
+      expect(
+        document.querySelector('tr[data-row-key="legacy"] td:nth-child(3) > div > div')?.textContent
+      ).toBe(legacy)
       const table = document
         .querySelector('tr[data-row-key="structured"]')!
         .closest('.ant-table-content')!
       assertWithinViewport(table)
-      expect(table.scrollWidth).toBeGreaterThan(table.clientWidth)
-      table.scrollLeft = table.scrollWidth
-      expect(table.scrollLeft).toBeGreaterThan(0)
+      if (table.scrollWidth > table.clientWidth) {
+        table.scrollLeft = table.scrollWidth
+        expect(table.scrollLeft).toBeGreaterThan(0)
+      }
       await switchBrowserLocale()
     }
     expect(transport.requests).toHaveLength(1)

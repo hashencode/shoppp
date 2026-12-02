@@ -625,6 +625,7 @@ const themeSectionViewModelSchema = z
   })
   .strict();
 const releasedContentSectionSchema = z.discriminatedUnion("kind", [
+  z.object({ id: z.string(), kind: z.literal("markdown"), text: z.string().min(1).max(64_000) }).strict(),
   z
     .object({
       id: z.string(),

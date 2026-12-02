@@ -266,7 +266,7 @@ describe('CatalogFormPage', () => {
       )
     )
     renderReadonly()
-    await waitFor(() => expect(screen.getByText('请返回列表重新选择记录。')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('找不到这条记录，请返回列表重新选择。')).toBeTruthy())
   })
 
   it('preserves every stored variant, price and media item when editing a multi-variant draft', async () => {

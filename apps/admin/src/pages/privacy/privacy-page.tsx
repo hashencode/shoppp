@@ -1,23 +1,36 @@
-import type { CreatePrivacyRequest, PrivacyRequest } from '@shoppp/contracts'
-import { Button, Card, Form, Input, Modal, Select, Table, Tag, App, Typography } from 'antd'
+import {
+  privacyDecisionSchema,
+  privacyRequestTypeSchema,
+  type CreatePrivacyRequest,
+  type PrivacyRequest,
+  type PrivacyRequestListQuery,
+} from '@shoppp/contracts'
+import {
+  Alert,
+  App,
+  Button,
+  Descriptions,
+  Drawer,
+  Form,
+  Input,
+  Modal,
+  Select,
+  Table,
+  Typography,
+} from 'antd'
 import dayjs from 'dayjs'
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { useLocalizedApiError } from '../../shared/i18n/api-error'
+import React, { useRef, useState } from 'react'
+import { normalizeApiError, type ApiError } from '../../infrastructure/http/api-client'
 import {
   createPrivacyRequest,
   downloadPrivacyExport,
   fetchPrivacyRequests,
 } from '../../services/platform/api'
+import { ListRowActions } from '../../shared/components/list-row-actions'
 import { useCurrentTranslate, useI18n } from '../../shared/contexts/i18n-context'
-import { CustomPageRecipe } from '../../shared/template-kit/recipes/custom-page-recipe'
-
 import { useFormDialog } from '../../shared/hooks/use-form-dialog'
-import {
-  buildListToolbarColumnSettingOptions,
-  ListToolbarActions,
-} from '../../shared/components/list-toolbar-actions'
-import { useListViewPreferences } from '../../shared/hooks/use-list-view-preferences'
-import { STANDARD_LIST_TABLE_CLASS_NAME, TemplateListContent } from '../../shared/template-kit/list'
+import { useLocalizedApiError } from '../../shared/i18n/api-error'
+import { StandardListPageRecipe, type StandardListPageSpec } from '../../shared/template-kit/list'
 
 void React
 
@@ -25,188 +38,274 @@ type FormValues = Omit<CreatePrivacyRequest, 'confirm' | 'correction'> & {
   correctionField?: 'email' | 'shipping_address'
   requestedValue?: string
 }
-
-const COLUMN_KEYS = ['created', 'reference', 'type', 'decision', 'status', 'expires', 'actions']
+type Filters = Pick<PrivacyRequestListQuery, 'type' | 'decision'>
+const requestTypes: Record<PrivacyRequest['type'], string> = {
+  access: 'Access personal data',
+  correction: 'Correct personal data',
+  deletion: 'Delete personal data',
+}
+const decisions: Record<PrivacyRequest['decision'], string> = {
+  export_created: 'Export file created',
+  retained_immutable_financial_records: 'Financial records retained',
+  no_matching_records: 'No matching records',
+}
+const selectItems = (response: Awaited<ReturnType<typeof fetchPrivacyRequests>> | null) =>
+  response?.data ?? []
+const buildRequestFilters = ({
+  filters,
+  current,
+  pageSize,
+}: {
+  filters: Filters
+  current: number
+  pageSize: number
+}) => ({
+  ...filters,
+  page: current,
+  pageSize,
+})
+const displayTime = (value: string | null) =>
+  value ? dayjs(value).format('YYYY-MM-DD HH:mm') : '—'
 
 export const PrivacyPage = () => {
   const { message } = App.useApp()
   const { t } = useI18n()
   const translateNow = useCurrentTranslate()
   const localizeError = useLocalizedApiError()
-  const [items, setItems] = useState<PrivacyRequest[]>([])
-  const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState<string | null>(null)
-  const view = useListViewPreferences({
-    tableId: 'privacy-requests-list',
-    defaultColumnKeys: COLUMN_KEYS,
-    defaultDensity: 'middle',
-  })
   const [open, setOpen] = useState(false)
+  const [details, setDetails] = useState<PrivacyRequest | null>(null)
+  const [writeError, setWriteError] = useState<ApiError | null>(null)
   const [form] = Form.useForm<FormValues>()
   const privacyDialog = useFormDialog({ open, form, onClose: () => setOpen(false) })
   const type = Form.useWatch('type', form)
+  const reload = useRef<(() => Promise<void>) | null>(null)
+  const intent = useRef<{ signature: string; key: string } | null>(null)
 
-  const load = useCallback(async () => {
-    setLoading(true)
-    setLoadError(null)
+  async function download(request: PrivacyRequest) {
     try {
-      setItems(await fetchPrivacyRequests())
-    } catch (error) {
-      setLoadError(localizeError(error))
-    } finally {
-      setLoading(false)
+      await downloadPrivacyExport(request)
+    } catch (cause) {
+      const error = normalizeApiError(cause)
+      void message.error(
+        error.status === 410
+          ? translateNow('This export is no longer available.')
+          : localizeError(error)
+      )
     }
-  }, [localizeError])
+  }
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => void load(), 0)
-    return () => window.clearTimeout(timer)
-  }, [load])
-
-  const columns = useMemo(
-    () => [
+  const spec: StandardListPageSpec<
+    Filters,
+    Partial<PrivacyRequestListQuery>,
+    Awaited<ReturnType<typeof fetchPrivacyRequests>>,
+    PrivacyRequest,
+    ApiError
+  > = {
+    pageTitle: t('Privacy requests'),
+    cardTitle: t('Recorded requests'),
+    tableId: 'privacy-requests-list',
+    initialFilters: {},
+    toFilters: ({ type, decision }) => ({ type, decision }),
+    buildRequestFilters,
+    request: fetchPrivacyRequests,
+    selectItems,
+    mapError: normalizeApiError,
+    formatError: localizeError,
+    filterFields: [
       {
-        key: 'created',
-        title: t('Completed'),
-        dataIndex: 'completedAt',
-        width: 180,
-        render: (value: string) => dayjs(value).format('YYYY-MM-DD HH:mm'),
+        type: 'select',
+        name: 'type',
+        label: t('Request type'),
+        selectProps: { allowClear: true, placeholder: t('All types') },
+        options: privacyRequestTypeSchema.options.map((value) => ({
+          value,
+          label: t(requestTypes[value]),
+        })),
       },
       {
-        key: 'reference',
-        title: t('Subject reference'),
-        dataIndex: 'subjectReference',
-        width: 170,
-      },
-      {
-        key: 'type',
-        title: t('Request type'),
-        dataIndex: 'type',
-        width: 130,
-        render: (value: string) => t(value),
-      },
-      {
-        key: 'decision',
-        title: t('Decision'),
-        dataIndex: 'decision',
-        width: 300,
-        render: (value: string) => t(value),
-      },
-      {
-        key: 'status',
-        title: t('Status'),
-        dataIndex: 'status',
-        width: 120,
-        render: (value: string) => <Tag color="success">{t(value)}</Tag>,
-      },
-      {
-        key: 'expires',
-        title: t('Export expiry'),
-        dataIndex: 'expiresAt',
-        width: 180,
-        render: (value: string | null) => (value ? dayjs(value).format('YYYY-MM-DD HH:mm') : '—'),
-      },
-      {
-        key: 'actions',
-        title: t('Actions'),
-        width: 120,
-        fixed: 'right' as const,
-        render: (_: unknown, item: PrivacyRequest) =>
-          item.decision === 'export_created' ? (
-            <Button type="link" onClick={() => void downloadPrivacyExport(item)}>
-              {t('Download')}
-            </Button>
-          ) : null,
+        type: 'select',
+        name: 'decision',
+        label: t('Decision'),
+        selectProps: { allowClear: true, placeholder: t('All results') },
+        options: privacyDecisionSchema.options.map((value) => ({
+          value,
+          label: t(decisions[value]),
+        })),
       },
     ],
-    [t]
-  )
-
-  const orderedColumns = view.columnOrder.flatMap((key) =>
-    columns.filter((column) => column.key === key)
-  )
-  const visibleColumns = orderedColumns.filter((column) =>
-    view.selectedColumnKeys.includes(column.key)
-  )
-
-  return (
-    <CustomPageRecipe title={t('Privacy requests')}>
-      <Card variant="borderless" styles={{ body: { padding: 16 } }}>
-        <div className="mb-4 flex flex-wrap justify-end gap-2">
-          <Button
-            type="primary"
-            onClick={() => {
-              form.resetFields()
-              setOpen(true)
-            }}
-          >
-            {t('Record verified request')}
-          </Button>
-          <ListToolbarActions
-            tableSize={view.tableSize}
-            onTableSizeChange={view.setTableSize}
-            onClearColumnSort={view.clearColumnOrder}
-            clearColumnSortDisabled={!view.hasCustomColumnOrder}
-            reloadLoading={loading}
-            onReload={() => void load()}
-            columnSettingOptions={buildListToolbarColumnSettingOptions(orderedColumns)}
-            selectedColumnKeys={view.selectedColumnKeys}
-            onSelectedColumnKeysChange={view.setSelectedColumnKeys}
-            onColumnSettingOrderChange={view.setColumnOrder}
-          />
-        </div>
-        <TemplateListContent
-          showInitialLoading={loading && items.length === 0}
-          showError={!loading && Boolean(loadError) && items.length === 0}
-          showPartial={Boolean(loadError) && items.length > 0}
-          showEmpty={!loading && !loadError && items.length === 0}
-          errorMessage={loadError ?? undefined}
-          partialMessage={loadError ?? undefined}
-          onRetry={() => void load()}
-          onReloadPartial={() => void load()}
-          onResetEmpty={() => void load()}
-          copy={{
-            loadingTitle: t('Loading privacy requests'),
-            errorTitle: t('List could not be loaded'),
-            partialTitle: t('Refresh failed. Showing previously loaded data.'),
-            emptyDescription: t('No privacy requests recorded.'),
-            emptyActionLabel: t('Reload'),
-          }}
-          tableNode={
-            <Table<PrivacyRequest>
-              className={STANDARD_LIST_TABLE_CLASS_NAME}
-              rowKey="id"
-              columns={visibleColumns}
-              dataSource={items}
-              loading={loading}
-              size={view.tableSize}
-              pagination={false}
-              scroll={{ x: 1200 }}
+    pagination: { maxPageSize: 100, includeAllDataOption: false },
+    toolbarExtraVisible: true,
+    toolbarExtra: ({ reload: refresh }) => (
+      <Button
+        type="primary"
+        onClick={() => {
+          reload.current = refresh
+          intent.current = null
+          setWriteError(null)
+          form.resetFields()
+          setOpen(true)
+        }}
+      >
+        {t('Record verified request')}
+      </Button>
+    ),
+    buildColumns: ({ resolveActionColumnLayout }) => {
+      const rowLayout = resolveActionColumnLayout([[58, 76]])
+      return [
+        {
+          key: 'created',
+          title: t('Completed'),
+          dataIndex: 'completedAt',
+          width: 170,
+          render: displayTime,
+        },
+        {
+          key: 'type',
+          title: t('Request type'),
+          dataIndex: 'type',
+          width: 170,
+          render: (value: PrivacyRequest['type']) => t(requestTypes[value] ?? 'Unknown'),
+        },
+        {
+          key: 'decision',
+          title: t('Decision'),
+          dataIndex: 'decision',
+          width: 225,
+          render: (value: PrivacyRequest['decision']) => t(decisions[value] ?? 'Unknown'),
+        },
+        {
+          key: 'expires',
+          title: t('Export expiry'),
+          dataIndex: 'expiresAt',
+          width: 170,
+          render: (value: string | null) =>
+            value && !dayjs(value).isAfter(dayjs())
+              ? `${displayTime(value)} · ${t('Expired')}`
+              : displayTime(value),
+        },
+        {
+          key: 'actions',
+          title: t('Actions'),
+          fixed: 'right',
+          width: rowLayout.columnWidth,
+          render: (_, item) => (
+            <ListRowActions
+              layoutMode={rowLayout.mode}
+              maxRowContentWidth={rowLayout.maxRowContentWidth}
+              actions={[
+                {
+                  key: 'details',
+                  label: t('Details'),
+                  contentWidth: 58,
+                  onClick: () => setDetails(item),
+                },
+                {
+                  key: 'download',
+                  label: t('Download'),
+                  contentWidth: 76,
+                  visible:
+                    item.decision === 'export_created' &&
+                    !!item.expiresAt &&
+                    dayjs(item.expiresAt).isAfter(dayjs()),
+                  onClick: () => download(item),
+                },
+              ]}
             />
-          }
-        />
-      </Card>
+          ),
+        },
+      ]
+    },
+    stateCopy: {
+      loadingTitle: t('Loading privacy requests'),
+      errorTitle: t('List could not be loaded'),
+      partialTitle: t('Refresh failed. Showing previously loaded data.'),
+      emptyTitle: t('No privacy requests found'),
+      emptyDescription: t('No privacy requests found'),
+    },
+    buildTableNode: ({ columns, dataSource, loading, tableSize, tableClassName, pagination }) => (
+      <Table<PrivacyRequest>
+        className={tableClassName}
+        columns={columns}
+        dataSource={dataSource}
+        rowKey="id"
+        loading={loading}
+        size={tableSize}
+        pagination={pagination}
+        scroll={{ x: 920 }}
+      />
+    ),
+  }
+  return (
+    <>
+      <StandardListPageRecipe spec={spec} />
+      <Drawer
+        size={720}
+        title={t('Request details')}
+        open={!!details}
+        onClose={() => setDetails(null)}
+      >
+        {details ? (
+          <Descriptions
+            column={1}
+            items={[
+              {
+                key: 'type',
+                label: t('Request type'),
+                children: t(requestTypes[details.type] ?? 'Unknown'),
+              },
+              {
+                key: 'decision',
+                label: t('Decision'),
+                children: t(decisions[details.decision] ?? 'Unknown'),
+              },
+              {
+                key: 'completed',
+                label: t('Completed'),
+                children: displayTime(details.completedAt),
+              },
+              {
+                key: 'reference',
+                label: t('Customer reference'),
+                children: details.subjectReference,
+              },
+              ...(details.expiresAt
+                ? [
+                    {
+                      key: 'expires',
+                      label: t('Export expiry'),
+                      children: displayTime(details.expiresAt),
+                    },
+                  ]
+                : []),
+            ]}
+          />
+        ) : null}
+      </Drawer>
       <Modal
         title={t('Record verified privacy request')}
         open={open}
         okText={t('Confirm and execute')}
         confirmLoading={privacyDialog.busy}
         onCancel={privacyDialog.requestClose}
-        footer={(_, { OkBtn }) => <OkBtn />}
+        cancelText={t('Cancel')}
         mask={{ closable: !privacyDialog.busy }}
         keyboard={!privacyDialog.busy}
         onOk={() => form.submit()}
       >
+        {writeError ? (
+          <Alert type="error" showIcon title={localizeError(writeError)} className="mb-4" />
+        ) : null}
         <Typography.Paragraph type="secondary">
           {t("Before proceeding, confirm that the requester's identity has been verified.")}
         </Typography.Paragraph>
         <Form<FormValues>
+          name="verified-privacy-request"
           form={form}
           layout="vertical"
           onFinish={() =>
             void privacyDialog.submit(async (values) => {
               try {
-                await createPrivacyRequest({
+                const payload: CreatePrivacyRequest = {
                   confirm: true,
                   email: values.email,
                   reason: values.reason,
@@ -219,13 +318,18 @@ export const PrivacyPage = () => {
                         },
                       }
                     : {}),
-                })
+                }
+                const signature = JSON.stringify(payload)
+                if (intent.current?.signature !== signature)
+                  intent.current = { signature, key: `privacy-request-${crypto.randomUUID()}` }
+                setWriteError(null)
+                await createPrivacyRequest(payload, intent.current.key)
                 if (!privacyDialog.isCurrent()) return
                 privacyDialog.complete()
-                void load().catch(() => undefined)
-                void message.success(translateNow('Privacy request completed and audited.'))
+                void reload.current?.()
+                void message.success(translateNow('Privacy request completed.'))
               } catch (error) {
-                void message.error(localizeError(error))
+                if (privacyDialog.isCurrent()) setWriteError(normalizeApiError(error))
               }
             })
           }
@@ -233,7 +337,7 @@ export const PrivacyPage = () => {
         >
           <Form.Item
             name="email"
-            label={t('Verified subject email')}
+            label={t('Verified customer email')}
             rules={[{ required: true, type: 'email' }]}
           >
             <Input />
@@ -241,7 +345,7 @@ export const PrivacyPage = () => {
           <Form.Item name="type" label={t('Request type')} rules={[{ required: true }]}>
             <Select
               options={['access', 'correction', 'deletion'].map((value) => ({
-                label: t(value),
+                label: t(requestTypes[value as PrivacyRequest['type']]),
                 value,
               }))}
             />
@@ -255,7 +359,7 @@ export const PrivacyPage = () => {
               >
                 <Select
                   options={['email', 'shipping_address'].map((value) => ({
-                    label: t(value),
+                    label: t(value === 'email' ? 'Email' : 'Shipping address'),
                     value,
                   }))}
                 />
@@ -278,6 +382,6 @@ export const PrivacyPage = () => {
           </Form.Item>
         </Form>
       </Modal>
-    </CustomPageRecipe>
+    </>
   )
 }

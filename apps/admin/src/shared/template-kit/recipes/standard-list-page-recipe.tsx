@@ -1,5 +1,6 @@
 // Shoppp: Use Shoppp’s applied filters, grants, localized pagination and refresh recovery.
 import { Button, Card, Form, theme, Typography } from 'antd'
+import type { CardProps } from 'antd'
 import type { ColumnGroupType, ColumnType, ColumnsType } from 'antd/es/table'
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { hasPermission } from '../../../infrastructure/auth/permissions'
@@ -93,6 +94,51 @@ const normalizeActionColumnAlignment = <TItem,>(
   })
 }
 
+export function StandardListPageLayout({
+  pageTitle,
+  beforeFilter,
+  filter,
+  betweenFilterAndContent,
+  afterContent,
+  cardTabs,
+  children,
+}: {
+  pageTitle?: React.ReactNode
+  beforeFilter?: React.ReactNode
+  filter?: React.ReactNode
+  betweenFilterAndContent?: React.ReactNode
+  afterContent?: React.ReactNode
+  cardTabs?: Pick<CardProps, 'tabList' | 'activeTabKey' | 'onTabChange'>
+  children: React.ReactNode
+}) {
+  const { token } = theme.useToken()
+  const separator = { borderBottom: `1px solid ${token.colorBorderSecondary}` }
+  return (
+    <div className="space-y-4 pb-20">
+      {pageTitle ? (
+        <Typography.Title level={4} className="!mb-1">
+          {pageTitle}
+        </Typography.Title>
+      ) : null}
+      {beforeFilter}
+      <Card variant="borderless" styles={{ body: { padding: 0 } }} {...cardTabs}>
+        {filter ? (
+          <div className="p-4" style={separator}>
+            {filter}
+          </div>
+        ) : null}
+        {betweenFilterAndContent ? (
+          <div className="p-4" style={separator}>
+            {betweenFilterAndContent}
+          </div>
+        ) : null}
+        <div className="p-4">{children}</div>
+      </Card>
+      {afterContent}
+    </div>
+  )
+}
+
 export const StandardListPageRecipe = <
   TFilterValues extends Record<string, unknown>,
   TRequestFilters extends object,
@@ -107,7 +153,6 @@ export const StandardListPageRecipe = <
   cardTitleOverride?: React.ReactNode
 }) => {
   const [filterForm] = Form.useForm<TFilterValues>()
-  const { token } = theme.useToken()
   const { role, permissions } = useAuth()
   const { locale } = useI18n()
   const { searchCompactLayout, setSearchCompactLayout } = useTheme()
@@ -335,6 +380,10 @@ export const StandardListPageRecipe = <
       ? resolvedCardTitleSource
       : undefined
 
+  const errorMessage =
+    error == null
+      ? undefined
+      : (spec.formatError?.(error) ?? (error as { message?: string }).message)
   const tableNode = spec.buildTableNode({
     columns: visibleColumns,
     dataSource,
@@ -365,115 +414,99 @@ export const StandardListPageRecipe = <
   const hasToolbarLeadingActions = Boolean(visibleCreateAction) || spec.toolbarExtraVisible === true
 
   return (
-    <div className="space-y-4 pb-20">
-      {spec.pageTitleHidden ? null : (
-        <Typography.Title level={4} className="!mb-1">
-          {spec.pageTitle}
-        </Typography.Title>
-      )}
-
-      {spec.renderBeforeFilter ?? null}
-      <Card variant="borderless" styles={{ body: { padding: 0 } }}>
-        {spec.filterFields.length > 0 ? (
-          <div className="p-4" style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}>
-            <TemplateListFilterForm<TFilterValues>
-              form={filterForm}
-              formProps={{ initialValues: spec.initialFormValues }}
-              fields={spec.filterFields}
-              fieldColProps={searchColProps.formItem}
-              labelCol={searchColProps.labelItem}
-              wrapperCol={searchColProps.inputItem}
-              actionsColProps={searchColProps.actions}
-              compactLayout={searchCompactLayout}
-              submitLoading={loading}
-              extraActionsPlacement="before-primary-actions"
-              extraActions={
-                <ListSearchSettingsDropdown
-                  compactLayout={{
-                    enabled: searchCompactLayout,
-                    onChange: setSearchCompactLayout,
-                  }}
-                />
-              }
-              onSubmit={(values) => {
-                pendingLoadMinimumMsRef.current = EXPLICIT_LIST_LOADING_MIN_DURATION_MS
-                onSubmitFilters(values)
-                resetPage()
-              }}
-              onValuesChange={onValuesChangeFilters}
-              onReset={handleResetAll}
-            />
-          </div>
-        ) : null}
-
-        {spec.renderBetweenFilterAndContent ? (
-          <div className="p-4" style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}>
-            {spec.renderBetweenFilterAndContent}
-          </div>
-        ) : null}
-        <div className="p-4">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-            {resolvedCardTitle ? (
-              <Typography.Text strong>{resolvedCardTitle}</Typography.Text>
-            ) : null}
-            <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-              {visibleCreateAction ? (
-                <Button
-                  type="primary"
-                  icon={visibleCreateAction.icon}
-                  onClick={() => openFormPage('add')}
-                >
-                  {visibleCreateAction.label}
-                </Button>
-              ) : null}
-
-              {toolbarExtra}
-
-              <ListToolbarActions
-                tableSize={tableSize}
-                densityItems={spec.densityItems}
-                onTableSizeChange={setTableSize}
-                onClearColumnSort={clearColumnOrder}
-                clearColumnSortDisabled={!hasCustomColumnOrder}
-                reloadLoading={loading}
-                showLeadingDivider={hasToolbarLeadingActions}
-                onReload={() =>
-                  void load({
-                    showSuccess: true,
-                    minimumLoadingMs: EXPLICIT_LIST_LOADING_MIN_DURATION_MS,
-                  })
-                }
-                columnSettingOptions={buildListToolbarColumnSettingOptions(orderedColumns)}
-                selectedColumnKeys={selectedColumnKeys}
-                onSelectedColumnKeysChange={setSelectedColumnKeys}
-                onColumnSettingOrderChange={setColumnOrder}
+    <StandardListPageLayout
+      pageTitle={spec.pageTitleHidden ? undefined : spec.pageTitle}
+      beforeFilter={spec.renderBeforeFilter}
+      betweenFilterAndContent={spec.renderBetweenFilterAndContent}
+      afterContent={spec.renderAfterContent}
+      filter={
+        spec.filterFields.length > 0 ? (
+          <TemplateListFilterForm<TFilterValues>
+            form={filterForm}
+            formProps={{ initialValues: spec.initialFormValues }}
+            fields={spec.filterFields}
+            fieldColProps={searchColProps.formItem}
+            labelCol={searchColProps.labelItem}
+            wrapperCol={searchColProps.inputItem}
+            actionsColProps={searchColProps.actions}
+            compactLayout={searchCompactLayout}
+            submitLoading={loading}
+            extraActionsPlacement="before-primary-actions"
+            extraActions={
+              <ListSearchSettingsDropdown
+                extraContent={spec.searchSettingsContent}
+                compactLayout={{
+                  enabled: searchCompactLayout,
+                  onChange: setSearchCompactLayout,
+                }}
               />
-            </div>
-          </div>
-          <TemplateListContent
-            showInitialLoading={showInitialLoading}
-            showError={showError}
-            showPartial={showPartial}
-            showEmpty={showEmpty}
-            errorMessage={(error as { message?: string } | null)?.message}
-            partialMessage={
-              (error as { message?: string } | null)?.message ??
-              (response as { partialMessage?: string } | null)?.partialMessage
             }
-            onRetry={() => {
-              void load()
+            onSubmit={(values) => {
+              pendingLoadMinimumMsRef.current = EXPLICIT_LIST_LOADING_MIN_DURATION_MS
+              onSubmitFilters(values)
+              resetPage()
             }}
-            onReloadPartial={() => {
-              void load()
-            }}
-            onResetEmpty={handleResetAll}
-            copy={spec.stateCopy}
-            tableNode={tableNode}
+            onValuesChange={onValuesChangeFilters}
+            onReset={handleResetAll}
+          />
+        ) : null
+      }
+    >
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        {resolvedCardTitle ? <Typography.Text strong>{resolvedCardTitle}</Typography.Text> : null}
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+          {visibleCreateAction ? (
+            <Button
+              type="primary"
+              icon={visibleCreateAction.icon}
+              onClick={() => openFormPage('add')}
+            >
+              {visibleCreateAction.label}
+            </Button>
+          ) : null}
+
+          {toolbarExtra}
+
+          <ListToolbarActions
+            tableSize={tableSize}
+            densityItems={spec.densityItems}
+            onTableSizeChange={setTableSize}
+            onClearColumnSort={clearColumnOrder}
+            clearColumnSortDisabled={!hasCustomColumnOrder}
+            reloadLoading={loading}
+            showLeadingDivider={hasToolbarLeadingActions}
+            onReload={() =>
+              void load({
+                showSuccess: true,
+                minimumLoadingMs: EXPLICIT_LIST_LOADING_MIN_DURATION_MS,
+              })
+            }
+            columnSettingOptions={buildListToolbarColumnSettingOptions(orderedColumns)}
+            selectedColumnKeys={selectedColumnKeys}
+            onSelectedColumnKeysChange={setSelectedColumnKeys}
+            onColumnSettingOrderChange={setColumnOrder}
           />
         </div>
-      </Card>
-
-      {spec.renderAfterContent ?? null}
-    </div>
+      </div>
+      <TemplateListContent
+        showInitialLoading={showInitialLoading}
+        showError={showError}
+        showPartial={showPartial}
+        showEmpty={showEmpty}
+        errorMessage={errorMessage}
+        partialMessage={
+          errorMessage ?? (response as { partialMessage?: string } | null)?.partialMessage
+        }
+        onRetry={() => {
+          void load()
+        }}
+        onReloadPartial={() => {
+          void load()
+        }}
+        onResetEmpty={handleResetAll}
+        copy={spec.stateCopy}
+        tableNode={tableNode}
+      />
+    </StandardListPageLayout>
   )
 }

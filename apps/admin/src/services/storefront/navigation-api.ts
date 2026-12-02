@@ -29,9 +29,11 @@ export async function fetchNavigationResources(input: {
   page: number
   pageSize: number
   query: string
+  selected?: string
 }) {
   const response = await apiClient.get<{
     data: StorefrontCatalogResource[]
+    selectedResource?: StorefrontCatalogResource | null
     page: number
     pageSize: number
     total: number
@@ -43,10 +45,11 @@ export async function fetchNavigationResources(input: {
 
 export async function saveNavigationMenu(
   placement: NavigationPlacement,
-  input: NavigationMenuWriteRequest
+  input: NavigationMenuWriteRequest,
+  idempotencyKey: string
 ) {
   const response = await apiClient.put<{ data: NavigationMenuRecord }>(base(placement), input, {
-    headers: { 'Idempotency-Key': `navigation-${placement}-save-${crypto.randomUUID()}` },
+    headers: { 'Idempotency-Key': idempotencyKey },
   })
   return response.data.data
 }
@@ -54,12 +57,13 @@ export async function saveNavigationMenu(
 export async function transitionNavigationMenu(
   placement: NavigationPlacement,
   action: 'archive' | 'publish',
-  input: NavigationTransitionRequest
+  input: NavigationTransitionRequest,
+  idempotencyKey: string
 ) {
   const response = await apiClient.post<{ data: NavigationMenuRecord }>(
     `${base(placement)}/${action}`,
     input,
-    { headers: { 'Idempotency-Key': `navigation-${placement}-${action}-${crypto.randomUUID()}` } }
+    { headers: { 'Idempotency-Key': idempotencyKey } }
   )
   return response.data.data
 }

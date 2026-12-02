@@ -122,9 +122,9 @@ describe('Content editor browser recovery', () => {
       clipboardData,
     })
     fireEvent.input(paragraph, { inputType: 'insertFromPaste', target: { value: pasted } })
-    const slug = page.getByRole('textbox', { name: 'Slug' })
+    const slug = page.getByRole('textbox', { name: 'URL suffix' })
     await slug.fill('Invalid Slug')
-    fireEvent.keyDown(screen.getByLabelText('Slug'), { key: 'Enter' })
+    fireEvent.keyDown(screen.getByLabelText('URL suffix'), { key: 'Enter' })
     await page.getByRole('button', { name: 'Save' }).click()
     expect(await screen.findByText('Use lowercase URL-safe text.')).toBeTruthy()
     expect(updates).toBe(0)

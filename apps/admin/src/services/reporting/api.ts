@@ -1,4 +1,8 @@
-import { trafficReportSchema, productSalesReportSchema } from '@shoppp/contracts'
+import {
+  currencyCodeSchema,
+  trafficReportSchema,
+  productSalesReportSchema,
+} from '@shoppp/contracts'
 import type {
   TrafficQuery,
   TrafficReport,
@@ -15,6 +19,13 @@ export type ReportOrderFilters = ReportingQuery & {
   page?: number
   pageSize?: number
   query?: string
+}
+
+export const fetchReportingDefaultCurrency = async (): Promise<string> => {
+  const response = await apiClient.get<{ data: { defaultCurrency: string } }>(
+    '/admin/reporting/defaults'
+  )
+  return currencyCodeSchema.parse(response.data.data.defaultCurrency)
 }
 
 export const fetchRevenueReport = async (query: ReportingQuery): Promise<RevenueReport> => {
@@ -34,17 +45,27 @@ export const fetchReportOrders = async (
   return { data: response.data.data, ...response.data.meta }
 }
 
-export const createReportExport = async (input: ReportExportRequest): Promise<ReportExport> => {
+export const createReportExport = async (
+  input: ReportExportRequest,
+  idempotencyKey: string
+): Promise<ReportExport> => {
   const response = await apiClient.post<{ data: ReportExport }>('/admin/reporting/exports', input, {
     headers: {
-      'Idempotency-Key': `report-export-${crypto.randomUUID()}`,
+      'Idempotency-Key': idempotencyKey,
     },
   })
   return response.data.data
 }
 
+export const fetchReportExport = async (id: string): Promise<ReportExport> => {
+  const response = await apiClient.get<{ data: ReportExport }>(
+    `/admin/reporting/exports/${encodeURIComponent(id)}`
+  )
+  return response.data.data
+}
+
 export const reportExportDownloadUrl = (id: string): string =>
-  `/admin/reporting/exports/${encodeURIComponent(id)}/download`
+  apiClient.getUri({ url: `/admin/reporting/exports/${encodeURIComponent(id)}/download` })
 
 export const fetchTrafficReport = async (query: TrafficQuery): Promise<TrafficReport> => {
   const response = await apiClient.get<{ data: TrafficReport }>('/admin/reporting/traffic', {

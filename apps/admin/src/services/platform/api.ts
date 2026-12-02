@@ -9,6 +9,7 @@ import type {
   SetupGuideDestinations,
   SetupGuideSummary,
   PrivacyRequest,
+  PrivacyRequestListQuery,
   CreatePrivacyRequest,
   CreatePolicyRequest,
   PolicyAuthority,
@@ -173,18 +174,21 @@ export const fetchAuditEvents = async (
   return { data: response.data.data, nextCursor: response.data.meta.nextCursor }
 }
 
-export const fetchPrivacyRequests = async (): Promise<PrivacyRequest[]> => {
-  const response = await apiClient.get<{ data: PrivacyRequest[] }>('/admin/privacy/requests')
-  return response.data.data
+export const fetchPrivacyRequests = async (params: Partial<PrivacyRequestListQuery>) => {
+  const { data } = await apiClient.get<{ data: PrivacyRequest[]; meta?: { total?: number } }>(
+    '/admin/privacy/requests', { params }
+  )
+  return { data: data.data, total: data.meta?.total ?? data.data.length }
 }
 
 export const createPrivacyRequest = async (
-  input: CreatePrivacyRequest
+  input: CreatePrivacyRequest,
+  idempotencyKey: string
 ): Promise<PrivacyRequest> => {
   const response = await apiClient.post<{ data: PrivacyRequest }>(
     '/admin/privacy/requests',
     input,
-    { headers: { 'Idempotency-Key': `privacy-request-${crypto.randomUUID()}` } }
+    { headers: { 'Idempotency-Key': idempotencyKey } }
   )
   return response.data.data
 }

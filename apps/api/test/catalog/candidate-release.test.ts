@@ -1984,6 +1984,72 @@ describe("private candidate builder integration", () => {
     });
   });
 
+  test("freezes the published article's Markdown beside literal legacy sections", async () => {
+    const app = appFor();
+    const body = [
+      { id: "section.legacy", kind: "paragraph", text: "Keep **literal** copy." },
+      { id: "section.care", kind: "markdown", text: "## Care\n\n- **Wash** gently\n- _Dry_ flat" },
+    ];
+    const input = {
+      body,
+      coverAssetId: null,
+      seo: { title: "Care guide", description: "" },
+      slug: "care-guide",
+      title: "Care guide",
+      summary: "",
+    };
+    const write = (path: string, value: unknown, method = "POST") =>
+      app.fetch(adminRequest(path, { body: JSON.stringify(value), method }), env);
+    const created = await write("/admin/content/articles", input);
+    expect(created.status, await created.clone().text()).toBe(201);
+    const { data: article } = await created.json<{ data: { id: string; body: unknown } }>();
+    expect(article.body).toEqual(body);
+    const articlePath = `/admin/content/articles/${article.id}`;
+    expect(
+      (
+        await write(articlePath + "/publish", {
+          confirm: true,
+          expectedVersion: 1,
+          reason: "Publish care guide",
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await write(
+          articlePath,
+          { ...input, expectedVersion: 1, body: [{ ...body[1], text: "**Draft** revision." }] },
+          "PUT",
+        )
+      ).status,
+    ).toBe(200);
+    const frozen = await write("/admin/catalog/releases/preview-candidates", {
+      reason: "Freeze published Markdown",
+    });
+    expect(frozen.status, await frozen.clone().text()).toBe(201);
+    const {
+      data: { id },
+    } = await frozen.json<{ data: { id: string } }>();
+    const detail = await app.fetch(
+      adminRequest(`/admin/catalog/releases/preview-candidates/${id}`),
+      env,
+    );
+    expect(await detail.json()).toMatchObject({
+      data: {
+        manifest: {
+          content: expect.arrayContaining([
+            expect.objectContaining({
+              kind: "article",
+              id: article.id,
+              version: 1,
+              payload: expect.objectContaining({ sections: body }),
+            }),
+          ]),
+        },
+      },
+    });
+  });
+
   test("carries exact text, section, link, and media ceilings from save into a real candidate", async () => {
     const app = appFor();
     const media = await env.DB.prepare(

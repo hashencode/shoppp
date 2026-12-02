@@ -74,10 +74,12 @@ describe('Revenue reporting locale in a native browser', () => {
         await expect.element(page.getByText(description!, { exact: true })).toBeVisible()
         const button = document.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!
         const header = button.closest('th')!
-        assertWithinViewport(button)
-        assertWithinViewport(
-          document.querySelector('.ant-tooltip:not(.ant-tooltip-hidden) [role="tooltip"]')!
-        )
+        await waitFor(() => {
+          assertWithinViewport(button)
+          assertWithinViewport(
+            document.querySelector('.ant-tooltip:not(.ant-tooltip-hidden) [role="tooltip"]')!
+          )
+        })
         expect(header.scrollWidth).toBeLessThanOrEqual(header.clientWidth + 1)
         const label = button.parentElement!.querySelector('span')!
         expect(button.getBoundingClientRect().left).toBeGreaterThanOrEqual(
@@ -150,7 +152,7 @@ describe('Revenue reporting locale in a native browser', () => {
         .toBeVisible()
       expect(document.body.textContent).toContain('2026-09-03 00:00')
       expect(document.body.textContent).toContain('2026-09-03 23:30')
-      expect(document.querySelector<HTMLInputElement>('input[type="date"]')?.value).toBe(
+      expect(document.querySelector<HTMLInputElement>('.ant-picker-range input')?.value).toBe(
         '2026-09-01'
       )
       await switchBrowserLocale()

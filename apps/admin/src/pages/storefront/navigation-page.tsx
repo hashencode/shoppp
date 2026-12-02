@@ -1,21 +1,11 @@
-import type { NavigationMenu, NavigationMenuItemInput } from '@shoppp/contracts'
-import {
-  Alert,
-  App,
-  Button,
-  Card,
-  Divider,
-  Empty,
-  Form,
-  Input,
-  Modal,
-  Select,
-  Space,
-  Tag,
-  Typography,
-  theme,
-} from 'antd'
-import React, { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
+import type {
+  NavigationMenu,
+  NavigationMenuItemInput,
+  NavigationMenuWriteRequest,
+  NavigationTransitionRequest,
+} from '@shoppp/contracts'
+import { Alert, App, Button, Card, Form, Input, Modal, Select, Space, Tag, Typography } from 'antd'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 
 import { hasPermission } from '../../infrastructure/auth/permissions'
 import { useAuth } from '../../infrastructure/auth/use-auth'
@@ -147,7 +137,6 @@ export const MenuEditor = ({
 }) => {
   const { message } = App.useApp()
   const { t } = useI18n()
-  const { token } = theme.useToken()
   const { permissions, role } = useAuth()
   const canWrite = hasPermission(role, 'navigation.write', permissions)
   const canPublish = hasPermission(role, 'navigation.publish', permissions)
@@ -170,10 +159,11 @@ export const MenuEditor = ({
   const [transitionOpen, setTransitionOpen] = useState(false)
   const [transitionForm] = Form.useForm<{ reason: string }>()
   const [transitionError, setTransitionError] = useState<ApiError | null>(null)
-  const [draftNote, setDraftNote] = useState('')
   const [loading, setLoading] = useState(true)
+  const [loaded, setLoaded] = useState(false)
   const [saving, setSaving] = useState(false)
   const mutationLock = useRef(false)
+  const writeAttempt = useRef<{ request: string; key: string } | null>(null)
   const [error, setError] = useState<ApiError | null>(null)
   const isDirty = JSON.stringify(items) !== JSON.stringify(record?.items ?? [])
   const itemActionRef = useRef<HTMLButtonElement>(null)
@@ -185,6 +175,7 @@ export const MenuEditor = ({
     try {
       const next = await fetchNavigationMenu(placement)
       setRecord(next)
+      setLoaded(true)
       setItems(next?.items ?? emptyMenu())
       setSelectedId(next?.items[0]?.id ?? null)
       setExpandedKeys(
@@ -203,8 +194,8 @@ export const MenuEditor = ({
   }, [load])
 
   useEffect(() => {
-    onStatusChange?.(placement, record?.status ?? 'unsaved')
-  }, [onStatusChange, placement, record?.status])
+    if (loaded) onStatusChange?.(placement, record?.status ?? 'unsaved')
+  }, [loaded, onStatusChange, placement, record?.status])
 
   const move = (id: string, action: NavigationMove) => {
     if (!canWrite || saving) return
@@ -244,8 +235,40 @@ export const MenuEditor = ({
     setExpandedKeys(
       record?.items.filter((item) => item.parentId === null).map((item) => item.id) ?? []
     )
-    setDraftNote('')
     setError(null)
+  }
+
+  const write = async (
+    operation:
+      | { action: 'save'; input: NavigationMenuWriteRequest }
+      | { action: Transition['action']; input: NavigationTransitionRequest }
+  ) => {
+    const request = JSON.stringify([placement, operation.action, operation.input])
+    if (writeAttempt.current?.request !== request) {
+      writeAttempt.current = {
+        request,
+        key: `navigation-${placement}-${operation.action}-${crypto.randomUUID()}`,
+      }
+    }
+    const { key } = writeAttempt.current
+    try {
+      const saved =
+        operation.action === 'save'
+          ? await saveNavigationMenu(placement, operation.input, key)
+          : await transitionNavigationMenu(placement, operation.action, operation.input, key)
+      writeAttempt.current = null
+      return saved
+    } catch (cause) {
+      const error = normalizeApiError(cause)
+      if (
+        error.status &&
+        error.status < 500 &&
+        error.code !== 'idempotency_in_progress' &&
+        error.code !== 'idempotency_unavailable'
+      )
+        writeAttempt.current = null
+      throw error
+    }
   }
 
   const persist = async () => {
@@ -254,10 +277,9 @@ export const MenuEditor = ({
     setSaving(true)
     setError(null)
     try {
-      const next = await saveNavigationMenu(placement, {
-        ...(record ? { expectedVersion: record.version } : {}),
-        items,
-        reason: draftNote,
+      const next = await write({
+        action: 'save',
+        input: { ...(record ? { expectedVersion: record.version } : {}), items, reason: '' },
       })
       setRecord(next)
       setItems(next.items)
@@ -278,7 +300,6 @@ export const MenuEditor = ({
           : undefined)
       setSelectedId(savedSelection?.id ?? next.items[0]?.id ?? null)
       setExpandedKeys(next.items.filter((item) => item.parentId === null).map((item) => item.id))
-      setDraftNote('')
       void message.success(t('Navigation draft saved'))
     } catch (cause) {
       setError(normalizeApiError(cause))
@@ -309,10 +330,9 @@ export const MenuEditor = ({
     setSaving(true)
     setTransitionError(null)
     try {
-      const next = await transitionNavigationMenu(placement, pendingTransition.action, {
-        confirm: true,
-        expectedVersion: pendingTransition.version,
-        reason: reason.trim(),
+      const next = await write({
+        action: pendingTransition.action,
+        input: { confirm: true, expectedVersion: pendingTransition.version, reason: reason.trim() },
       })
       setRecord(next)
       setItems(next.items)
@@ -350,7 +370,7 @@ export const MenuEditor = ({
   }
 
   if (loading) return <Alert className="m-6" type="info" title={t('Loading Navigation menu…')} />
-  if (error && !record && items.length === 0) {
+  if (error && !loaded) {
     return (
       <Alert
         className="m-6"
@@ -364,6 +384,51 @@ export const MenuEditor = ({
   const item = items.find((candidate) => candidate.id === selectedId)
   const parent = items.find((candidate) => candidate.id === item?.parentId)
 
+  const publishingDetails = (record || (isDirty && canPublish)) && (
+    <div className={item ? 'space-y-3' : 'px-6 pb-6 space-y-3'}>
+      {isDirty && canPublish ? (
+        <Typography.Paragraph type="secondary">
+          {t('Save this draft before publishing or archiving.')}
+        </Typography.Paragraph>
+      ) : null}
+      {record ? (
+        <details>
+          <summary>{t('Menu publishing details')}</summary>
+          <Space wrap className="mt-2">
+            <Tag>{t('Saved v{version}', { version: record.version })}</Tag>
+            <Tag>
+              {t(
+                record.inclusion.candidate
+                  ? 'Used in a storefront preview'
+                  : record.inclusion.candidateStale
+                    ? 'A storefront preview uses an earlier menu'
+                    : 'Not yet used in a storefront preview'
+              )}
+            </Tag>
+            {record.inclusion.live ? (
+              <span>{t('This version was included in a deployed storefront version.')}</span>
+            ) : record.inclusion.liveStale ? (
+              <span>{t('A deployed storefront version used an earlier source version.')}</span>
+            ) : null}
+          </Space>
+        </details>
+      ) : null}
+      {record?.inclusion.staleCauses.length ? (
+        <Space wrap>
+          {record.inclusion.staleCauses.map((cause) => (
+            <Tag key={cause} color="error">
+              {t('Review the destination for “{item}”.', {
+                item:
+                  record.items.find((entry) => 'target:' + entry.id === cause)?.label ||
+                  t('Untitled item'),
+              })}
+            </Tag>
+          ))}
+        </Space>
+      ) : null}
+    </div>
+  )
+
   return (
     <>
       <div className={`${FORM_CARD_BODY_WIDTH_CLASS_NAME.wide} navigation-workspace`}>
@@ -371,10 +436,7 @@ export const MenuEditor = ({
         {error ? (
           <Alert className="mb-6" type="error" showIcon title={localizeApiError(error, t)} />
         ) : null}
-        <div
-          className="navigation-layout-container"
-          style={{ '--navigation-divider-color': token.colorBorderSecondary } as CSSProperties}
-        >
+        <div className="navigation-layout-container">
           <div className="navigation-layout">
             <NavigationTree
               items={items}
@@ -396,21 +458,19 @@ export const MenuEditor = ({
                 if (parentId) setExpandedKeys((current) => [...new Set([...current, parentId])])
               }}
             />
-            <section className="navigation-editor space-y-4">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="space-y-1">
-                  <Typography.Title level={5} className="!mb-0">
-                    {t('Edit menu item')}
-                  </Typography.Title>
-                  {item ? (
+            {item && (
+              <section className="navigation-editor space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="space-y-1">
+                    <Typography.Title level={5} className="!mb-0">
+                      {t('Edit menu item')}
+                    </Typography.Title>
                     <Typography.Text type="secondary">
                       {parent ? (parent.label || t('Untitled item')) + ' / ' : ''}
                       {item.label || t('Untitled item')}
                     </Typography.Text>
-                  ) : null}
+                  </div>
                 </div>
-              </div>
-              {item ? (
                 <Form key={item.id} layout="vertical" disabled={!canWrite || saving}>
                   <Form.Item label={t('Item label')}>
                     <Input
@@ -444,7 +504,7 @@ export const MenuEditor = ({
                                 : {
                                     kind,
                                     reference: {
-                                      id: resourceKinds[0] + '.placeholder',
+                                      id: '',
                                       kind: resourceKinds[0],
                                     } as never,
                                   },
@@ -495,7 +555,7 @@ export const MenuEditor = ({
                             update(item.id, {
                               target: {
                                 kind: 'internal',
-                                reference: { id: kind + '.placeholder', kind } as never,
+                                reference: { id: '', kind } as never,
                               },
                             })
                           }
@@ -518,18 +578,12 @@ export const MenuEditor = ({
                                     kind: 'internal',
                                     reference: {
                                       ...reference,
-                                      id: id ?? reference.kind + '.placeholder',
+                                      id: id ?? '',
                                     } as never,
                                   },
                                 })
                             }}
-                            selected={{
-                              id: item.target.reference.id,
-                              kind: item.target.reference.kind,
-                              name: item.target.reference.id,
-                              path: item.target.reference.id,
-                            }}
-                            value={item.target.reference.id}
+                            value={item.target.reference.id || undefined}
                           />
                         ) : (
                           <Alert
@@ -542,70 +596,12 @@ export const MenuEditor = ({
                     </>
                   )}
                 </Form>
-              ) : (
-                <Empty
-                  image={Empty.PRESENTED_IMAGE_SIMPLE}
-                  description={t('Select a menu item to edit its details.')}
-                />
-              )}
-              {canWrite || canPublish ? <Divider /> : null}
-              <Form layout="vertical">
-                {canWrite ? (
-                  <Form.Item label={t('Notes (optional)')}>
-                    <Input.TextArea
-                      aria-label={t('Notes (optional)')}
-                      rows={2}
-                      disabled={saving}
-                      value={draftNote}
-                      maxLength={500}
-                      onChange={(event) => setDraftNote(event.target.value)}
-                    />
-                  </Form.Item>
-                ) : null}
-              </Form>
-              {isDirty && canPublish ? (
-                <Typography.Paragraph type="secondary">
-                  {t('Save this draft before publishing or archiving.')}
-                </Typography.Paragraph>
-              ) : null}
-              {record ? (
-                <details>
-                  <summary>{t('Navigation version details')}</summary>
-                  <Space wrap className="mt-2">
-                    <Tag>{t('Saved v{version}', { version: record.version })}</Tag>
-                    <Tag>
-                      {t(
-                        record.inclusion.candidate
-                          ? 'Candidate included'
-                          : record.inclusion.candidateStale
-                            ? 'Candidate stale: menu order or targets changed'
-                            : 'Not in candidate'
-                      )}
-                    </Tag>
-                    {record.inclusion.live ? (
-                      <span>
-                        {t('This version was included in a deployed storefront version.')}
-                      </span>
-                    ) : record.inclusion.liveStale ? (
-                      <span>
-                        {t('A deployed storefront version used an earlier source version.')}
-                      </span>
-                    ) : null}
-                  </Space>
-                </details>
-              ) : null}
-              {record?.inclusion.staleCauses.length ? (
-                <Space wrap>
-                  {record.inclusion.staleCauses.map((cause) => (
-                    <Tag key={cause} color="error">
-                      {t('Target stale: {item}', { item: cause.slice('target:'.length) })}
-                    </Tag>
-                  ))}
-                </Space>
-              ) : null}
-            </section>
+                {publishingDetails}
+              </section>
+            )}
           </div>
         </div>
+        {!item && publishingDetails}
       </div>
       {canWrite || (canPublish && record && record.status !== 'archived') ? (
         <FixedPageToolbar>
@@ -703,17 +699,19 @@ export const MenuEditor = ({
 
 export const NavigationPage = () => {
   const { t } = useI18n()
-  const [activePlacement, setActivePlacement] = useState<NavigationPlacement>('header')
-  const [visitedPlacements, setVisitedPlacements] = useState<NavigationPlacement[]>(['header'])
-  const [statuses, setStatuses] = useState<Record<NavigationPlacement, MenuStatus>>({
-    header: 'unsaved',
-    footer: 'unsaved',
-  })
+  const [activePlacement, setActivePlacement] = useState<NavigationPlacement>(() =>
+    new URLSearchParams(window.location.search).get('placement') === 'footer' ? 'footer' : 'header'
+  )
+  const [visitedPlacements, setVisitedPlacements] = useState<NavigationPlacement[]>([
+    activePlacement,
+  ])
+  const [statuses, setStatuses] = useState<Partial<Record<NavigationPlacement, MenuStatus>>>({})
   const onStatusChange = useCallback((placement: NavigationPlacement, status: MenuStatus) => {
     setStatuses((current) =>
       current[placement] === status ? current : { ...current, [placement]: status }
     )
   }, [])
+  const status = statuses[activePlacement]
   return (
     <CustomPageRecipe title={t('Navigation menus')}>
       <Card
@@ -731,7 +729,7 @@ export const NavigationPage = () => {
             current.includes(placement) ? current : [...current, placement]
           )
         }}
-        tabBarExtraContent={<MenuStatusTag status={statuses[activePlacement]} />}
+        tabBarExtraContent={status && <MenuStatusTag status={status} />}
       >
         {visitedPlacements.map((placement) => (
           <div key={placement} hidden={placement !== activePlacement}>

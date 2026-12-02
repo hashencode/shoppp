@@ -18,7 +18,7 @@ export const AnalysisReportCard = (props: CardProps) => (
   <Card
     {...props}
     variant="borderless"
-    className="[&_.ant-card-head]:border-b [&_.ant-card-head]:border-[var(--border-muted)] max-lg:[&_.ant-tabs-nav]:flex-wrap max-lg:[&_.ant-tabs-extra-content]:w-full max-lg:[&_.ant-tabs-extra-content]:pb-3"
+    className="[&_.ant-card-head]:border-b [&_.ant-card-head]:border-[var(--border-muted)] max-sm:[&_.ant-card-head]:!px-3 max-sm:[&_.ant-card-body]:!px-3"
   />
 )
 
@@ -55,22 +55,36 @@ export const AnalysisChart = ({
   const area = kind === 'area'
   const color = area ? token.colorInfo : token.colorPrimary
   return (
-    <div {...(label ? { role: 'img', 'aria-label': label } : {})}>
+    <div
+      {...(label ? { role: 'img', 'aria-label': label } : {})}
+      className={mini ? undefined : 'overflow-x-auto'}
+    >
       <ReactECharts
         notMerge
         opts={{ renderer: 'svg' }}
         theme={resolvedTheme === 'dark' ? 'dark' : undefined}
-        style={{ height: mini ? 46 : 300 }}
+        // Leave room for distinct daily bars when a long range exceeds the report column.
+        style={{ height: mini ? 46 : 300, minWidth: mini ? undefined : series.length * 4 }}
         option={{
           backgroundColor: 'transparent',
           animation: false,
           textStyle: { color: token.colorTextSecondary },
-          tooltip: { trigger: 'axis', ...(format ? { valueFormatter: format } : {}) },
+          tooltip: {
+            trigger: 'axis',
+            confine: !mini,
+            ...(format ? { valueFormatter: format } : {}),
+          },
           xAxis: {
             type: 'category',
             show: !mini,
             boundaryGap: !area,
             data: series.map((item) => item.date),
+            axisLabel: {
+              alignMinLabel: 'left',
+              alignMaxLabel: 'right',
+              showMaxLabel: true,
+              hideOverlap: true,
+            },
             axisLine: { lineStyle: { color: token.colorBorderSecondary } },
             axisTick: { show: false },
           },
@@ -90,7 +104,9 @@ export const AnalysisChart = ({
               lineStyle: { color, width: 2 },
               ...(area
                 ? { areaStyle: { color: token.colorInfoBg } }
-                : { barWidth: mini ? '55%' : 26 }),
+                : mini
+                  ? { barWidth: '55%' }
+                  : { barMaxWidth: 26 }),
               itemStyle: { color, ...(!mini ? { borderRadius: [6, 6, 0, 0] } : {}) },
             },
           ],

@@ -692,7 +692,8 @@ describe('PoliciesPage', () => {
     )
     fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'New privacy policy' } })
     fireEvent.change(screen.getByLabelText('URL suffix'), { target: { value: 'privacy' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Add Paragraph' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add block' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Paragraph' }))
     fireEvent.change(screen.getByRole('textbox', { name: 'Paragraph 1' }), {
       target: { value: 'Reviewed privacy text.' },
     })

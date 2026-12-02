@@ -1041,7 +1041,7 @@ function releasedContentViewModel(
   if (!record || (record.kind !== "article" && record.kind !== "page")) return undefined;
   const sections: unknown[] = [];
   for (const section of record.payload.sections) {
-    if (section.kind === "heading" || section.kind === "paragraph") {
+    if (section.kind === "heading" || section.kind === "paragraph" || section.kind === "markdown") {
       sections.push(section);
       continue;
     }

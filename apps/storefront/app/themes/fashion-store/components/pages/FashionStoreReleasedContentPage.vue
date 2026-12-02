@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ArticleMarkdown } from "../../../../theme-engine/article-markdown";
 import type { PresentationViewModel } from "../../../../theme-engine/view-models";
 import FashionStoreShell from "../shared/FashionStoreShell.vue";
 import type { ThemeAssetResolver } from "../../../../theme-engine/assets";
@@ -27,6 +28,7 @@ defineProps<{
             <h2 v-if="section.kind === 'heading' && section.level === 2">{{ section.text }}</h2>
             <h3 v-else-if="section.kind === 'heading'">{{ section.text }}</h3>
             <p v-else-if="section.kind === 'paragraph'">{{ section.text }}</p>
+            <ArticleMarkdown v-else-if="section.kind === 'markdown'" :text="section.text" />
             <figure v-else-if="section.kind === 'image'">
               <img
                 :alt="section.alt"
@@ -81,6 +83,23 @@ defineProps<{
 .released-content__body p {
   line-height: 1.75;
   white-space: pre-wrap;
+}
+.released-content__body :deep(.released-content__markdown) {
+  display: grid;
+  gap: 1.25rem;
+}
+.released-content__body :deep(.released-content__markdown p) {
+  margin: 0;
+  line-height: 1.75;
+  white-space: pre-wrap;
+}
+.released-content__body :deep(.released-content__markdown ul) {
+  padding-inline-start: 1.5em;
+  list-style: disc;
+}
+.released-content__body :deep(.released-content__markdown ol) {
+  padding-inline-start: 1.5em;
+  list-style: decimal;
 }
 .released-content__body img {
   display: block;

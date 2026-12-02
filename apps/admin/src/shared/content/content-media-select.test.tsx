@@ -139,6 +139,23 @@ describe('ContentMediaSelect', () => {
     expect(pages).toEqual(['1', '2'])
   })
 
+  it('resolves an existing content image by name even outside the first page', async () => {
+    server.use(
+      http.get('*/admin/content/media', ({ request }) => {
+        const selected = new URL(request.url).searchParams.get('selected')
+        return HttpResponse.json({
+          data:
+            selected === 'media.older'
+              ? [{ id: selected, alt: 'Linen detail', productName: 'Studio shirt' }]
+              : [],
+        })
+      })
+    )
+    renderInLocale(<ContentMediaSelect value="media.older" disabled />, 'en-US')
+    expect(screen.queryByText('media.older')).toBeNull()
+    expect(await screen.findByText('Studio shirt · Linen detail')).toBeTruthy()
+  })
+
   for (const [source, path] of [
     ['identity', '/admin/settings/store-identity/media'],
     ['collection', '/admin/catalog/collections/media'],

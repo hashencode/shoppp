@@ -15,13 +15,14 @@ export const FormPageHeader = ({ title, onBack }: FormPageHeaderProps) => {
   const { t } = useI18n()
   return (
     <div className="flex items-center gap-2">
-      <ArrowLeft
-        className="ax-breadcrumb__back-icon cursor-pointer"
-        size={24}
-        strokeWidth={2}
+      <button
+        type="button"
+        className="inline-flex shrink-0 cursor-pointer"
         onClick={onBack}
         aria-label={t('Back')}
-      />
+      >
+        <ArrowLeft className="ax-breadcrumb__back-icon" size={24} strokeWidth={2} aria-hidden />
+      </button>
       <Space size={0}>
         <Typography.Title level={4} className="!mb-0">
           {title}

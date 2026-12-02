@@ -227,7 +227,7 @@ A3 以 `codex-admin-quick-start@f2a9698` 的已提交内容为准。下表列出
 | `components/draggable-table.tsx` | 拖拽手柄按当前语言命名；同步父组件的新数据，并保留连续拖拽顺序，符合本仓 React Hooks 检查。 |
 | `components/file-picker.browser.test.tsx`、`components/file-picker.test.tsx`、`components/file-picker.tsx` | 原始文件选择与出错后即时切换语言 |
 | `components/file-preview-pdf-compat.browser.test.tsx`、`components/file-preview-pdf-content.tsx`、`components/file-preview-pdf-load-error.test.tsx`、`components/file-preview-video-load-error.test.tsx`、`components/file-preview.browser.test.tsx`、`components/file-preview.test.tsx`、`components/file-preview.tsx` | 本地反馈上下文、中英文媒体提示与 PDF 框架的文件标题 |
-| `components/form-page-header.tsx`、`components/form-submit-toolbar.tsx`、`components/list-search-settings-dropdown.tsx`、`components/list-toolbar-actions.tsx`、`components/route-error-boundary.tsx` | 后台语言、按钮与无障碍名称 |
+| `components/form-page-header.tsx`、`components/form-submit-toolbar.tsx`、`components/list-search-settings-dropdown.tsx`、`components/list-toolbar-actions.tsx`、`components/route-error-boundary.tsx` | 后台语言、按钮与无障碍名称；搜索设置可承载已注册的次要筛选项 |
 | `components/list-excel-actions.tsx` | 导入导出及上传触发器使用当前语言 |
 | `components/permission-guard.tsx` | 服务端会话权限及本地禁止访问页 |
 | `components/query-state-block.tsx` | 按中英文恢复动作区分主次按钮 |
@@ -248,18 +248,19 @@ A3 以 `codex-admin-quick-start@f2a9698` 的已提交内容为准。下表列出
 | `template-kit/list/template-list-content.test.tsx`、`template-kit/list/template-list-content.tsx`、`template-kit/list/template-list-filter-form.test.tsx`、`template-kit/list/template-list-filter-form.tsx` | 列表状态、筛选、重试与远程选择的本地化 |
 | `template-kit/list/use-template-list-controller.loop.test.tsx`、`template-kit/recipes/modal-list-page-recipe.test.tsx` | 使用本地 App 反馈上下文 |
 | `template-kit/list/use-template-list-controller.test.tsx`、`template-kit/list/use-template-list-controller.ts` | 同查询刷新失败保留旧行，查询变化清除旧行 |
-| `template-kit/recipes/crud-form-drawer-recipe.browser.test.tsx`、`template-kit/recipes/crud-form-drawer-recipe.test.tsx`、`template-kit/recipes/crud-form-drawer-recipe.tsx` | 抽屉内保留业务草稿，按当前语言显示 ApiError 和操作确认 |
+| `template-kit/recipes/crud-form-drawer-recipe.browser.test.tsx`、`template-kit/recipes/crud-form-drawer-recipe.test.tsx`、`template-kit/recipes/crud-form-drawer-recipe.tsx` | 抽屉内保留业务草稿，按当前语言显示 ApiError、操作确认与业务提交按钮 |
 | `template-kit/recipes/crud-form-save-refresh-regression.test.tsx` | 跨组件保存与重新读取，按本机会话、错误及结果反馈验收 |
 | `template-kit/recipes/custom-page-recipe.test.tsx` | 不同页面状态下共享标题唯一 |
-| `template-kit/recipes/modal-list-page-recipe.tsx`、`template-kit/recipes/standard-list-page-recipe.test.tsx`、`template-kit/recipes/standard-list-page-recipe.tsx` | 业务筛选与内嵌工具、权限、分页和重读失败状态 |
-| `template-kit/specs/crud-form-drawer-spec.ts` | 保留后端结构化 ApiError |
-| `template-kit/specs/standard-list-page-spec.ts` | 已应用筛选、只读列表与自定义表单导航 |
+| `template-kit/recipes/modal-list-page-recipe.tsx`、`template-kit/recipes/standard-list-page-recipe.test.tsx`、`template-kit/recipes/standard-list-page-recipe.tsx` | 业务筛选、内嵌工具、权限、分页及本地化读取错误；员工双列表与操作记录的游标分页共用标准卡片、筛选区和标题 |
+| `template-kit/specs/crud-form-drawer-spec.ts` | 保留后端结构化 ApiError 与“发送邀请”等业务提交按钮文字 |
+| `template-kit/specs/standard-list-page-spec.ts` | 已应用筛选、搜索设置内的次要筛选项、按当前语言格式化错误、只读列表与自定义表单导航 |
 | `types/roles.ts` | 后台角色由共享业务合同提供 |
 | `utils/download.test.ts` | 验证真实 Axios 错误映射及业务错误边界 |
 
 Shoppp 独有的共享代码如下（相对 `src/shared/`）：
 
-- `content/content-media-select.test.tsx`、`content/content-media-select.tsx`、`content/structured-content-editor.test.tsx`、`content/structured-content-editor.tsx`、`content/suggest-english-slug.ts`：内容区块编辑、商品媒体选择和英文网址后缀。
+- `components/form-page-header.browser.test.tsx`：验证表单页头的返回按钮可用键盘操作。
+- `content/content-link-target-select.tsx`、`content/content-link-target-select.test.tsx`、`content/content-media-select.test.tsx`、`content/content-media-select.tsx`、`content/structured-content-editor.test.tsx`、`content/structured-content-editor.tsx`、`content/suggest-english-slug.ts`：可排序的正文内容块、按名称选择链接目标和图片，以及英文网址后缀。
 - `contexts/i18n-context.test.tsx`、`contexts/i18n-context.tsx`：后台语言、持久化和语言切换。
 - `hooks/use-form-dialog.ts`：业务抽屉表单的状态。
 - `i18n/api-error.test.ts`、`i18n/api-error.ts`、`i18n/format-currency.ts`、`i18n/translations.ts`：中英文词条、错误映射和币种格式。

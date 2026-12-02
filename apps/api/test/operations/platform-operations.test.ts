@@ -223,6 +223,7 @@ describe("launch controls, audit, and operational health", () => {
     expect(first.status).toBe(200);
     expect(JSON.stringify(firstBody)).not.toContain("shopper@example.test");
     expect(firstBody.meta.nextCursor).toBeTruthy();
+    expect(firstBody.data[0]).toMatchObject({ actorDisplayName: "Platform Admin" });
 
     const second = await app.fetch(
       adminRequest(

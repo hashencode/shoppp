@@ -310,6 +310,15 @@ describe("content pages", () => {
 
     expect((await writerApp.fetch(request("/admin/content/pages"), env)).status).toBe(200);
     expect((await writerApp.fetch(request("/admin/content/media"), env)).status).toBe(200);
+    expect((await writerApp.fetch(request("/admin/content/resources?kind=page"), env)).status).toBe(200);
+    for (const path of [
+      "/admin/content/resources?kind=product",
+      "/admin/content/resources?kind=policy",
+      "/admin/settings/policies/resources?kind=page",
+      "/admin/storefront/navigation/resources?kind=page",
+    ]) {
+      expect((await writerApp.fetch(request(path), env)).status).toBe(403);
+    }
     const created = await writerApp.fetch(
       request("/admin/content/pages", { ...pageDraft, slug: "writer-page" }, "POST"),
       env,

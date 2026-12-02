@@ -10,10 +10,10 @@ export interface StorefrontBacklinkDiagnostic {
   readonly targetVersion: number;
 }
 
-export function filterStorefrontBacklinks(
-  diagnostics: readonly StorefrontBacklinkDiagnostic[],
+export function filterStorefrontBacklinks<T extends StorefrontBacklinkDiagnostic>(
+  diagnostics: readonly T[],
   permissions: readonly AdminPermission[],
-): StorefrontBacklinkDiagnostic[] {
+): T[] {
   const allowed = new Set(permissions);
   return diagnostics.filter(({ sourceDomain }) => {
     if (sourceDomain === "navigation") return allowed.has("navigation.read");
@@ -52,12 +52,11 @@ async function navigationBacklinks(
   db: D1Database,
   table:
     | "navigation_article_references"
-    | "navigation_collection_references"
     | "navigation_page_references"
     | "navigation_policy_references",
-  targetDomain: "article" | "collection" | "page" | "policy",
-  idColumn: "article_id" | "collection_id" | "page_id" | "policy_id",
-  versionColumn: "article_version" | "collection_version" | "page_version" | "policy_version",
+  targetDomain: "article" | "page" | "policy",
+  idColumn: "article_id" | "page_id" | "policy_id",
+  versionColumn: "article_version" | "page_version" | "policy_version",
   targetId: string,
   targetVersion: number,
   environment: StorefrontBacklinkDiagnostic["environment"],
@@ -192,22 +191,31 @@ async function resourceBacklinks(
   ];
 }
 
-export function findCollectionBacklinks(
+export async function findCollectionBacklinks(
   db: D1Database,
   targetId: string,
   targetVersion: number,
   environment: StorefrontBacklinkDiagnostic["environment"],
-): Promise<StorefrontBacklinkDiagnostic[]> {
-  return navigationBacklinks(
-    db,
-    "navigation_collection_references",
-    "collection",
-    "collection_id",
-    "collection_version",
-    targetId,
-    targetVersion,
-    environment,
-  );
+) {
+  const rows = await db
+    .prepare(
+      `SELECT ref.menu_id, ref.menu_version, ref.item_id, ref.environment,
+              ref.collection_id AS target_id, ref.collection_version AS target_version,
+              menu.placement, item.label
+         FROM navigation_collection_references ref
+         JOIN navigation_menu_versions menu ON menu.menu_id = ref.menu_id AND menu.version = ref.menu_version
+         JOIN navigation_items item ON item.menu_id = ref.menu_id AND item.menu_version = ref.menu_version
+                                   AND item.item_id = ref.item_id
+        WHERE ref.collection_id = ? AND ref.collection_version = ? AND ref.environment = ?
+        ORDER BY ref.menu_id, ref.menu_version, ref.item_id`,
+    )
+    .bind(targetId, targetVersion, environment)
+    .all<NavigationReferenceRow & { placement: "header" | "footer"; label: string }>();
+  return rows.results.map((row) => ({
+    ...navigationDiagnostic("collection", row),
+    placement: row.placement,
+    itemLabel: row.label,
+  }));
 }
 
 export async function findNavigationBacklinks(

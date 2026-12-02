@@ -3,6 +3,28 @@ import type { OrderTimelineEntry } from '@shoppp/contracts'
 type Translate = (message: string) => string
 type Messages = Readonly<Record<string, string>>
 
+const orderStatusMessages: Messages = {
+  pending: 'Payment pending',
+  authorized: 'Authorized',
+  paid: 'Paid',
+  failed: 'Failed',
+  canceled: 'Canceled',
+  partially_refunded: 'Partially refunded',
+  refunded: 'Refunded',
+  checkout_pending: 'Awaiting checkout',
+  confirmed: 'Confirmed',
+  processing: 'Processing',
+  completed: 'Order completed',
+  unfulfilled: 'Unfulfilled',
+  picking: 'Picking',
+  packed: 'Packed',
+  shipped: 'Shipped',
+  delivered: 'Delivered',
+}
+
+export const orderStatusLabel = (value: string, t: Translate) =>
+  translateKnown(orderStatusMessages, value, t)
+
 const kindMessages: Messages = {
   payment: 'Payment',
   order: 'Order',

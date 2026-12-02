@@ -44,7 +44,7 @@ const privacy = {
 }
 
 it.each(['shipping', 'fulfillment', 'privacy'] as const)(
-  'uses real table controls without paginating or rereading the %s list',
+  'changes density and columns without rereading the %s list',
   async (kind) => {
     const rows = Array.from({ length: 31 }, (_, index) =>
       kind === 'shipping'
@@ -59,13 +59,18 @@ it.each(['shipping', 'fulfillment', 'privacy'] as const)(
         fulfillment: '/admin/orders',
         privacy: '/admin/privacy/requests',
       }[kind]
-      if (request.method === 'get' && request.url === url)
-        return {
-          data: {
-            data: rows,
-            ...(kind === 'fulfillment' ? { meta: { page: 1, pageSize: 100, total: 31 } } : {}),
-          },
+      if (request.method === 'get' && request.url === url) {
+        if (kind === 'fulfillment' || kind === 'privacy') {
+          const { page, pageSize } = request.params
+          return {
+            data: {
+              data: rows.slice((page - 1) * pageSize, page * pageSize),
+              meta: { page, pageSize, total: rows.length },
+            },
+          }
         }
+        return { data: { data: rows } }
+      }
       throw new Error(`Unexpected request ${request.method} ${request.url}`)
     })
     renderI18nBrowser(
@@ -78,10 +83,12 @@ it.each(['shipping', 'fulfillment', 'privacy'] as const)(
           <PrivacyPage />
         )}
       </MemoryRouter>,
-      ['settings.read', 'orders.read', 'privacy.manage'],
+      ['settings.read', 'orders.read', 'orders.fulfill', 'privacy.manage'],
       'en-US'
     )
-    await screen.findByText('ROW-30')
+    if (kind === 'privacy') {
+      await waitFor(() => expect(screen.getAllByRole('button', { name: 'Details' })).toHaveLength(10))
+    } else await screen.findByText(kind === 'fulfillment' ? 'ROW-19' : 'ROW-9')
     const row = document.querySelector('.ant-table-row')!
     const originalHeight = row.getBoundingClientRect().height
     await page.getByRole('button', { name: 'Density', exact: true }).click()
@@ -94,6 +101,13 @@ it.each(['shipping', 'fulfillment', 'privacy'] as const)(
     await page.getByRole('checkbox', { name: label, exact: true }).check()
     await screen.findByRole('columnheader', { name: label })
     expect(transport.requests).toHaveLength(1)
+    if (kind === 'fulfillment') {
+      expect(transport.requests[0].params).toMatchObject({
+        queue: 'fulfillment',
+        page: 1,
+        pageSize: 20,
+      })
+    }
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth)
   }
 )

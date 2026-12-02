@@ -1,12 +1,14 @@
-import { fulfillmentStatusSchema, type AdminOrder } from '@shoppp/contracts'
+import { fulfillmentStatusSchema, paymentStatusSchema, type AdminOrder } from '@shoppp/contracts'
 import { Button, Table, Tag } from 'antd'
 import dayjs from 'dayjs'
 import React, { useMemo } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 
 import { fetchOrders, type OrderFilters } from '../../services/orders/api'
 import { useI18n } from '../../shared/contexts/i18n-context'
-import { useLocalizedApiError } from '../../shared/i18n/api-error'
+import { formatMinorCurrency } from '../../shared/i18n/format-currency'
+import { orderStatusLabel } from './order-timeline-messages'
+import { localizeApiError } from '../../shared/i18n/api-error'
 import {
   StandardListPageRecipe,
   type StandardListPageSpec,
@@ -23,9 +25,6 @@ type OrderSearchValues = {
   query?: string
 }
 
-const money = (amount: number, currency: string, locale: string) =>
-  new Intl.NumberFormat(locale, { style: 'currency', currency }).format(amount / 100)
-
 const toFilters = (values: OrderSearchValues): OrderFilters => ({
   fulfillmentStatus: values.fulfillmentStatus,
   paymentStatus: values.paymentStatus,
@@ -37,7 +36,7 @@ const buildOrderRequestFilters: StandardListPageSpec<
   OrderFilters,
   OrderListResponse,
   AdminOrder,
-  Error
+  { message: string }
 >['buildRequestFilters'] = ({ filters, current, pageSize }) => ({
   ...filters,
   page: current,
@@ -46,8 +45,9 @@ const buildOrderRequestFilters: StandardListPageSpec<
 
 export const OrderListPage = () => {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const setupGuide = searchParams.get('from') === 'setup-guide'
   const { locale, t } = useI18n()
-  const localizeError = useLocalizedApiError()
 
   const filterFields = useMemo<TemplateListFilterField<OrderSearchValues>[]>(
     () => [
@@ -58,6 +58,7 @@ export const OrderListPage = () => {
         inputProps: {
           'aria-label': t('Search orders'),
           placeholder: t('Order reference or customer email'),
+          maxLength: 160,
         },
       },
       {
@@ -69,8 +70,8 @@ export const OrderListPage = () => {
           allowClear: true,
           placeholder: t('Payment status'),
         },
-        options: ['paid', 'partially_refunded', 'refunded', 'failed'].map((value) => ({
-          label: t(value),
+        options: paymentStatusSchema.options.map((value) => ({
+          label: orderStatusLabel(value, t),
           value,
         })),
       },
@@ -83,14 +84,23 @@ export const OrderListPage = () => {
           allowClear: true,
           placeholder: t('Fulfillment status'),
         },
-        options: fulfillmentStatusSchema.options.map((value) => ({ label: t(value), value })),
+        options: fulfillmentStatusSchema.options.map((value) => ({
+          label: orderStatusLabel(value, t),
+          value,
+        })),
       },
     ],
     [t]
   )
 
   const spec = useMemo<
-    StandardListPageSpec<OrderSearchValues, OrderFilters, OrderListResponse, AdminOrder, Error>
+    StandardListPageSpec<
+      OrderSearchValues,
+      OrderFilters,
+      OrderListResponse,
+      AdminOrder,
+      { message: string }
+    >
   >(
     () => ({
       pageTitle: t('Orders'),
@@ -107,7 +117,7 @@ export const OrderListPage = () => {
       buildRequestFilters: buildOrderRequestFilters,
       request: fetchOrders,
       selectItems: (response) => response?.data ?? [],
-      mapError: (error) => new Error(localizeError(error)),
+      formatError: (error) => localizeApiError(error, t),
       filterFields,
       buildColumns: () => [
         {
@@ -118,7 +128,11 @@ export const OrderListPage = () => {
             <Button
               type="link"
               className="!px-0 font-medium"
-              onClick={() => navigate(`/orders/${order.publicReference}`)}
+              onClick={() =>
+                navigate(
+                  `/orders/${encodeURIComponent(order.publicReference)}${setupGuide ? '?from=setup-guide' : ''}`
+                )
+              }
             >
               {order.publicReference}
             </Button>
@@ -131,7 +145,7 @@ export const OrderListPage = () => {
           dataIndex: 'paymentStatus',
           width: 150,
           render: (value: string) => (
-            <Tag color={value === 'paid' ? 'success' : 'blue'}>{t(value)}</Tag>
+            <Tag color={value === 'paid' ? 'success' : 'blue'}>{orderStatusLabel(value, t)}</Tag>
           ),
         },
         {
@@ -139,7 +153,7 @@ export const OrderListPage = () => {
           title: t('Order state'),
           dataIndex: 'orderStatus',
           width: 150,
-          render: (value: string) => <Tag>{t(value)}</Tag>,
+          render: (value: string) => <Tag>{orderStatusLabel(value, t)}</Tag>,
         },
         {
           key: 'fulfillment',
@@ -147,14 +161,15 @@ export const OrderListPage = () => {
           dataIndex: 'fulfillmentStatus',
           width: 150,
           render: (value: string) => (
-            <Tag color={value === 'shipped' ? 'cyan' : 'default'}>{t(value)}</Tag>
+            <Tag color={value === 'shipped' ? 'cyan' : 'default'}>{orderStatusLabel(value, t)}</Tag>
           ),
         },
         {
           key: 'total',
           title: t('Total'),
           width: 130,
-          render: (_: unknown, order) => money(order.grandTotal, order.currency, locale),
+          render: (_: unknown, order) =>
+            formatMinorCurrency(order.grandTotal, order.currency, locale),
         },
         {
           key: 'created',
@@ -186,12 +201,14 @@ export const OrderListPage = () => {
         />
       ),
       stateCopy: {
-        errorTitle: t('List could not be loaded'),
+        loadingTitle: t('Loading orders…'),
+        errorTitle: t('Orders could not be loaded'),
+        partialTitle: t('Orders could not be refreshed'),
         emptyTitle: t('No orders match these filters.'),
         emptyDescription: t('No orders match these filters.'),
       },
     }),
-    [filterFields, locale, localizeError, navigate, t]
+    [filterFields, locale, navigate, setupGuide, t]
   )
 
   return <StandardListPageRecipe spec={spec} />

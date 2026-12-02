@@ -110,7 +110,7 @@ const hasGeneralDetails = computed(() =>
               />
               <figcaption v-if="section.caption">{{ section.caption }}</figcaption>
             </figure>
-            <p v-else>
+            <p v-else-if="section.kind === 'link'">
               <a
                 :href="section.href"
                 :rel="section.targetBehavior === 'new-window' ? 'noopener noreferrer' : undefined"

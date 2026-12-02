@@ -6,6 +6,7 @@ import {
   validateProductOptionDefinitions,
 } from "@shoppp/contracts";
 
+import { currentProductNameSql, publishedProductRevisionJoinSql } from "./product-display";
 import type { ApiEnvironment } from "../http/context";
 import { ApiError } from "../http/errors";
 import { prepareConditionalAuditEvent, recordAuditEvent } from "../iam/audit";
@@ -43,15 +44,14 @@ export async function listProducts(context: CatalogContext) {
   );
   const where: string[] = [];
   const bindings: unknown[] = [];
-  const name = "COALESCE(json_extract(revision.content_json, '$.name'), p.name)";
-  const source = `FROM products p
-    LEFT JOIN product_revisions revision ON revision.id = (
-      SELECT r.id FROM product_revisions r
-       WHERE p.status = 'published' AND r.product_id = p.id AND r.status = 'published'
-       ORDER BY r.published_at DESC, r.id DESC LIMIT 1
-    )`;
+  const source = `FROM products p ${publishedProductRevisionJoinSql}`;
+  const id = context.req.query("id");
+  if (id !== undefined) {
+    where.push("p.id = ?");
+    bindings.push(id);
+  }
   if (query) {
-    where.push(`(${name} LIKE ? OR p.slug LIKE ?)`);
+    where.push(`(${currentProductNameSql} LIKE ? OR p.slug LIKE ?)`);
     bindings.push(`%${query}%`, `%${query}%`);
   }
   if (status) {
@@ -65,7 +65,7 @@ export async function listProducts(context: CatalogContext) {
     .bind(...bindings)
     .first<{ total: number }>();
   const rows = await context.env.DB.prepare(
-    `SELECT p.id, p.slug, ${name} AS name, p.status, p.scheduled_at, p.updated_at, p.version,
+    `SELECT p.id, p.slug, ${currentProductNameSql} AS name, p.status, p.scheduled_at, p.updated_at, p.version,
             CASE WHEN revision.id IS NULL THEN (
               SELECT pm.r2_key FROM product_media_assets a
               JOIN product_media pm ON pm.id = a.id AND pm.product_id = a.product_id

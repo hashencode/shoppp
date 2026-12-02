@@ -90,6 +90,11 @@ const renderPage = (permissions: readonly AdminPermission[]) =>
     </AuthTestProvider>
   )
 
+const openTimeZone = async () => {
+  fireEvent.click(screen.getByRole('button', { name: 'Search settings' }))
+  return screen.findByRole('combobox', { name: 'Report time zone' })
+}
+
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
 afterEach(() => {
   exportBody = undefined
@@ -143,7 +148,7 @@ describe('OrderReportPage', () => {
     expect(screen.getByText('$20.00')).toBeTruthy()
     expect(screen.queryByText(/Reporting basis:/)).toBeNull()
     expect(screen.getByRole('combobox', { name: 'Report currency' })).toBeTruthy()
-    expect(screen.getByRole('combobox', { name: 'Report time zone' })).toBeTruthy()
+    expect(await openTimeZone()).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Export CSV' })).toBeNull()
     expect(
       screen.queryByText(
@@ -207,23 +212,20 @@ describe('OrderReportPage', () => {
     window.history.replaceState(
       null,
       '',
-      '/reports/orders?currency=USD&startDate=2026-09-01&endDate=2026-09-03&timeZone=America%2FNew_York'
+      '/reports/orders?currency=KWD&startDate=2026-09-01&endDate=2026-09-03&timeZone=America%2FNew_York'
     )
     renderPage(['reporting.read', 'reporting.export'])
     await screen.findByText('ORD-REPORT01')
     expect(
       screen.getByRole('combobox', { name: 'Report currency' }).closest('.ant-select')?.textContent
-    ).toContain('USD')
-    expect(
-      screen.getByRole('combobox', { name: 'Report time zone' }).closest('.ant-select')?.textContent
-    ).toContain('America/New_York')
-    expect((screen.getByLabelText('Report start date') as HTMLInputElement).value).toBe(
-      '2026-09-01'
-    )
-    expect((screen.getByLabelText('Report end date') as HTMLInputElement).value).toBe('2026-09-03')
+    ).toContain('KWD')
+    expect((await openTimeZone()).closest('.ant-select')?.textContent).toContain('America/New_York')
+    fireEvent.click(screen.getByRole('button', { name: 'Search settings' }))
+    expect((screen.getByPlaceholderText('Start date') as HTMLInputElement).value).toBe('2026-09-01')
+    expect((screen.getByPlaceholderText('End date') as HTMLInputElement).value).toBe('2026-09-03')
     expect(orderQueries).toEqual([
       {
-        currency: 'USD',
+        currency: 'KWD',
         startDate: '2026-09-01',
         endDate: '2026-09-03',
         timeZone: 'America/New_York',
@@ -240,7 +242,7 @@ describe('OrderReportPage', () => {
     expect(orderQueries[1]).toEqual({ ...orderQueries[0], query: 'ORD-REPORT01' })
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Report currency' }))
     fireEvent.click(await screen.findByText('EUR', { selector: '.ant-select-item-option-content' }))
-    expect(screen.getByRole('columnheader', { name: /^Gross \(USD\)/ })).toBeTruthy()
+    expect(screen.getByRole('columnheader', { name: /^Gross \(KWD\)/ })).toBeTruthy()
     expect(screen.queryByRole('columnheader', { name: /^Gross \(EUR\)/ })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }))
     expect(
@@ -256,7 +258,7 @@ describe('OrderReportPage', () => {
     await waitFor(() =>
       expect(exportBody).toEqual({
         confirm: true,
-        currency: 'USD',
+        currency: 'KWD',
         reason: 'Month-end reconciliation',
         startDate: '2026-09-01',
         endDate: '2026-09-03',
@@ -270,6 +272,9 @@ describe('OrderReportPage', () => {
     expect(
       screen.getByRole('link', { name: 'Download export (1 rows)' }).closest('.ant-card')
     ).toBe(listCard)
+    expect(
+      screen.getByRole('link', { name: 'Download export (1 rows)' }).getAttribute('href')
+    ).toMatch(/\/api\/admin\/reporting\/exports\/rex_test_001\/download$/)
     expect(listCard?.querySelector('.ant-card-body')?.children).toHaveLength(3)
 
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }))
@@ -277,21 +282,47 @@ describe('OrderReportPage', () => {
     expect(orderQueries[2]).toEqual(orderQueries[0])
     expect(
       screen.getByRole('combobox', { name: 'Report currency' }).closest('.ant-select')?.textContent
-    ).toContain('USD')
-    expect((screen.getByLabelText('Report start date') as HTMLInputElement).value).toBe(
-      '2026-09-01'
-    )
-    expect((screen.getByLabelText('Report end date') as HTMLInputElement).value).toBe('2026-09-03')
+    ).toContain('KWD')
+    expect((screen.getByPlaceholderText('Start date') as HTMLInputElement).value).toBe('2026-09-01')
+    expect((screen.getByPlaceholderText('End date') as HTMLInputElement).value).toBe('2026-09-03')
   })
 
-  it('keeps the audited export modal open when export creation fails', async () => {
+  it('checks a queued export and exposes its download once the job is ready', async () => {
     server.use(
       http.post('*/admin/reporting/exports', () =>
         HttpResponse.json(
+          { data: { ...readyExport, status: 'pending', rowCount: null } },
+          { status: 202 }
+        )
+      ),
+      http.get('*/admin/reporting/exports/rex_test_001', () =>
+        HttpResponse.json({ data: readyExport })
+      )
+    )
+    renderPage(['reporting.read', 'reporting.export'])
+    await screen.findByText('ORD-REPORT01')
+    fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Export reason' }), {
+      target: { value: 'Monthly reconciliation' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm export' }))
+    const check = await screen.findByRole('button', { name: 'Check export status' })
+    expect(screen.queryByRole('link', { name: /Download export/ })).toBeNull()
+    fireEvent.click(check)
+    expect(await screen.findByRole('link', { name: 'Download export (1 rows)' })).toBeTruthy()
+  })
+
+  it('keeps a failed export open and retries the same audited request', async () => {
+    const keys: Array<string | null> = []
+    server.use(
+      http.post('*/admin/reporting/exports', ({ request }) => {
+        keys.push(request.headers.get('Idempotency-Key'))
+        if (keys.length > 1) return HttpResponse.json({ data: readyExport }, { status: 202 })
+        return HttpResponse.json(
           { error: { code: 'report_export_failed', message: 'Export failed.' } },
           { status: 503 }
         )
-      )
+      })
     )
     renderPage(['reporting.read', 'reporting.export'])
     await screen.findByText('ORD-REPORT01')
@@ -304,7 +335,11 @@ describe('OrderReportPage', () => {
 
     expect(await screen.findByText('Request failed. Please try again later.')).toBeTruthy()
     expect(screen.getByText('Export scoped order report')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Confirm export' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm export' }))
+    expect(await screen.findByRole('link', { name: 'Download export (1 rows)' })).toBeTruthy()
+    expect(keys).toHaveLength(2)
+    expect(keys[0]).toMatch(/^report-export-/)
+    expect(keys[1]).toBe(keys[0])
   })
 
   it('updates currency headings only after the draft filters are submitted', async () => {
@@ -336,15 +371,15 @@ describe('OrderReportPage', () => {
     expect(firstQuery.startDate).not.toBe('2026-02-30')
     expect(firstQuery.endDate).toMatch(/^\d{4}-\d{2}-\d{2}$/)
     expect(firstQuery.timeZone).not.toBe('Mars/Base')
-    expect((screen.getByLabelText('Report start date') as HTMLInputElement).value).toBe(
+    expect((screen.getByPlaceholderText('Start date') as HTMLInputElement).value).toBe(
       firstQuery.startDate
     )
-    expect((screen.getByLabelText('Report end date') as HTMLInputElement).value).toBe(
+    expect((screen.getByPlaceholderText('End date') as HTMLInputElement).value).toBe(
       firstQuery.endDate
     )
-    expect(
-      screen.getByRole('combobox', { name: 'Report time zone' }).closest('.ant-select')?.textContent
-    ).toContain(firstQuery.timeZone)
+    expect((await openTimeZone()).closest('.ant-select')?.textContent).toContain(
+      firstQuery.timeZone
+    )
   })
 
   it('keeps matching rows under the standard same-scope refresh error state', async () => {

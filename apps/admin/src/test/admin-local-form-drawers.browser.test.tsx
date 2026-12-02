@@ -4,7 +4,8 @@ import { page } from '@rstest/browser'
 import { cleanup, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { CatalogFormPage } from '../pages/catalog/catalog-form-page'
-import { CollectionListPage } from '../pages/catalog/collection-list-page'
+import { CollectionFormPage } from '../pages/catalog/collection-form-page'
+import { collectionRefreshChannel } from '../pages/catalog/collection-navigation'
 import { ContactSettingsPage } from '../pages/settings/contact-settings-page'
 import type { ProductDetail, CatalogCollection } from '../services/catalog/api'
 import { installBrowserApi, renderI18nBrowser } from './i18n-browser-fixture'
@@ -266,46 +267,43 @@ describe('Admin local form drawers', () => {
     ])
   }, 15_000)
 
-  it('edits a collection over its list, retains long member names and refreshes once after saving', async () => {
-    transport = installBrowserApi((request) => {
-      if (request.method === 'get' && request.url === '/admin/catalog/collections')
-        return { data: { data: [collection], meta: { total: 1 } } }
-      if (request.method === 'get' && request.url === '/admin/catalog/collections/collection-001')
-        return { data: { data: collection } }
-      if (request.method === 'get' && request.url === '/admin/catalog/collections/media')
-        return { data: { data: [] } }
-      if (request.method === 'get' && request.url === '/admin/catalog/products')
-        return { data: { data: collection.products, meta: { total: 1 } } }
-      if (request.method === 'put') return { data: { data: { ...collection, version: 3 } } }
-      throw new Error(`Unexpected request ${request.method} ${request.url}`)
-    })
-    renderI18nBrowser(
-      <MemoryRouter initialEntries={['/catalog/collections']}>
-        <CollectionListPage />
-      </MemoryRouter>,
-      ['catalog.read', 'catalog.write'],
-      'en-US'
-    )
-    await page.getByRole('button', { name: 'Edit', exact: true }).click()
-    await expect
-      .element(page.getByRole('dialog', { name: 'Collection', exact: true }))
-      .toBeVisible()
-    await checkDrawerLayout()
-    await page.getByLabel('Name', { exact: true }).fill('Travel collection updated')
-    await page
-      .getByRole('dialog', { name: 'Collection', exact: true })
-      .getByRole('button', { name: 'Save', exact: true })
-      .click()
-    await expect
-      .element(page.getByRole('dialog', { name: 'Collection saved', exact: true }))
-      .toBeVisible()
-    await waitFor(() => expect(document.querySelector('.ant-drawer')).toBeNull())
-    expect(
-      transport.requests.filter((request) => request.url === '/admin/catalog/collections')
-    ).toHaveLength(2)
-    await page.getByRole('button', { name: 'Confirm', exact: true }).click()
-    expect(
-      transport.requests.filter((request) => request.url === '/admin/catalog/collections')
-    ).toHaveLength(2)
+  it('edits long member rows on the collection form and notifies the open list once', async () => {
+    const channel = new BroadcastChannel(collectionRefreshChannel.channelName)
+    const events: string[] = []
+    channel.onmessage = (event) => events.push(event.data.type)
+    try {
+      transport = installBrowserApi((request) => {
+        if (request.method === 'get' && request.url === '/admin/catalog/collections/collection-001')
+          return { data: { data: collection } }
+        if (request.method === 'get' && request.url === '/admin/catalog/collections/media')
+          return { data: { data: [] } }
+        if (request.method === 'get' && request.url === '/admin/catalog/products')
+          return { data: { data: collection.products, meta: { total: 1 } } }
+        if (request.method === 'put') return { data: { data: { ...collection, version: 3 } } }
+        throw new Error(`Unexpected request ${request.method} ${request.url}`)
+      })
+      renderI18nBrowser(
+        <MemoryRouter initialEntries={['/catalog/collections/form?mode=modify&id=collection-001']}>
+          <CollectionFormPage />
+        </MemoryRouter>,
+        ['catalog.read', 'catalog.write'],
+        'en-US'
+      )
+      const member = collection.products[0]!
+      await expect.element(page.getByText(member.name, { exact: true })).toBeVisible()
+      await expect
+        .element(page.getByRole('button', { name: `Remove ${member.name}` }))
+        .toBeVisible()
+      await page.getByLabel('Name', { exact: true }).fill('Travel collection updated')
+      await page.getByRole('button', { name: 'Save', exact: true }).click()
+      const saved = page.getByRole('dialog', { name: 'Collection saved', exact: true })
+      await expect.element(saved).toBeVisible()
+      await saved.getByRole('button', { name: 'Close' }).click()
+      await expect.element(page.getByRole('heading', { name: 'Edit collection' })).toBeVisible()
+      await waitFor(() => expect(events).toEqual([collectionRefreshChannel.eventType]))
+      expect(transport.requests.filter(({ method }) => method === 'put')).toHaveLength(1)
+    } finally {
+      channel.close()
+    }
   }, 15_000)
 })

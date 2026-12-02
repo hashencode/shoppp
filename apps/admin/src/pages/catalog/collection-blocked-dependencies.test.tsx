@@ -7,13 +7,15 @@ import { CollectionBlockedDependencies } from './collection-blocked-dependencies
 void React
 
 describe('CollectionBlockedDependencies', () => {
-  it('shows permission-approved repair links and names the exact field path', () => {
+  it('shows the menu, item label and version with the permitted repair link', () => {
     renderInLocale(
       <CollectionBlockedDependencies
         backlinks={[
           {
             fieldPath: 'items.nav-1.target',
-            href: '/storefront/navigation/header',
+            href: '/storefront/navigation?placement=footer',
+            placement: 'footer',
+            itemLabel: 'New arrivals',
             id: 'header',
             type: 'navigation-menu',
             version: 3,
@@ -21,9 +23,10 @@ describe('CollectionBlockedDependencies', () => {
         ]}
       />
     )
-    expect(screen.getByText(/items.nav-1.target/)).toBeTruthy()
+    expect(screen.getByText('Footer menu · New arrivals · Version 3')).toBeTruthy()
+    expect(screen.queryByText(/items.nav-1.target/)).toBeNull()
     expect(screen.getByRole('link', { name: 'Repair reference' }).getAttribute('href')).toBe(
-      '/storefront/navigation/header'
+      '/storefront/navigation?placement=footer'
     )
   })
 

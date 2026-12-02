@@ -379,6 +379,25 @@ export const adminRoleSummarySchema = z
     path: ["system"],
   });
 
+export const DEFAULT_ADMIN_ROLE_NAMES = [
+  { key: "admin", name: "Admin", zhCN: "管理员" },
+  { key: "catalog_manager", name: "Catalog manager", zhCN: "商品管理员" },
+  { key: "operations", name: "Operations", zhCN: "运营" },
+  { key: "support", name: "Support", zhCN: "客服" },
+  { key: "analyst", name: "Analyst", zhCN: "数据分析员" },
+] as const;
+
+export function formatAdminRoleName(
+  role: Pick<AdminRoleSummary, "key" | "name" | "system">,
+  locale: "en-US" | "zh-CN",
+): string {
+  if (!role.system || locale !== "zh-CN") return role.name;
+  const match = DEFAULT_ADMIN_ROLE_NAMES.find(
+    ({ key, name }) => key === role.key && name === role.name,
+  );
+  return match?.zhCN ?? role.name;
+}
+
 const adminSessionBaseSchema = z.object({
   displayName: adminDisplayNameSchema,
   environment: adminEnvironmentSchema,

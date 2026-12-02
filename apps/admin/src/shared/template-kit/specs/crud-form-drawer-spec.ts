@@ -22,6 +22,7 @@ export type CrudFormDrawerSpec<TValues extends object> = Pick<
 > & {
   modeView?: BasicCrudFormSpec<TValues>['modeView']
   successTitle: string
+  submitLabel?: string
   actionBusy?: boolean
   nestedModalOpen?: boolean
   /** 函数 slot 仅构造业务动作，将 complete 绑定到事件，禁止在 render 中调用。 */

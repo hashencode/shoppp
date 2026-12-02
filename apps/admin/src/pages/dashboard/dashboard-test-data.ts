@@ -99,4 +99,4 @@ export const emptyProductsFixture = (query: ReportingQuery): ProductSalesReport 
   products: [],
 })
 
-export const noActivityDescription = 'Not enough data to display the dashboard yet.'
+export const noActivityDescription = 'No sales or visits in this period. Try a different date range.'

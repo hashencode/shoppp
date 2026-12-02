@@ -84,6 +84,7 @@ const select = async (name: string, value: string) => {
 const metric = (name: string) =>
   screen.getByText(name, { selector: 'span' }).closest('.ant-card') as HTMLElement
 beforeEach(() => {
+  rstest.spyOn(reportingApi, 'fetchReportingDefaultCurrency').mockResolvedValue('USD')
   rstest
     .spyOn(reportingApi, 'fetchRevenueReport')
     .mockImplementation(async (query) => revenueFixture(query))
@@ -108,7 +109,7 @@ describe('Commerce dashboard', () => {
     const uv = within(metric('Unique visitors')).getByTestId('chart-option').textContent!
     expect(JSON.parse(uv).series[0].data).toEqual([1, 1])
     expect(within(metric('Gross sales')).getByText(/75%/)).toBeTruthy()
-    expect(within(metric('Net sales')).getByText(/-CN¥4\.00/)).toBeTruthy()
+    expect(within(metric('Net sales')).getByText(/-\$4\.00/)).toBeTruthy()
     expect(within(metric('Paid orders')).getByText('+2')).toBeTruthy()
     for (const text of [
       'Percentage unavailable',
@@ -140,7 +141,7 @@ describe('Commerce dashboard', () => {
     rstest.mocked(reportingApi.fetchRevenueReport).mockRejectedValueOnce(new Error('offline'))
     renderDashboard()
     await screen.findAllByRole('button', { name: 'Retry' })
-    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('alert')).toBeTruthy()
     expect(rstest.mocked(reportingApi.fetchRevenueReport).mock.calls[0]![0].timeZone).toBe('UTC')
     expect(screen.getByRole('combobox', { name: 'Currency' }).closest('.ant-card')).toBe(
       metric('Gross sales')
@@ -155,6 +156,38 @@ describe('Commerce dashboard', () => {
       'JPY'
     )
   })
+  it('waits for the configured currency before requesting sales and keeps traffic usable', async () => {
+    let resolve!: (currency: string) => void
+    rstest.mocked(reportingApi.fetchReportingDefaultCurrency).mockReturnValueOnce(
+      new Promise((done) => {
+        resolve = done
+      })
+    )
+    renderDashboard()
+    await waitFor(() =>
+      expect(within(metric('Unique visitors')).getByTestId('metric-value').textContent).toBe('1')
+    )
+    expect(metric('Gross sales').querySelector('.ant-skeleton')).toBeTruthy()
+    expect(reportingApi.fetchRevenueReport).not.toHaveBeenCalled()
+    expect(reportingApi.fetchProductSalesReport).not.toHaveBeenCalled()
+    await act(async () => resolve('EUR'))
+    await screen.findByRole('button', { name: 'View underlying orders' })
+    expect(rstest.mocked(reportingApi.fetchRevenueReport).mock.calls[0]![0].currency).toBe('EUR')
+    expect(within(metric('Gross sales')).getByTestId('metric-value').textContent).toBe('€35.00')
+  })
+  it('recovers a failed store currency without issuing speculative financial queries', async () => {
+    rstest
+      .mocked(reportingApi.fetchReportingDefaultCurrency)
+      .mockRejectedValueOnce(new Error('offline'))
+    renderDashboard()
+    expect((await screen.findByRole('alert')).textContent).toContain('Store currency')
+    expect(within(metric('Gross sales')).queryByTestId('metric-value')).toBeNull()
+    expect(reportingApi.fetchRevenueReport).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await screen.findByRole('button', { name: 'View underlying orders' })
+    expect(within(metric('Gross sales')).getByTestId('metric-value').textContent).toBe('$35.00')
+    expect(reportingApi.fetchTrafficReport).toHaveBeenCalledTimes(1)
+  })
   it('remembers currency only for the authenticated identity and environment', async () => {
     window.localStorage.setItem('shoppp.dashboard.currency:test:a', 'EUR')
     window.localStorage.setItem('shoppp.dashboard.currency:production:a', 'USD')
@@ -167,6 +200,7 @@ describe('Commerce dashboard', () => {
       </AuthContext.Provider>
     )
     await screen.findByRole('button', { name: 'View underlying orders' })
+    expect(reportingApi.fetchReportingDefaultCurrency).not.toHaveBeenCalled()
     expect(rstest.mocked(reportingApi.fetchRevenueReport).mock.calls[0]![0].currency).toBe('EUR')
     await select('Currency', 'GBP')
     expect(window.localStorage.getItem('shoppp.dashboard.currency:test:a')).toBe('GBP')
@@ -211,11 +245,12 @@ describe('Commerce dashboard', () => {
     rstest.mocked(reportingApi.fetchProductSalesReport).mockRejectedValueOnce(new Error('offline'))
     renderDashboard()
     await screen.findByRole('button', { name: 'View underlying orders' })
-    expect(within(metric('Gross sales')).getByTestId('metric-value').textContent).toBe('CN¥35.00')
+    expect(within(metric('Gross sales')).getByTestId('metric-value').textContent).toBe('$35.00')
     expect(screen.queryByRole('heading', { name: 'Top products by sales' })).toBeNull()
-    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('alert').textContent).toContain('Top products by sales')
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     await screen.findByRole('link', { name: 'Product A' })
+    expect(reportingApi.fetchRevenueReport).toHaveBeenCalledTimes(1)
     expect(reportingApi.fetchTrafficReport).toHaveBeenCalledTimes(1)
   })
   it('automatically submits a preset once for all modules and keeps late responses out of the snapshot', async () => {
@@ -242,7 +277,7 @@ describe('Commerce dashboard', () => {
         },
       })
     )
-    expect(within(metric('Gross sales')).getByTestId('metric-value').textContent).toBe('CN¥35.00')
+    expect(within(metric('Gross sales')).getByTestId('metric-value').textContent).toBe('$35.00')
     fireEvent.click(screen.getByRole('button', { name: 'View underlying orders' }))
     const url = new URL(screen.getByLabelText('location').textContent!, 'https://admin.test')
     expect(url.searchParams.get('startDate')).toBe(
@@ -297,10 +332,8 @@ describe('Commerce dashboard', () => {
     await screen.findByRole('button', { name: 'View underlying orders' })
     expect(within(metric('Unique visitors')).queryByTestId('metric-value')).toBeNull()
     expect(screen.queryByText(noActivityDescription)).toBeNull()
-    expect(
-      within(metric('Gross sales')).getByText('No data', { selector: '.ant-empty-description' })
-    ).toBeTruthy()
-    fireEvent.click(within(metric('Unique visitors')).getByRole('button', { name: 'Retry' }))
+    expect(within(metric('Gross sales')).getByTestId('metric-value').textContent).toBe('$0.00')
+    fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Retry' }))
     await waitFor(() =>
       expect(within(metric('Unique visitors')).getByTestId('metric-value').textContent).toBe('1')
     )
@@ -309,7 +342,7 @@ describe('Commerce dashboard', () => {
       rstest.mocked(reportingApi.fetchTrafficReport).mock.calls[1]
     )
   })
-  it('shows only a page empty state when every report has no activity', async () => {
+  it('keeps four zero metrics, filters and guidance when every report has no activity', async () => {
     rstest
       .mocked(reportingApi.fetchRevenueReport)
       .mockImplementationOnce(async (query) => emptyRevenueFixture(query))
@@ -321,24 +354,26 @@ describe('Commerce dashboard', () => {
       .mockImplementationOnce(async (query) => emptyTrafficFixture(query))
     renderDashboard()
     await screen.findByText(noActivityDescription)
-    expect(document.querySelectorAll('[data-metric]')).toHaveLength(0)
-    expect(document.querySelector('.ant-card')).toBeNull()
+    expect(screen.getByRole('heading', { name: 'Home', level: 1 })).toBeTruthy()
+    expect(document.querySelectorAll('[data-metric]')).toHaveLength(4)
     expect(screen.getAllByText(noActivityDescription)).toHaveLength(1)
-    expect(screen.queryByRole('heading', { name: 'Top products by sales' })).toBeNull()
+    for (const [name, value] of [
+      ['Gross sales', '$0.00'],
+      ['Paid orders', '0'],
+      ['Net sales', '$0.00'],
+      ['Unique visitors', '0'],
+    ] as const)
+      expect(within(metric(name)).getByTestId('metric-value').textContent).toBe(value)
+    expect(screen.getByRole('combobox', { name: 'Currency' })).toBeTruthy()
+    expect(screen.getByRole('combobox', { name: 'Date preset' })).toBeTruthy()
+    expect(screen.getByPlaceholderText('Start date')).toBeTruthy()
+    expect(screen.getByPlaceholderText('End date')).toBeTruthy()
     expect(screen.queryByRole('img', { name: 'Daily gross sales' })).toBeNull()
-    expect(screen.queryByRole('combobox', { name: 'Currency' })).toBeNull()
-    expect(screen.queryByRole('combobox', { name: 'Date preset' })).toBeNull()
-    expect(screen.queryByPlaceholderText('Start date')).toBeNull()
-    expect(screen.queryByPlaceholderText('End date')).toBeNull()
-    expect(screen.queryByRole('tab')).toBeNull()
-    expect(screen.queryByRole('heading', { name: 'Top products by page views' })).toBeNull()
-    expect(screen.queryByRole('img', { name: 'Daily page views' })).toBeNull()
-    expect(screen.queryByText('No product activity in this window.')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull()
     expect(screen.queryAllByTestId('chart-option')).toHaveLength(0)
   })
-  it('shows three financial card empty states and restores them when currency has orders', async () => {
+  it('shows financial zeros independently of visits and restores activity for a different currency', async () => {
     rstest
       .mocked(reportingApi.fetchRevenueReport)
       .mockImplementationOnce(async (query) => emptyRevenueFixture(query))
@@ -349,8 +384,9 @@ describe('Commerce dashboard', () => {
     await screen.findByRole('button', { name: 'View underlying orders' })
     for (const name of ['Gross sales', 'Paid orders', 'Net sales']) {
       const card = within(metric(name))
-      expect(card.getByText('No data', { selector: '.ant-empty-description' })).toBeTruthy()
-      expect(card.queryByTestId('metric-value')).toBeNull()
+      expect(card.getByTestId('metric-value').textContent).toBe(
+        name === 'Paid orders' ? '0' : '$0.00'
+      )
       expect(card.queryByTestId('chart-option')).toBeNull()
       expect(card.queryByRole('button', { name: 'Retry' })).toBeNull()
     }
@@ -379,7 +415,7 @@ describe('Commerce dashboard', () => {
     })
     renderDashboard()
     await screen.findByRole('button', { name: 'View underlying orders' })
-    expect(within(metric('Net sales')).getByTestId('metric-value').textContent).toBe('CN¥0.00')
+    expect(within(metric('Net sales')).getByTestId('metric-value').textContent).toBe('$0.00')
     expect(
       within(metric('Net sales')).queryByText('No data', { selector: '.ant-empty-description' })
     ).toBeNull()
@@ -426,11 +462,9 @@ describe('Commerce dashboard', () => {
       renderDashboard()
       await screen.findByRole('button', { name: 'View underlying orders' })
       await waitFor(() =>
-        expect(
-          within(metric('Unique visitors')).queryByText('No data', {
-            selector: '.ant-empty-description',
-          }) !== null
-        ).toBe(!['one visit', 'previous visit'].includes(activity))
+        expect(within(metric('Unique visitors')).getByTestId('metric-value').textContent).toBe(
+          activity === 'one visit' ? '1' : '0'
+        )
       )
       expect(screen.queryByText(noActivityDescription)).toBeNull()
       expect(screen.getByRole('img', { name: 'Daily gross sales' })).toBeTruthy()

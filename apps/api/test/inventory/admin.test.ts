@@ -50,6 +50,49 @@ describe("admin inventory adjustments", () => {
     });
   });
 
+  test("uses published product names for inventory search, totals and ordering while a successor is in draft", async () => {
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO product_revisions
+           (id, product_id, base_product_version, status, content_json, created_by, created_at, updated_at, published_at)
+         VALUES ('rev_inventory_live', 'prd_fixture_0001', 1, 'published', '{"name":"Zipped tote"}',
+                   'operator', '2026-11-01', '2026-11-01', '2026-11-01'),
+                ('rev_inventory_draft', 'prd_fixture_0001', 1, 'draft', '{"name":"Unreleased tote"}',
+                   'operator', '2026-11-02', '2026-11-02', NULL)`,
+      ),
+      env.DB.prepare(
+        `INSERT INTO products (id, slug, name, status, created_at, updated_at)
+         VALUES ('prd_mid', 'mid', 'Middle tote', 'draft', '2026-11-01', '2026-11-01')`,
+      ),
+      env.DB.prepare(
+        `INSERT INTO product_variants
+           (id, product_id, sku, title, weight_grams, status, created_at, updated_at)
+         VALUES ('var_mid', 'prd_mid', 'MID-1', 'Standard', 120, 'active', '2026-11-01', '2026-11-01')`,
+      ),
+      env.DB.prepare(
+        `INSERT INTO inventory_items (variant_id, warehouse_id, updated_at)
+         VALUES ('var_mid', 'wh_primary', '2026-11-01')`,
+      ),
+    ]);
+    const app = appFor("inventory-operator");
+    const list = async (params: string) => {
+      const response = await app.fetch(request(`/admin/inventory?${params}`), env);
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    expect(await list("query=tote&pageSize=1")).toMatchObject({
+      data: [{ productName: "Middle tote" }],
+      meta: { total: 2 },
+    });
+    expect(await list("query=tote&pageSize=1&page=2")).toMatchObject({
+      data: [{ productName: "Zipped tote", sku: "FIX-0001-1", warehouseId: "wh_primary" }],
+      meta: { total: 2 },
+    });
+    for (const query of ["Unreleased", "Fixture"]) {
+      expect(await list(`query=${query}`)).toMatchObject({ data: [], meta: { total: 0 } });
+    }
+  });
+
   test("requires adjustment permission and a reason", async () => {
     const denied = await appFor("inventory-viewer").fetch(
       request("/admin/inventory/var_fixture_0001/wh_primary/adjustments", {

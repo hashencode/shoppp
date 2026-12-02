@@ -150,6 +150,16 @@ describe("storefront navigation", () => {
       total: 1,
     });
 
+    const selection = await app.fetch(
+      request("/admin/storefront/navigation/resources?kind=page&query=NoMatch&selected=page.about"),
+      env,
+    );
+    expect(await selection.json()).toMatchObject({
+      data: [],
+      total: 0,
+      selectedResource: { id: "page.about", kind: "page", name: "About", path: "/about" },
+    });
+
     const created = await app.fetch(
       request("/admin/storefront/navigation/header", { items: headerItems }, "PUT"),
       env,

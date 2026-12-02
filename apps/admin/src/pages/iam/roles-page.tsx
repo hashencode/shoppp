@@ -1,4 +1,4 @@
-import type { AdminPermission, AdminRole } from '@shoppp/contracts'
+import { formatAdminRoleName, type AdminPermission, type AdminRole } from '@shoppp/contracts'
 import { Button, Form, Input, Space, Table, Tag } from 'antd'
 import React, { useMemo, useState } from 'react'
 
@@ -7,6 +7,7 @@ import { useAuth } from '../../infrastructure/auth/use-auth'
 import { normalizeApiError, type ApiError } from '../../infrastructure/http/api-client'
 import { createAdminRole, fetchAdminRoles, type IamPage } from '../../services/iam/api'
 import { useI18n } from '../../shared/contexts/i18n-context'
+import { ListRowActions } from '../../shared/components/list-row-actions'
 import {
   StandardListPageRecipe,
   type StandardListPageSpec,
@@ -15,12 +16,12 @@ import {
 import { PermissionTree } from './permission-tree'
 import { CrudFormDrawerRecipe } from '../../shared/template-kit/recipes/crud-form-drawer-recipe'
 import { RoleDetailPage } from './role-detail-page'
+import { formatRoleDescription } from './role-description'
 
 void React
 
 type RoleValues = {
-  description?: string
-  key: string
+  description?: string | null
   name: string
   permissions: AdminPermission[]
 }
@@ -55,11 +56,10 @@ const CreateRoleAction = ({
   reload: () => Promise<void>
 }) => {
   const { t } = useI18n()
-  const [open, setOpen] = useState(false)
+  const [roleKey, setRoleKey] = useState<string | null>(null)
   const [form] = Form.useForm<RoleValues>()
   const toPayload = (values: RoleValues) => ({
     description: values.description?.trim() || null,
-    key: values.key?.trim() || '',
     name: values.name?.trim() || '',
     permissions: [...(values.permissions ?? [])].sort(),
   })
@@ -67,16 +67,16 @@ const CreateRoleAction = ({
     <>
       <Button
         type="primary"
-        disabled={open}
+        disabled={Boolean(roleKey)}
         onClick={() => {
-          if (open) return
+          if (roleKey) return
           form.resetFields()
-          setOpen(true)
+          setRoleKey(`custom_${crypto.randomUUID().replaceAll('-', '')}`)
         }}
       >
         {t('New role')}
       </Button>
-      {open ? (
+      {roleKey ? (
         <CrudFormDrawerRecipe<RoleValues>
           spec={{
             title: t('New role'),
@@ -93,36 +93,38 @@ const CreateRoleAction = ({
             onResetAll: () => form.resetFields(),
             hasUnsavedChanges: () =>
               JSON.stringify(toPayload(form.getFieldsValue(true))) !==
-              JSON.stringify(toPayload({ key: '', name: '', permissions: [] })),
-            onClose: () => setOpen(false),
+              JSON.stringify(toPayload({ name: '', permissions: [] })),
+            onClose: () => setRoleKey(null),
             onSaved: reload,
             onSubmit: async (values) => {
+              const payload = toPayload(values)
               try {
-                await createAdminRole(toPayload(values))
+                await createAdminRole({ ...payload, key: roleKey })
                 return { success: true }
               } catch (cause) {
-                return { success: false, error: normalizeApiError(cause) }
+                const error = normalizeApiError(cause)
+                if (error.code === 'role_key_conflict') {
+                  const roles = await fetchAdminRoles({ search: roleKey })
+                  const saved = roles.items.find((role) => role.key === roleKey)
+                  if (
+                    saved?.enabled &&
+                    JSON.stringify(toPayload(saved)) === JSON.stringify(payload)
+                  )
+                    return { success: true }
+                }
+                return { success: false, error }
               }
             },
             renderFields: () => (
               <>
                 <Form.Item
-                  name="key"
-                  label={t('Role key')}
-                  rules={[
-                    { required: true },
-                    {
-                      pattern: /^[a-z][a-z0-9_]*$/,
-                      message: t('Use lowercase letters, numbers, and underscores.'),
-                    },
-                  ]}
+                  name="name"
+                  label={t('Role name')}
+                  rules={[{ required: true, whitespace: true, max: 120 }]}
                 >
                   <Input autoComplete="off" />
                 </Form.Item>
-                <Form.Item name="name" label={t('Role name')} rules={[{ required: true }]}>
-                  <Input autoComplete="off" />
-                </Form.Item>
-                <Form.Item name="description" label={t('Description')}>
+                <Form.Item name="description" label={t('Description')} rules={[{ max: 500 }]}>
                   <Input.TextArea rows={2} />
                 </Form.Item>
                 <Form.Item name="permissions" label={t('Permissions')}>
@@ -155,7 +157,7 @@ const RoleToolbar = ({
 export const RolesPage = () => {
   const [selectedRoleId, setSelectedRoleId] = useState<string | null>(null)
   const [reload, setReload] = useState<(() => Promise<void>) | null>(null)
-  const { t } = useI18n()
+  const { locale, t } = useI18n()
   const { permissions, role: roleKey } = useAuth()
   const canWrite = hasPermission(roleKey, 'iam.roles.write', permissions)
 
@@ -167,7 +169,7 @@ export const RolesPage = () => {
         label: t('Role'),
         inputProps: {
           'aria-label': t('Search roles'),
-          placeholder: t('Search by role name or key'),
+          placeholder: t('Search by role name'),
         },
       },
     ],
@@ -208,18 +210,25 @@ export const RolesPage = () => {
           key: 'role',
           title: t('Role'),
           render: (_: unknown, role) => (
-            <div>
-              <Space>
-                <span className="font-medium">{role.name}</span>
-                {role.protected ? <Tag color="gold">{t('Protected')}</Tag> : null}
-                {role.system && !role.protected ? <Tag>{t('System role')}</Tag> : null}
-                {!role.enabled ? <Tag color="default">{t('Archived')}</Tag> : null}
-              </Space>
-              <div className="text-sm text-slate-500">{role.key}</div>
-            </div>
+            <Space wrap>
+              <Button
+                type="link"
+                className="!h-auto !p-0"
+                onClick={() => setSelectedRoleId(role.id)}
+              >
+                {formatAdminRoleName(role, locale)}
+              </Button>
+              {role.protected ? <Tag color="gold">{t('Protected')}</Tag> : null}
+              {role.system && !role.protected ? <Tag>{t('System role')}</Tag> : null}
+              {!role.enabled ? <Tag color="default">{t('Archived')}</Tag> : null}
+            </Space>
           ),
         },
-        { key: 'description', title: t('Description'), dataIndex: 'description' },
+        {
+          key: 'description',
+          title: t('Description'),
+          render: (_, role) => formatRoleDescription(role, t) || '—',
+        },
         {
           key: 'permissions',
           title: t('Permissions'),
@@ -230,9 +239,11 @@ export const RolesPage = () => {
           title: t('Actions'),
           width: 100,
           render: (_: unknown, role) => (
-            <Button type="link" className="!px-0" onClick={() => setSelectedRoleId(role.id)}>
-              {t('Inspect')}
-            </Button>
+            <ListRowActions
+              actions={[
+                { key: 'inspect', label: t('Inspect'), onClick: () => setSelectedRoleId(role.id) },
+              ]}
+            />
           ),
         },
       ],
@@ -263,7 +274,7 @@ export const RolesPage = () => {
         emptyDescription: t('No roles match these filters.'),
       },
     }),
-    [canWrite, filterFields, permissions, t]
+    [canWrite, filterFields, locale, permissions, t]
   )
 
   return (

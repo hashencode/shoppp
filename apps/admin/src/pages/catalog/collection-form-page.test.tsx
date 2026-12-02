@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from '@rstest/core'
 import { HttpResponse, http } from 'msw'
 import { setupServer } from 'msw/node'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useLocation } from 'react-router-dom'
 import { ThemeProvider } from '../../shared/contexts/theme-context'
 import { AuthTestProvider } from '../../test/auth-context-fixture'
 import { CollectionFormPage } from './collection-form-page'
@@ -87,12 +87,32 @@ afterEach(() => {
 })
 afterAll(() => server.close())
 
-const renderPage = (entry = '/catalog/collections/form?mode=modify&id=collection-001') =>
+const CurrentPath = () => {
+  const { pathname, search } = useLocation()
+  return (
+    <span data-testid="current-path">
+      {pathname}
+      {search}
+    </span>
+  )
+}
+
+const renderPage = (
+  entry = '/catalog/collections/form?mode=modify&id=collection-001',
+  publish = false
+) =>
   render(
-    <AuthTestProvider permissions={['catalog.read', 'catalog.write']}>
+    <AuthTestProvider
+      permissions={
+        publish
+          ? ['catalog.read', 'catalog.write', 'catalog.publish']
+          : ['catalog.read', 'catalog.write']
+      }
+    >
       <ThemeProvider>
         <App>
           <MemoryRouter initialEntries={[entry]}>
+            <CurrentPath />
             <CollectionFormPage />
           </MemoryRouter>
         </App>
@@ -135,6 +155,46 @@ describe('CollectionFormPage', () => {
     fireEvent.mouseDown(search)
     expect(screen.queryByText('Late search result')).toBeNull()
     expect(screen.getByText('Carry-on')).toBeTruthy()
+  })
+
+  it('keeps the product picker populated when resetting unchanged membership and search', async () => {
+    let reads = 0
+    server.use(
+      http.get('*/admin/catalog/products', () => {
+        reads += 1
+        return HttpResponse.json({
+          data: [{ id: 'duffle', name: 'Promo duffle', slug: 'duffle' }],
+          meta: { total: 1 },
+        })
+      })
+    )
+    renderPage()
+    await screen.findByLabelText('名称')
+    await waitFor(() => expect(reads).toBe(1))
+    fireEvent.click(screen.getByRole('button', { name: /^重\s*置$/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /^确\s*认$/ }))
+    await waitFor(() => expect(reads).toBe(2))
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: '添加商品' }))
+    expect(await screen.findByText('Promo duffle — duffle')).toBeTruthy()
+  })
+
+  it('prompts before leaving a new collection with only a cover selected', async () => {
+    server.use(
+      http.get('*/admin/catalog/collections/media', () =>
+        HttpResponse.json({
+          data: [{ id: 'cover-001', productName: 'Travel', alt: 'Travel cover' }],
+        })
+      )
+    )
+    renderPage('/catalog/collections/form?mode=add')
+    fireEvent.mouseDown(await screen.findByRole('combobox', { name: '封面素材' }))
+    fireEvent.click(await screen.findByText('Travel · Travel cover'))
+    fireEvent.click(screen.getByLabelText('返回'))
+    fireEvent.click(await screen.findByRole('button', { name: '继续编辑' }))
+    expect(
+      screen.getByRole('combobox', { name: '封面素材' }).closest('.ant-select')?.textContent
+    ).toContain('Travel · Travel cover')
+    expect(submitted).toBeUndefined()
   })
 
   it('shows a published collection as a future source and keeps historical deployment in closed details', async () => {
@@ -215,9 +275,12 @@ describe('CollectionFormPage', () => {
       http.get('*/admin/catalog/collections/collection-001', () =>
         HttpResponse.json({ data: { ...collection, coverAssetId: 'media.existing-cover' } })
       ),
-      http.get('*/admin/catalog/collections/media', () =>
+      http.get('*/admin/catalog/collections/media', ({ request }) =>
         HttpResponse.json({
-          data: [{ id: 'media.existing-cover', productName: 'Travel', alt: 'Existing cover' }],
+          data:
+            new URL(request.url).searchParams.get('selected') === 'media.existing-cover'
+              ? [{ id: 'media.existing-cover', productName: 'Travel', alt: 'Existing cover' }]
+              : [],
         })
       )
     )
@@ -248,7 +311,7 @@ describe('CollectionFormPage', () => {
     )
   })
 
-  it('prefills a new English slug and leaves SEO and notes optional', async () => {
+  it('prefills a new English slug and omits ordinary save notes', async () => {
     server.use(
       http.post('*/admin/catalog/collections', async ({ request }) => {
         submitted = await request.json()
@@ -259,7 +322,7 @@ describe('CollectionFormPage', () => {
     const name = await screen.findByLabelText('名称')
     fireEvent.change(name, { target: { value: 'Travel Essentials' } })
     fireEvent.blur(name)
-    expect((screen.getByLabelText('标识') as HTMLInputElement).value).toBe('travel-essentials')
+    expect((screen.getByLabelText('网址后缀') as HTMLInputElement).value).toBe('travel-essentials')
     fireEvent.click(screen.getByRole('button', { name: /^保\s*存$/ }))
     await waitFor(() =>
       expect(submitted).toEqual({
@@ -283,12 +346,19 @@ describe('CollectionFormPage', () => {
         HttpResponse.json({ data: { ...collection, status: 'published' } })
       )
     )
-    renderPage()
-    const reason = await screen.findByLabelText('变更原因')
-    expect(reason.getAttribute('aria-required')).toBe('true')
+    renderPage('/catalog/collections/form?mode=modify&id=collection-001', true)
+    await screen.findByLabelText('名称')
+    expect(screen.queryByLabelText('变更原因')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: /^保\s*存$/ }))
+    const reason = await screen.findByLabelText('变更原因')
+    fireEvent.click(screen.getByRole('button', { name: '保存变更' }))
     await waitFor(() => expect(reason.getAttribute('aria-invalid')).toBe('true'))
     expect(submitted).toBeUndefined()
+    fireEvent.change(reason, { target: { value: 'Spring update' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存变更' }))
+    await waitFor(() =>
+      expect(submitted).toMatchObject({ reason: 'Spring update', status: 'published' })
+    )
   })
 
   it('saves ordered membership with the loaded expectedVersion', async () => {
@@ -325,22 +395,27 @@ describe('CollectionFormPage', () => {
     renderPage()
     const name = await screen.findByLabelText('名称')
     fireEvent.change(name, { target: { value: 'Unsaved travel edit' } })
-    fireEvent.change(screen.getByLabelText('备注（选填）'), {
-      target: { value: 'Concurrent edit test' },
-    })
     fireEvent.click(screen.getByRole('button', { name: /^保\s*存$/ }))
-    expect(await screen.findByText('Reload before saving.')).toBeTruthy()
+    expect(await screen.findByText('此商品系列已发生变更，请重新加载后再保存。')).toBeTruthy()
     expect((name as HTMLInputElement).value).toBe('Unsaved travel edit')
   })
 
   it('merges a handed-off nonmember Product into an existing Collection save', async () => {
+    server.use(
+      http.get('*/admin/catalog/products', ({ request }) => {
+        const selected = new URL(request.url).searchParams.get('id') === 'product-003'
+        return HttpResponse.json({
+          data: selected ? [{ id: 'product-003', name: 'Weekend bag', slug: 'weekend-bag' }] : [],
+          meta: { total: selected ? 1 : 0 },
+        })
+      })
+    )
     renderPage(
       '/catalog/collections/form?mode=modify&id=collection-001&handoffProductId=product-003'
     )
-    expect(await screen.findByText('product-003')).toBeTruthy()
-    fireEvent.change(screen.getByLabelText('备注（选填）'), {
-      target: { value: 'Add handed-off Product' },
-    })
+    expect(await screen.findByText('Weekend bag')).toBeTruthy()
+    expect(screen.queryByText('product-003')).toBeNull()
+    expect(screen.queryByLabelText('备注（选填）')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: /^保\s*存$/ }))
     await waitFor(() =>
       expect(submitted).toEqual({
@@ -349,7 +424,7 @@ describe('CollectionFormPage', () => {
         expectedVersion: 2,
         name: 'Travel',
         productIds: ['product-001', 'product-002', 'product-003'],
-        reason: 'Add handed-off Product',
+        reason: '',
         redirectFromOldSlug: false,
         seoDescription: 'Travel products',
         seoTitle: 'Travel',
@@ -357,5 +432,57 @@ describe('CollectionFormPage', () => {
         status: 'draft',
       })
     )
+  })
+  it('retires the handoff preselection after a save, including reloading the saved editor URL', async () => {
+    let persisted = collection
+    server.use(
+      http.get('*/admin/catalog/collections/collection-001', () =>
+        HttpResponse.json({ data: persisted })
+      ),
+      http.put('*/admin/catalog/collections/collection-001', async ({ request }) => {
+        const changes = (await request.json()) as { productIds: string[]; name: string }
+        submitted = changes
+        persisted = {
+          ...persisted,
+          name: changes.name,
+          productIds: changes.productIds,
+          products: collection.products.filter(({ id }) => changes.productIds.includes(id)),
+          version: persisted.version + 1,
+        }
+        return HttpResponse.json({ data: persisted })
+      })
+    )
+    const source = '/catalog/products/form?mode=modify&id=product-001'
+    const editor = renderPage(
+      '/catalog/collections/form?mode=modify&id=collection-001&handoffProductId=product-001&returnTo=' +
+        encodeURIComponent(source)
+    )
+    fireEvent.click(await screen.findByRole('button', { name: '移除 Carry-on' }))
+    fireEvent.click(screen.getByRole('button', { name: /^保\s*存$/ }))
+    await screen.findAllByText('商品系列已保存')
+    fireEvent.click(document.querySelector('.ant-modal-close')!)
+    const path = screen.getByTestId('current-path').textContent!
+    expect(path).not.toContain('handoffProductId')
+    expect(new URL(path, 'https://admin.invalid').searchParams.get('returnTo')).toBe(source)
+    editor.unmount()
+    renderPage(path)
+    const name = await screen.findByLabelText('名称')
+    expect(screen.queryByRole('button', { name: '移除 Carry-on' })).toBeNull()
+    fireEvent.change(name, { target: { value: 'Second edit' } })
+    fireEvent.click(screen.getByRole('button', { name: /^保\s*存$/ }))
+    await waitFor(() =>
+      expect(submitted).toMatchObject({ name: 'Second edit', productIds: ['product-002'] })
+    )
+  })
+
+  it('shows only saved members when a nonmember Product opens a readonly collection', async () => {
+    renderPage(
+      '/catalog/collections/form?mode=readonly&id=collection-001&handoffProductId=product-003'
+    )
+    await screen.findByText('Carry-on')
+    expect(screen.queryByText('product-003')).toBeNull()
+    expect(screen.queryByText('商品名称暂不可用')).toBeNull()
+    expect(screen.queryByRole('combobox', { name: '添加商品' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '上移Checked luggage' })).toBeNull()
   })
 })

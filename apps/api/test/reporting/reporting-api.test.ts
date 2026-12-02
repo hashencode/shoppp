@@ -174,6 +174,29 @@ beforeAll(async () => {
 });
 
 describe("commerce reporting API", () => {
+  test("returns only the store currency under reporting permission", async () => {
+    const route = "/admin/reporting/defaults";
+    const analyst = appFor("report-analyst");
+    const read = async () => {
+      const response = await analyst.fetch(request(route), env);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("Cache-Control")).toContain("no-store");
+      return ((await response.json()) as { data: unknown }).data;
+    };
+    expect(await read()).toEqual({ defaultCurrency: "USD" });
+    await env.DB.prepare(
+      "INSERT INTO settings (key, value_json, updated_at) VALUES ('launch_configuration', ?, ?)",
+    )
+      .bind(JSON.stringify({ defaultCurrency: "EUR", supportEmail: "private@example.test" }), NOW)
+      .run();
+    try {
+      expect(await read()).toEqual({ defaultCurrency: "EUR" });
+      expect((await appFor("report-support").fetch(request(route), env)).status).toBe(403);
+    } finally {
+      await env.DB.prepare("DELETE FROM settings WHERE key = 'launch_configuration'").run();
+    }
+  });
+
   test("reconciles currency-safe dashboard metrics and order drill-down", async () => {
     const app = appFor("report-analyst");
     const response = await app.fetch(request(`/admin/reporting/revenue?${WINDOW_QUERY}`), env);

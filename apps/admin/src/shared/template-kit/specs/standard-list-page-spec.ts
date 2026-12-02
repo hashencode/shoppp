@@ -51,6 +51,7 @@ export type StandardListPageSpec<
   request: (filters: TRequestFilters) => Promise<TResponse>
   selectItems: (response: TResponse | null) => TItem[]
   mapError?: (error: unknown) => TError
+  formatError?: (error: TError) => string
   isPartial?: (response: TResponse | null) => boolean
   onError?: (error: TError, filters: TRequestFilters) => void
   transformResponse?: (response: TResponse) => TResponse
@@ -73,6 +74,7 @@ export type StandardListPageSpec<
     permission?: PermissionKey
   }
   densityItems?: MenuProps['items']
+  searchSettingsContent?: ReactNode
   renderBeforeFilter?: ReactNode
   renderBetweenFilterAndContent?: ReactNode
   renderAfterContent?: ReactNode

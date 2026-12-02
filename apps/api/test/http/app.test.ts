@@ -171,6 +171,8 @@ const ADMIN_ROUTE_PERMISSIONS: readonly AdminRoutePermission[] = [
   { method: "POST", path: "/admin/catalog/collections", permission: "catalog.write" },
   { method: "PUT", path: "/admin/catalog/collections/:id", permission: "catalog.write" },
   { method: "GET", path: "/admin/content/media", permission: "content.read" },
+  { method: "GET", path: "/admin/content/resources", permission: "content.read" },
+  { method: "GET", path: "/admin/settings/policies/resources", permission: "policies.read" },
   {
     method: "GET",
     path: "/admin/storefront/navigation/resources",
@@ -188,6 +190,7 @@ const ADMIN_ROUTE_PERMISSIONS: readonly AdminRoutePermission[] = [
     permission: "inventory.adjust",
   },
   { method: "GET", path: "/admin/orders", permission: "orders.read" },
+  { method: "GET", path: "/admin/reporting/defaults", permission: "reporting.read" },
   { method: "GET", path: "/admin/reporting/revenue", permission: "reporting.read" },
   { method: "GET", path: "/admin/reporting/products", permission: "reporting.read" },
   { method: "GET", path: "/admin/reporting/traffic", permission: "reporting.read" },

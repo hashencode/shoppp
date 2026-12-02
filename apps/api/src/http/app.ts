@@ -26,6 +26,7 @@ import {
   createCartRequestSchema,
   createInventoryReservationRequestSchema,
   createPrivacyRequestSchema,
+  privacyRequestListQuerySchema,
   createStorefrontExperienceBuildRequestSchema,
   createStorefrontExperienceDraftRequestSchema,
   createStorefrontExperienceSuccessorRequestSchema,
@@ -245,6 +246,7 @@ import { observeCommerceEvent, observeRequest } from "../observability/logger";
 import { protectAnalyticsSubmission } from "../security/public-analytics";
 import {
   getLaunchConfiguration,
+  readLaunchConfiguration,
   updateLaunchConfiguration,
 } from "../settings/launch-configuration";
 import { listShippingZones, upsertShippingZone } from "../shipping/settings";
@@ -2658,6 +2660,7 @@ export function createApp(options: CreateAppOptions = {}) {
     const result = await listCatalogMedia(context.env, {
       page,
       pageSize,
+      selectedId: context.req.query("selected"),
       query: context.req.query("query") ?? "",
     });
     return context.json({
@@ -2679,28 +2682,35 @@ export function createApp(options: CreateAppOptions = {}) {
     contentPageWriteRequestSchema,
   );
 
-  app.get("/admin/storefront/navigation/resources", async (context) => {
-    await requirePermission(context, "navigation.read", { type: "navigation-resource" });
-    const input = validatedQuery(
-      context,
-      z
-        .object({
-          kind: storefrontResourceKindSchema,
-          page: z.coerce.number().int().positive().default(1),
-          pageSize: z.coerce.number().int().min(1).max(100).default(12),
-          query: z.string().trim().max(120).default(""),
-        })
-        .strict(),
-    );
-    const permission =
-      input.kind === "collection" || input.kind === "product"
-        ? "catalog.read"
-        : input.kind === "policy"
-          ? "policies.read"
-          : "content.read";
-    await requirePermission(context, permission, { type: `navigation-${input.kind}-resource` });
-    return context.json(await listNavigationResources(context.env.DB, input));
-  });
+  for (const [path, readPermission, scope] of [
+    ["/admin/storefront/navigation/resources", "navigation.read", "navigation"],
+    ["/admin/content/resources", "content.read", "content"],
+    ["/admin/settings/policies/resources", "policies.read", "policy"],
+  ] as const) {
+    app.get(path, async (context) => {
+      await requirePermission(context, readPermission, { type: `${scope}-resource` });
+      const input = validatedQuery(
+        context,
+        z
+          .object({
+            kind: storefrontResourceKindSchema,
+            page: z.coerce.number().int().positive().default(1),
+            pageSize: z.coerce.number().int().min(1).max(100).default(12),
+            query: z.string().trim().max(120).default(""),
+            selected: z.string().min(1).max(160).optional(),
+          })
+          .strict(),
+      );
+      const permission =
+        input.kind === "collection" || input.kind === "product"
+          ? "catalog.read"
+          : input.kind === "policy"
+            ? "policies.read"
+            : "content.read";
+      await requirePermission(context, permission, { type: `${scope}-${input.kind}-resource` });
+      return context.json(await listNavigationResources(context.env.DB, input));
+    });
+  }
 
   for (const placement of ["header", "footer"] as const satisfies readonly NavigationPlacement[]) {
     const base = `/admin/storefront/navigation/${placement}`;
@@ -2866,10 +2876,9 @@ export function createApp(options: CreateAppOptions = {}) {
   });
   app.get("/admin/privacy/requests", async (context) => {
     await requirePermission(context, "privacy.manage", { type: "privacy_request" });
-    return context.json({
-      data: await listPrivacyRequests(context.env.DB),
-      meta: { requestId: context.get("requestId") },
-    });
+    const query = validatedQuery(context, privacyRequestListQuerySchema);
+    const { data, total } = await listPrivacyRequests(context.env.DB, query);
+    return context.json({ data, meta: { requestId: context.get("requestId"), total } });
   });
   app.post(
     "/admin/privacy/requests",
@@ -2954,6 +2963,7 @@ export function createApp(options: CreateAppOptions = {}) {
     const result = await listCatalogMedia(context.env, {
       page,
       pageSize,
+      selectedId: context.req.query("selected"),
       query: context.req.query("query") ?? "",
     });
     return context.json({
@@ -3182,6 +3192,15 @@ export function createApp(options: CreateAppOptions = {}) {
   app.get("/admin/orders", async (context) => {
     await requirePermission(context, "orders.read", { type: "order" });
     return context.json(await listOrders(context));
+  });
+  app.get("/admin/reporting/defaults", async (context) => {
+    await requirePermission(context, "reporting.read", { type: "commerce_report" });
+    const { configuration } = await readLaunchConfiguration(context);
+    context.header("Cache-Control", "no-store");
+    return context.json({
+      data: { defaultCurrency: configuration.defaultCurrency },
+      meta: { requestId: context.get("requestId") },
+    });
   });
   app.get("/admin/reporting/products", async (context) => {
     await requirePermission(context, "reporting.read", { type: "commerce_report" });

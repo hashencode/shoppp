@@ -1,9 +1,4 @@
-import type {
-  ReportingQuery,
-  RevenueReport,
-  TrafficReport,
-  ProductSalesReport,
-} from '@shoppp/contracts'
+import type { ReportingQuery } from '@shoppp/contracts'
 import { ArrowDownOutlined, ArrowUpOutlined, InfoCircleOutlined } from '@ant-design/icons'
 import {
   Alert,
@@ -14,22 +9,24 @@ import {
   Statistic,
   Space,
   Empty,
+  Grid,
   Row,
   Skeleton,
   Select,
   Tooltip,
   Typography,
-  theme,
 } from 'antd'
 import dayjs from 'dayjs'
-import React, { useContext, useEffect, useRef, useState } from 'react'
+import React, { useContext, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AuthContext } from '../../infrastructure/auth/auth-context'
 import {
+  fetchReportingDefaultCurrency,
   fetchRevenueReport,
   fetchTrafficReport,
   fetchProductSalesReport,
 } from '../../services/reporting/api'
+import { reportCurrencyOptions } from '../../services/reporting/currencies'
 import { useI18n } from '../../shared/contexts/i18n-context'
 import { formatMinorCurrency } from '../../shared/i18n/format-currency'
 import {
@@ -38,23 +35,11 @@ import {
   AnalysisRank,
 } from '../../shared/template-kit/dashboard/analysis-ui'
 import { resolveDefaultTimeZone } from '../../shared/utils/time-zones'
+import { reportDateRangeClassNames } from '../reports/report-date-range-layout'
 import { DashboardChart } from './dashboard-chart'
 
 void React
-const CURRENCY_OPTIONS = [
-  ...new Set([
-    'CNY',
-    'USD',
-    'EUR',
-    'GBP',
-    'JPY',
-    'HKD',
-    'SGD',
-    'AUD',
-    'CAD',
-    ...Intl.supportedValuesOf('currency'),
-  ]),
-].map((value) => ({ label: value, value }))
+type DashboardQuery = Omit<ReportingQuery, 'currency'> & { currency?: string }
 
 const todayInZone = (timeZone: string): string => {
   const parts = new Intl.DateTimeFormat('en-US', {
@@ -67,7 +52,7 @@ const todayInZone = (timeZone: string): string => {
   return `${part('year')}-${part('month')}-${part('day')}`
 }
 
-const initialQuery = (storageKey: string | null): ReportingQuery => {
+const initialQuery = (storageKey: string | null): DashboardQuery => {
   let timeZone = 'UTC'
   try {
     timeZone = resolveDefaultTimeZone()
@@ -75,36 +60,49 @@ const initialQuery = (storageKey: string | null): ReportingQuery => {
     // Keep UTC if the browser cannot resolve its timezone.
   }
   const today = dayjs(todayInZone(timeZone))
-  let currency = 'CNY'
+  let currency: string | undefined
   try {
     const saved = storageKey ? window.localStorage.getItem(storageKey) : null
-    if (CURRENCY_OPTIONS.some((option) => option.value === saved)) currency = saved!
+    if (reportCurrencyOptions.some((option) => option.value === saved)) currency = saved!
   } catch {
     // Storage may be unavailable; keep the default.
   }
   return {
-    currency,
+    ...(currency ? { currency } : {}),
     endDate: today.format('YYYY-MM-DD'),
     startDate: today.subtract(29, 'day').format('YYYY-MM-DD'),
     timeZone,
   }
 }
 
-type FinancialSnapshot = {
-  key: string
-  query: ReportingQuery
-  revenue: RevenueReport | null
-  products: ProductSalesReport | null
-}
-type TrafficSnapshot = { key: string; report: TrafficReport | null }
-
-const Failure = ({ onRetry }: { onRetry: () => void }) => {
-  const { t } = useI18n()
-  return (
-    <Button size="small" onClick={onRetry}>
-      {t('Retry')}
-    </Button>
+function useReport<Q, R>(query: Q | null, read: (query: Q) => Promise<R>) {
+  const [attempt, setAttempt] = useState(0)
+  const [snapshot, setSnapshot] = useState<{ query: Q; attempt: number; data: R | null } | null>(
+    null
   )
+  useEffect(() => {
+    if (query === null) return
+    let current = true
+    void read(query).then(
+      (data) => {
+        if (current) setSnapshot({ query, attempt, data })
+      },
+      () => {
+        if (current) setSnapshot({ query, attempt, data: null })
+      }
+    )
+    return () => {
+      current = false
+    }
+  }, [query, read, attempt])
+  const result =
+    snapshot && snapshot.query === query && snapshot.attempt === attempt ? snapshot : null
+  return {
+    data: result?.data,
+    failed: result?.data === null,
+    loading: query !== null && !result,
+    retry: () => setAttempt((value) => value + 1),
+  }
 }
 
 const MetricCard = ({
@@ -118,7 +116,6 @@ const MetricCard = ({
   control,
   empty,
   loading,
-  retry,
   bars = false,
 }: {
   label: string
@@ -132,10 +129,8 @@ const MetricCard = ({
   empty: boolean
   loading: boolean
   bars?: boolean
-  retry: () => void
 }) => {
   const { locale, t } = useI18n()
-  const { token } = theme.useToken()
   const format = (amount: number) =>
     currency
       ? formatMinorCurrency(amount, currency, locale)
@@ -163,38 +158,29 @@ const MetricCard = ({
       {loading ? (
         <Skeleton active paragraph={{ rows: 2 }} title={false} />
       ) : value === undefined ? (
-        <Failure onRetry={retry} />
-      ) : empty ? (
-        <div className="flex flex-grow items-center justify-center">
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} />
-        </div>
+        <Typography.Text type="secondary">{t('Unavailable')}</Typography.Text>
       ) : (
         <div className="flex flex-grow flex-col">
           <div className="flex flex-grow flex-col justify-between">
             <div data-testid="metric-value">
               <Statistic value={value} formatter={() => format(value)} />
             </div>
-            <DashboardChart
-              label={t('Daily trend for {metric}', { metric: label })}
-              series={series}
-              currency={currency}
-              mini
-              bars={bars}
-            />
+            {!empty && (
+              <DashboardChart
+                label={t('Daily trend for {metric}', { metric: label })}
+                series={series}
+                currency={currency}
+                mini
+                bars={bars}
+              />
+            )}
           </div>
-          {delta !== undefined && (
+          {!empty && delta !== undefined && (
             <>
               <Divider className="!my-3" />
-              <p
-                className="mb-0 text-[13px]"
-                style={{
-                  color:
-                    delta !== 0
-                      ? delta > 0
-                        ? token.colorSuccessText
-                        : token.colorErrorText
-                      : token.colorTextSecondary,
-                }}
+              <Typography.Text
+                className="text-[13px]"
+                type={delta > 0 ? 'success' : delta < 0 ? 'danger' : 'secondary'}
               >
                 <Tooltip title={t('Previous {window}', { window: comparisonWindow ?? '—' })}>
                   <span>
@@ -214,7 +200,7 @@ const MetricCard = ({
                     )}
                   </span>
                 </Tooltip>
-              </p>
+              </Typography.Text>
             </>
           )}
         </div>
@@ -228,73 +214,45 @@ export const DashboardPage = () => {
   const storageKey = auth?.session
     ? `shoppp.dashboard.currency:${auth.session.environment}:${auth.session.identityId}`
     : null
-  return <DashboardContent key={storageKey ?? 'anonymous'} storageKey={storageKey} />
+  const { t } = useI18n()
+  return (
+    <div className="space-y-4">
+      <h1 className="text-xl font-semibold">{t('Home')}</h1>
+      <DashboardContent key={storageKey ?? 'anonymous'} storageKey={storageKey} />
+    </div>
+  )
 }
 
 const DashboardContent = ({ storageKey }: { storageKey: string | null }) => {
-  const { token } = theme.useToken()
   const navigate = useNavigate()
+  const { xl: wideReport } = Grid.useBreakpoint()
   const { locale, t } = useI18n()
-  const [query, setQuery] = useState<ReportingQuery>(() => initialQuery(storageKey))
+  const [query, setQuery] = useState(() => initialQuery(storageKey))
   const [preset, setPreset] = useState('30')
   const [rangeError, setRangeError] = useState(false)
   const [tab, setTab] = useState('sales')
-  const [financialRetry, setFinancialRetry] = useState(0)
-  const [trafficRetry, setTrafficRetry] = useState(0)
-  const [financial, setFinancial] = useState<FinancialSnapshot | null>(null)
-  const [traffic, setTraffic] = useState<TrafficSnapshot | null>(null)
-  const financialRequest = useRef(0)
-  const trafficRequest = useRef(0)
-  const { startDate, endDate, timeZone, currency } = query
-  const financialKey = JSON.stringify(query)
-  const trafficKey = JSON.stringify({ startDate, endDate, timeZone })
-
-  useEffect(() => {
-    const request = ++financialRequest.current
-    const snapshot = { ...query }
-    void Promise.allSettled([fetchRevenueReport(snapshot), fetchProductSalesReport(snapshot)]).then(
-      ([revenue, products]) => {
-        if (financialRequest.current !== request) return
-        setFinancial({
-          key: financialKey,
-          query: snapshot,
-          revenue: revenue.status === 'fulfilled' ? revenue.value : null,
-          products: products.status === 'fulfilled' ? products.value : null,
-        })
-      }
-    )
-    return () => {
-      financialRequest.current += 1
-    }
-  }, [query, financialKey, financialRetry])
-
-  useEffect(() => {
-    const request = ++trafficRequest.current
-    void fetchTrafficReport({ startDate, endDate, timeZone }).then(
-      (report) => {
-        if (request === trafficRequest.current) setTraffic({ key: trafficKey, report })
-      },
-      () => {
-        if (request === trafficRequest.current) setTraffic({ key: trafficKey, report: null })
-      }
-    )
-    return () => {
-      trafficRequest.current += 1
-    }
-  }, [startDate, endDate, timeZone, trafficKey, trafficRetry])
-
-  const finances = financial?.key === financialKey ? financial : null
-  const visits = traffic?.key === trafficKey ? traffic : null
-  const revenue = finances?.revenue
-  const report = visits?.report
-  const retryFinancial = () => {
-    setFinancial(null)
-    setFinancialRetry((value) => value + 1)
-  }
-  const retryTraffic = () => {
-    setTraffic(null)
-    setTrafficRetry((value) => value + 1)
-  }
+  const { startDate, endDate, timeZone } = query
+  const defaults = useReport(query.currency ? null : true, fetchReportingDefaultCurrency)
+  const currency = query.currency ?? defaults.data ?? undefined
+  const trafficQuery = useMemo(
+    () => ({ startDate, endDate, timeZone }),
+    [startDate, endDate, timeZone]
+  )
+  const financialQuery = useMemo(
+    () => (currency ? { ...trafficQuery, currency } : null),
+    [currency, trafficQuery]
+  )
+  const sales = useReport(financialQuery, fetchRevenueReport)
+  const products = useReport(financialQuery, fetchProductSalesReport)
+  const traffic = useReport(trafficQuery, fetchTrafficReport)
+  const revenue = sales.data
+  const report = traffic.data
+  const failures = [
+    { label: t('Store currency'), ...defaults },
+    { label: t('Sales'), ...sales },
+    { label: t('Top products by sales'), ...products },
+    { label: t('Page views'), ...traffic },
+  ].filter((source) => source.failed)
   const commitDates = (start: string, end: string) => {
     const days = dayjs(end).diff(dayjs(start), 'day')
     if (days < 0 || days > 366) {
@@ -343,7 +301,8 @@ const DashboardContent = ({ storageKey }: { storageKey: string | null }) => {
     <Select
       aria-label={t('Currency')}
       value={currency}
-      options={CURRENCY_OPTIONS}
+      options={reportCurrencyOptions}
+      placeholder={t('Currency')}
       showSearch
       optionFilterProp="label"
       size="small"
@@ -412,23 +371,21 @@ const DashboardContent = ({ storageKey }: { storageKey: string | null }) => {
         control={card.key === 'grossSales' ? currencyControl : undefined}
         empty={card.empty}
         bars={card.key === 'orderCount'}
-        loading={!finances}
-        retry={retryFinancial}
+        loading={defaults.loading || sales.loading}
       />
     </Col>
   )
   const isSales = tab === 'sales'
-  const chartReady = isSales ? finances : visits
+  const chartLoading = isSales ? defaults.loading || sales.loading : traffic.loading
   const chartData = isSales ? revenue : report
-  const rankingReport = isSales ? finances?.products : report
+  const rankingReport = isSales ? products.data : report
   const series = isSales
     ? revenue?.current.series.map((row) => ({ date: row.date, value: row.grossSales }))
     : report?.series.map((row) => ({ date: row.date, value: row.pageViews }))
   const rankings = isSales
-    ? finances?.products?.products.map((product) => ({ ...product, value: product.grossSales }))
+    ? products.data?.products.map((product) => ({ ...product, value: product.grossSales }))
     : report?.products.map((product) => ({ ...product, value: product.pageViews }))
   const showRanking = !!rankings?.length
-  const retry = isSales ? retryFinancial : retryTraffic
   const hasTrafficActivity =
     report &&
     [
@@ -440,10 +397,10 @@ const DashboardContent = ({ storageKey }: { storageKey: string | null }) => {
   const noActivity =
     revenue &&
     report &&
-    finances?.products &&
+    products.data &&
     !hasFinancialActivity &&
     !hasTrafficActivity &&
-    finances.products.products.length === 0 &&
+    products.data.products.length === 0 &&
     report.products.length === 0
 
   const dateControls = (
@@ -454,11 +411,8 @@ const DashboardContent = ({ storageKey }: { storageKey: string | null }) => {
           .map(({ value, label }) => (
             <Button
               key={value}
-              type="text"
+              type={preset === value ? 'link' : 'text'}
               onClick={() => changePreset(value)}
-              style={{
-                color: preset === value ? token.colorPrimary : token.colorTextSecondary,
-              }}
             >
               {label}
             </Button>
@@ -472,6 +426,7 @@ const DashboardContent = ({ storageKey }: { storageKey: string | null }) => {
         options={datePresets}
       />
       <DatePicker.RangePicker
+        classNames={reportDateRangeClassNames}
         variant="filled"
         aria-label={t('Date range')}
         value={[dayjs(startDate), dayjs(endDate)]}
@@ -492,19 +447,22 @@ const DashboardContent = ({ storageKey }: { storageKey: string | null }) => {
     <Alert type="warning" title={t('Select an ordered date range of at most 367 days.')} />
   )
 
-  if (noActivity) {
-    return (
-      <div className="flex min-h-[calc(100dvh-104px)] items-center justify-center">
-        <Empty
-          image={Empty.PRESENTED_IMAGE_SIMPLE}
-          description={t('Not enough data to display the dashboard yet.')}
-        />
-      </div>
-    )
-  }
-
   return (
     <div className="space-y-4">
+      {failures.length > 0 && (
+        <Alert
+          type="error"
+          showIcon
+          title={t('Could not load {reports}.', {
+            reports: new Intl.ListFormat(locale).format(failures.map(({ label }) => label)),
+          })}
+          action={
+            <Button size="small" onClick={() => failures.forEach(({ retry }) => retry())}>
+              {t('Retry')}
+            </Button>
+          }
+        />
+      )}
       <Row gutter={[24, 16]}>
         {renderFinancialCard(financialCards[0]!)}
         <Col xs={24} sm={12} xl={6} className="flex">
@@ -522,8 +480,7 @@ const DashboardContent = ({ storageKey }: { storageKey: string | null }) => {
             series={
               report?.series.map((row) => ({ date: row.date, value: row.uniqueVisitors })) ?? []
             }
-            loading={!visits}
-            retry={retryTraffic}
+            loading={traffic.loading}
           />
         </Col>
         {financialCards.slice(1).map(renderFinancialCard)}
@@ -535,32 +492,38 @@ const DashboardContent = ({ storageKey }: { storageKey: string | null }) => {
         ]}
         activeTabKey={tab}
         onTabChange={setTab}
-        tabBarExtraContent={dateControls}
+        tabBarExtraContent={wideReport ? dateControls : undefined}
       >
+        {!wideReport && <div className="mb-4">{dateControls}</div>}
         {rangeFeedback}
         <Row gutter={[48, 16]}>
           <Col xs={24} lg={showRanking ? 16 : 24}>
-            {!chartReady ? (
+            {chartLoading ? (
               <Skeleton active />
-            ) : !chartData ? (
-              <Failure onRetry={retry} />
-            ) : (
+            ) : noActivity ? (
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description={t('No sales or visits in this period. Try a different date range.')}
+              />
+            ) : chartData ? (
               <DashboardChart
+                key={showRanking ? 'with-ranking' : 'full-width'}
                 label={isSales ? t('Daily gross sales') : t('Daily page views')}
                 series={series ?? []}
                 currency={isSales ? currency : undefined}
               />
+            ) : (
+              <Typography.Text type="secondary">{t('Unavailable')}</Typography.Text>
             )}
-            {isSales && revenue && (
+            {isSales && revenue && financialQuery && (
               <Button
                 onClick={() =>
-                  navigate(`/reports/orders?${new URLSearchParams(finances!.query).toString()}`)
+                  navigate(`/reports/orders?${new URLSearchParams(financialQuery).toString()}`)
                 }
               >
                 {t('View underlying orders')}
               </Button>
             )}
-            {chartData && !rankingReport && <Failure onRetry={retry} />}
           </Col>
           {showRanking && (
             <Col xs={24} lg={8}>
@@ -585,7 +548,7 @@ const DashboardContent = ({ storageKey }: { storageKey: string | null }) => {
                       )}
                     </span>
                     <span className="shrink-0">
-                      {isSales
+                      {isSales && currency
                         ? formatMinorCurrency(product.value, currency, locale)
                         : new Intl.NumberFormat(locale).format(product.value)}
                     </span>

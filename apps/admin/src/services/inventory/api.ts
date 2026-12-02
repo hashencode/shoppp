@@ -61,14 +61,15 @@ export const fetchInventoryDetail = async (
 export const adjustInventory = async (
   variantId: string,
   warehouseId: string,
-  input: { quantityDelta: number; reason: string }
+  input: { quantityDelta: number; reason: string },
+  idempotencyKey: string
 ): Promise<InventoryDetail> => {
   const response = await apiClient.post<{ data: InventoryDetail }>(
     `/admin/inventory/${encodeURIComponent(variantId)}/${encodeURIComponent(
       warehouseId
     )}/adjustments`,
     input,
-    { headers: { 'Idempotency-Key': `inventory-adjust-${crypto.randomUUID()}` } }
+    { headers: { 'Idempotency-Key': idempotencyKey } }
   )
   return response.data.data
 }

@@ -110,7 +110,10 @@ export async function listAuditEvents(
   const rows = await db
     .prepare(
       `SELECT id, actor_type, actor_id, action, target_type, target_id, result, reason,
-              request_id, metadata_json, created_at
+              request_id, metadata_json, created_at,
+              (SELECT display_name FROM admin_identities
+                WHERE id = audit_events.actor_id AND audit_events.actor_type = 'admin'
+                  AND principal_kind = 'human') AS actor_display_name
          FROM audit_events
         ${clauses.length ? `WHERE ${clauses.join(" AND ")}` : ""}
         ORDER BY created_at DESC, id DESC
@@ -120,6 +123,7 @@ export async function listAuditEvents(
     .all<{
       action: string;
       actor_id: string | null;
+      actor_display_name: string | null;
       actor_type: AuditEvent["actorType"];
       created_at: string;
       id: string;
@@ -136,6 +140,7 @@ export async function listAuditEvents(
     data: page.map((row) => ({
       action: row.action,
       actorId: row.actor_id,
+      ...(row.actor_display_name ? { actorDisplayName: row.actor_display_name } : {}),
       actorType: row.actor_type,
       createdAt: row.created_at,
       id: row.id,

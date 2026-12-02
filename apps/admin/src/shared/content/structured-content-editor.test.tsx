@@ -1,6 +1,6 @@
 import React from 'react'
 import type { StorefrontContentSection } from '@shoppp/contracts'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, rstest } from '@rstest/core'
 
 import { StructuredContentEditor } from './structured-content-editor'
@@ -52,42 +52,43 @@ describe('StructuredContentEditor', () => {
         targetBehavior: 'new-window',
       },
     })
-    const internal: StorefrontContentSection = {
-      ...sections[1],
-      kind: 'link',
-      link: {
-        label: 'Visit',
-        target: { kind: 'internal', reference: { kind: 'page', id: 'page.about' } },
-        targetBehavior: 'same-window',
-      },
-    }
-    rerender(<StructuredContentEditor value={[internal]} onChange={onChange} />)
-    expect(screen.getByRole('combobox', { name: '资源类型' })).toBeTruthy()
-    fireEvent.change(screen.getByLabelText('资源 ID'), {
-      target: { value: 'page.contact' },
-    })
-    expect(onChange.mock.calls[2]?.[0]?.[0]).toEqual({
-      ...internal,
-      link: {
-        ...internal.link,
-        target: { kind: 'internal', reference: { kind: 'page', id: 'page.contact' } },
-      },
-    })
+    rerender(<StructuredContentEditor value={sections} onChange={onChange} disabled />)
+    expect(screen.queryByRole('button', { name: '添加内容块' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /上移|下移|移除/ })).toBeNull()
   })
 
-  it('offers only the bounded v1 section set and emits plain text edits', () => {
+  it('offers the policy block types and emits a new paragraph', async () => {
     const onChange = rstest.fn()
     render(<StructuredContentEditor value={[]} onChange={onChange} />)
+    fireEvent.click(screen.getByRole('button', { name: '添加内容块' }))
+    for (const name of ['标题', '段落', '列表', '图片', '链接']) {
+      expect(await screen.findByRole('menuitem', { name })).toBeTruthy()
+    }
+    fireEvent.click(screen.getByRole('menuitem', { name: '段落' }))
+    expect(onChange.mock.calls[0]?.[0]).toMatchObject([{ kind: 'paragraph', text: '' }])
+  })
 
-    expect(screen.getByRole('button', { name: '添加标题' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: '添加段落' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: '添加列表' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: '添加图片' })).toBeTruthy()
-    expect(screen.queryByText(/HTML|embed|script/i)).toBeNull()
-
-    fireEvent.click(screen.getByRole('button', { name: '添加段落' }))
-    const paragraph = onChange.mock.calls[0]?.[0]
-    expect(paragraph).toMatchObject([{ kind: 'paragraph', text: '' }])
+  it('moves a complete block with its existing key and edits it at the new position', () => {
+    const sections: StorefrontContentSection[] = [
+      { id: 'section.first', kind: 'paragraph', text: 'First draft' },
+      { id: 'section.second', kind: 'paragraph', text: 'Second draft' },
+    ]
+    const onChange = rstest.fn()
+    const { rerender } = render(<StructuredContentEditor value={sections} onChange={onChange} />)
+    const second = within(screen.getAllByRole('listitem')[1]!)
+    expect((second.getByRole('button', { name: /下移/ }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(second.getByRole('button', { name: /上移/ }))
+    const reordered = onChange.mock.calls[0]![0] as StorefrontContentSection[]
+    expect(reordered).toEqual([sections[1], sections[0]])
+    rerender(<StructuredContentEditor value={reordered} onChange={onChange} />)
+    const first = within(screen.getAllByRole('listitem')[0]!)
+    fireEvent.change(first.getByRole('textbox'), { target: { value: 'Second revised' } })
+    expect(onChange.mock.calls[1]?.[0]).toEqual([
+      { ...sections[1], text: 'Second revised' },
+      sections[0],
+    ])
+    fireEvent.click(first.getByRole('button', { name: /移除/ }))
+    expect(onChange.mock.calls[2]?.[0]).toEqual([sections[0]])
   })
 
   it('clamps pasted list content to the section contract', () => {
@@ -112,12 +113,14 @@ describe('StructuredContentEditor', () => {
     expect(emitted.items[0]).toHaveLength(500)
   })
 
-  it('limits publishable Content to the audited sections and emits typed links', () => {
+  it('limits publishable Content to the audited sections and emits typed links', async () => {
     const onChange = rstest.fn()
     render(<StructuredContentEditor contentMode="publishable" value={[]} onChange={onChange} />)
 
-    expect(screen.queryByRole('button', { name: '添加列表' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: '添加链接' }))
+    fireEvent.click(screen.getByRole('button', { name: '添加内容块' }))
+    expect(await screen.findByRole('menuitem', { name: '链接' })).toBeTruthy()
+    expect(screen.queryByRole('menuitem', { name: '列表' })).toBeNull()
+    fireEvent.click(screen.getByRole('menuitem', { name: '链接' }))
     expect(onChange.mock.calls[0]?.[0]).toMatchObject([
       {
         kind: 'link',

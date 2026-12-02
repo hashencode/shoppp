@@ -259,6 +259,92 @@ describe("order operations", () => {
     });
   });
 
+  test("counts and paginates eligible fulfillment orders after applying the queue filters", async () => {
+    const ready = await seedOperationalOrder("ready");
+    const inTransit = await seedOperationalOrder("intransit");
+    const unpaid = await seedOperationalOrder("unpaid");
+    const delivered = await seedOperationalOrder("delivered");
+    const canceled = await seedOperationalOrder("canceled");
+    const refunded = await seedOperationalOrder("refunded");
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE orders SET payment_status = 'partially_refunded', fulfillment_status = 'shipped' WHERE id = ?",
+      ).bind(inTransit.orderId),
+      env.DB.prepare("UPDATE orders SET payment_status = 'pending' WHERE id = ?").bind(
+        unpaid.orderId,
+      ),
+      env.DB.prepare("UPDATE orders SET fulfillment_status = 'delivered' WHERE id = ?").bind(
+        delivered.orderId,
+      ),
+      env.DB.prepare("UPDATE orders SET order_status = 'canceled' WHERE id = ?").bind(
+        canceled.orderId,
+      ),
+      env.DB.prepare("UPDATE orders SET payment_status = 'refunded' WHERE id = ?").bind(
+        refunded.orderId,
+      ),
+    ]);
+
+    const app = appFor("order-operator");
+    const read = async (params: string) => {
+      const response = await app.fetch(
+        request(`/admin/orders?query=operator-fixture&${params}`, "order-operator"),
+        env,
+      );
+      expect(response.status).toBe(200);
+      return response.json<{ data: { publicReference: string }[]; meta: { total: number } }>();
+    };
+    const first = await read("queue=fulfillment&pageSize=1&page=1");
+    const second = await read("queue=fulfillment&pageSize=1&page=2");
+    expect(first.meta).toMatchObject({ page: 1, pageSize: 1, total: 2 });
+    expect(second.meta).toMatchObject({ page: 2, pageSize: 1, total: 2 });
+    expect([...first.data, ...second.data].map((row) => row.publicReference).sort()).toEqual(
+      [ready.reference, inTransit.reference].sort(),
+    );
+    const shipped = await read("queue=fulfillment&fulfillmentStatus=shipped");
+    expect(shipped).toMatchObject({
+      data: [{ publicReference: inTransit.reference }],
+      meta: { total: 1 },
+    });
+    const ordinary = await read("pageSize=20");
+    expect(ordinary.meta.total).toBe(6);
+  });
+
+  test("offers only refundable payments and keeps cancellation unavailable while a refund is pending", async () => {
+    const order = await seedOperationalOrder("actions");
+    const app = appFor("order-operator");
+    const actions = async () => {
+      const res = await app.fetch(
+        request(`/admin/orders/${order.reference}`, "order-operator"),
+        env,
+      );
+      expect(res.status).toBe(200);
+      return adminOrderDetailSchema.parse((await res.json<{ data: unknown }>()).data)
+        .allowedActions;
+    };
+    for (const status of ["pending", "authorized", "failed", "canceled", "refunded"]) {
+      await env.DB.prepare("UPDATE orders SET payment_status = ? WHERE id = ?")
+        .bind(status, order.orderId)
+        .run();
+      expect(await actions()).toMatchObject({ cancel: false, refundMaximum: 0 });
+    }
+    await env.DB.prepare(
+      "UPDATE orders SET payment_status = 'paid', provider_payment_id = NULL WHERE id = ?",
+    )
+      .bind(order.orderId)
+      .run();
+    expect(await actions()).toMatchObject({ cancel: false, refundMaximum: 0 });
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE orders SET provider_payment_id = 'provider-pending-test' WHERE id = ?",
+      ).bind(order.orderId),
+      env.DB.prepare(
+        `INSERT INTO refunds (id, order_id, amount, currency, reason, status, created_at, updated_at)
+         VALUES ('pending-eligibility', ?, 100, 'USD', 'Pending refund', 'pending', ?, ?)`,
+      ).bind(order.orderId, NOW, NOW),
+    ]);
+    expect(await actions()).toMatchObject({ cancel: false, refundMaximum: 2400 });
+  });
+
   test("moves a paid order through picking, packed, and one shipment", async () => {
     const operation = await seedOperationalOrder("ship");
     const app = appFor("order-operator");

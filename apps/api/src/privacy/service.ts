@@ -1,4 +1,8 @@
-import type { CreatePrivacyRequest, PrivacyRequest } from "@shoppp/contracts";
+import type {
+  CreatePrivacyRequest,
+  PrivacyRequest,
+  PrivacyRequestListQuery,
+} from "@shoppp/contracts";
 import type { Context } from "hono";
 
 import type { ApiEnvironment } from "../http/context";
@@ -198,17 +202,33 @@ export async function createPrivacyRequest(
   return dto((await loadRequest(context.env.DB, id))!);
 }
 
-export async function listPrivacyRequests(db: D1Database): Promise<PrivacyRequest[]> {
-  const rows = await db
-    .prepare(
-      `SELECT id, subject_hash, type, status, decision, object_key, expires_at,
+export async function listPrivacyRequests(db: D1Database, query: PrivacyRequestListQuery) {
+  const clauses: string[] = [];
+  const bindings: string[] = [];
+  if (query.type) {
+    clauses.push("type = ?");
+    bindings.push(query.type);
+  }
+  if (query.decision) {
+    clauses.push("decision = ?");
+    bindings.push(query.decision);
+  }
+  const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+  const [rows, count] = await db.batch<PrivacyRequestRow | { total: number }>([
+    db
+      .prepare(
+        `SELECT id, subject_hash, type, status, decision, object_key, expires_at,
               completed_at, created_at
-         FROM privacy_requests
-        ORDER BY created_at DESC, id DESC
-        LIMIT 100`,
-    )
-    .all<PrivacyRequestRow>();
-  return rows.results.map(dto);
+         FROM privacy_requests ${where}
+        ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`,
+      )
+      .bind(...bindings, query.pageSize, (query.page - 1) * query.pageSize),
+    db.prepare(`SELECT COUNT(*) AS total FROM privacy_requests ${where}`).bind(...bindings),
+  ]);
+  return {
+    data: (rows!.results as PrivacyRequestRow[]).map(dto),
+    total: (count!.results[0] as { total: number }).total,
+  };
 }
 
 export async function downloadPrivacyExport(

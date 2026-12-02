@@ -14,6 +14,14 @@ import {
 
 void React
 
+type ResourcePage = {
+  data: StorefrontCatalogResource[]
+  selectedResource?: StorefrontCatalogResource | null
+  page: number
+  pageSize: number
+  total: number
+}
+
 const PAGE_SIZE = 12
 
 export const StorefrontResourcePicker = ({
@@ -37,12 +45,8 @@ export const StorefrontResourcePicker = ({
     page: number
     pageSize: number
     query: string
-  }) => Promise<{
-    data: StorefrontCatalogResource[]
-    page: number
-    pageSize: number
-    total: number
-  }>
+    selected?: string
+  }) => Promise<ResourcePage>
   onChange: (id?: string) => void
   releaseId?: string
   selected?: StorefrontCatalogResource
@@ -54,6 +58,8 @@ export const StorefrontResourcePicker = ({
   const selectRef = React.useRef<GetRef<typeof Select>>(null)
   const requestGeneration = useRef(0)
   const [items, setItems] = useState<StorefrontCatalogResource[]>([])
+  const [resolvedSelection, setResolvedSelection] = useState<StorefrontCatalogResource | null>(null)
+  const selectedId = loadResources ? value : undefined
   const [page, setPage] = useState(1)
   const [query, setQuery] = useState('')
   const [total, setTotal] = useState(0)
@@ -71,8 +77,8 @@ export const StorefrontResourcePicker = ({
     setLoading(true)
     setError(null)
     try {
-      const result = loadResources
-        ? await loadResources({ kind, page, pageSize: PAGE_SIZE, query })
+      const result: ResourcePage = loadResources
+        ? await loadResources({ kind, page, pageSize: PAGE_SIZE, query, selected: selectedId })
         : await fetchStorefrontCatalogResources({
             kind,
             page,
@@ -81,6 +87,7 @@ export const StorefrontResourcePicker = ({
             releaseId: releaseId!,
           })
       if (generation !== requestGeneration.current) return
+      setResolvedSelection(result.selectedResource ?? null)
       setItems(result.data)
       setTotal(result.total)
     } catch (cause) {
@@ -89,7 +96,7 @@ export const StorefrontResourcePicker = ({
     } finally {
       if (generation === requestGeneration.current) setLoading(false)
     }
-  }, [available, kind, loadResources, page, query, releaseId])
+  }, [available, kind, loadResources, page, query, releaseId, selectedId])
 
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 0)
@@ -99,8 +106,10 @@ export const StorefrontResourcePicker = ({
     }
   }, [load])
 
-  const options = [...items]
-  if (selected && !options.some(({ id }) => id === selected.id)) options.unshift(selected)
+  const options = items.filter((resource) => resource.kind === kind)
+  const current = selected ?? (resolvedSelection?.id === value ? resolvedSelection : null)
+  if (current?.kind === kind && !options.some(({ id }) => id === current.id))
+    options.unshift(current)
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   return (
@@ -126,6 +135,11 @@ export const StorefrontResourcePicker = ({
           loading={loading}
           status={missing ? 'error' : undefined}
           value={missing ? undefined : value}
+          labelRender={
+            loadResources
+              ? ({ label: optionLabel }) => optionLabel ?? t('Selected resource unavailable')
+              : undefined
+          }
           options={options.map((resource) => ({
             label: `${resource.name} · ${resource.path}`,
             value: resource.id,

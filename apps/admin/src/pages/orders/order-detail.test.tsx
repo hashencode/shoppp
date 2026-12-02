@@ -64,6 +64,8 @@ const detail: AdminOrderDetail = {
       city: 'Portland',
       countryCode: 'US',
       line1: '100 Market Street',
+      line2: 'Suite 204',
+      phone: '503-555-0100',
       name: 'Example Shopper',
       postalCode: '97205',
       region: 'OR',
@@ -132,13 +134,15 @@ describe('OrderDetailPage', () => {
   it('shows immutable facts and a unified timeline without mutation controls for viewers', async () => {
     renderPage(['orders.read'])
 
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'ORD-TEST001' })).toBeTruthy())
-    expect(screen.getByText('Atlas Carry-on')).toBeTruthy()
+    await screen.findByText('Atlas Carry-on')
+    expect(screen.getByRole('heading', { name: 'ORD-TEST001', level: 4 })).toBeTruthy()
+    expect(screen.getByText('Suite 204', { exact: false })).toBeTruthy()
+    expect(screen.getByText('503-555-0100')).toBeTruthy()
     expect(screen.getByText('Order receipt')).toBeTruthy()
-    expect(screen.getByText('Payment · paid')).toBeTruthy()
+    expect(screen.getByText('Paid')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Refund' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Cancel order' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Mark picking' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Start picking' })).toBeNull()
   })
 
   it('localizes structured shipment semantics on language change but preserves raw and legacy data', async () => {
@@ -173,23 +177,23 @@ describe('OrderDetailPage', () => {
       })
     )
     renderPage(['orders.read'], 'zh-CN')
-    await waitFor(() => expect(screen.getByRole('columnheader', { name: '承运商' })).toBeTruthy())
+    await waitFor(() => expect(screen.getByRole('heading', { name: '订单动态' })).toBeTruthy())
     const row = (id: string) => document.querySelector(`tr[data-row-key="${id}"]`) as HTMLElement
     const structured = within(row('structured'))
-    expect(structured.getAllByText('已发货')).toHaveLength(2)
+    expect(structured.getByText('已发货')).toBeTruthy()
     expect(structured.getAllByText('Refund')).toHaveLength(2)
     expect(structured.getByText('Order')).toBeTruthy()
     expect(structured.getByText('Tracking / # 42').textContent).toBe(' Tracking / # 42 ')
     expect(
       within(row('legacy')).getByText(shipment.label, { normalizer: (text) => text }).textContent
     ).toBe(shipment.label)
-    const emptyCells = within(row('empty')).getAllByRole('cell')
-    expect(emptyCells[4]?.textContent).toBe('')
-    expect(emptyCells[5]?.textContent).toBe('—')
-    expect(within(row('spaces')).getAllByRole('cell')[4]?.textContent).toBe('   ')
+    const emptyCells = row('empty').querySelectorAll('dd')
+    expect(emptyCells[0]?.textContent).toBe('')
+    expect(emptyCells[1]?.textContent).toBe('—')
+    expect(row('spaces').querySelector('dd')?.textContent).toBe('   ')
     fireEvent.click(screen.getByRole('button', { name: 'English' }))
     await waitFor(() =>
-      expect(within(row('structured')).getAllByText('Shipment dispatched')).toHaveLength(2)
+      expect(within(row('structured')).getByText('Shipment dispatched')).toBeTruthy()
     )
     expect(
       within(row('legacy')).getByText(shipment.label, { normalizer: (text) => text }).textContent
@@ -202,9 +206,9 @@ describe('OrderDetailPage', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Refund' })).toBeTruthy())
 
     fireEvent.click(screen.getByRole('button', { name: 'Refund' }))
-    expect(screen.getByText('This action is audited and cannot be silently reversed.')).toBeTruthy()
-    fireEvent.change(screen.getByRole('spinbutton', { name: /Amount in minor units/ }), {
-      target: { value: '500' },
+    expect(screen.getByText('Available to refund: $25.00')).toBeTruthy()
+    fireEvent.change(screen.getByRole('spinbutton', { name: /Refund amount/ }), {
+      target: { value: '5.00' },
     })
     fireEvent.change(screen.getByRole('textbox', { name: 'Reason' }), {
       target: { value: 'Customer service adjustment' },
@@ -218,8 +222,61 @@ describe('OrderDetailPage', () => {
         reason: 'Customer service adjustment',
       })
     )
-    await waitFor(() => expect(screen.getByText('Payment · partially_refunded')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('Partially refunded')).toBeTruthy())
   })
+  it.each([
+    { currency: 'JPY', invalid: '5.1', valid: '11', expected: 11 },
+    { currency: 'KWD', invalid: '0.0501', valid: '0.051', expected: 51 },
+  ])(
+    'validates and submits the precision of $currency',
+    async ({ currency, invalid, valid, expected }) => {
+      server.use(
+        http.get('*/admin/orders/ORD-TEST001', () =>
+          HttpResponse.json({
+            data: { ...detail, facts: { ...detail.facts, currency } },
+          })
+        )
+      )
+      renderPage(['orders.read', 'orders.refund'])
+      fireEvent.click(await screen.findByRole('button', { name: 'Refund' }))
+      fireEvent.change(screen.getByRole('textbox', { name: 'Reason' }), {
+        target: { value: 'Currency precision adjustment' },
+      })
+      const amount = screen.getByRole('spinbutton', { name: `Refund amount (${currency})` })
+      for (const value of [invalid, '4000']) {
+        fireEvent.change(amount, { target: { value } })
+        fireEvent.click(screen.getByRole('button', { name: 'Confirm operation' }))
+        await screen.findByText('Enter a valid amount within the refundable balance.')
+        expect(refundBody).toBeUndefined()
+      }
+      fireEvent.change(amount, { target: { value: valid } })
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm operation' }))
+      await waitFor(() => expect(refundBody).toMatchObject({ amount: expected }))
+    }
+  )
+
+  it('keeps the last successful read on a temporary failure and removes it if access is revoked', async () => {
+    renderPage(['orders.read', 'orders.refund'])
+    await screen.findByRole('button', { name: 'Refund' })
+    let status = 503
+    server.use(
+      http.get('*/admin/orders/ORD-TEST001', () =>
+        HttpResponse.json({ error: { code: 'read_failed', message: 'Cannot load' } }, { status })
+      )
+    )
+    fireEvent.click(screen.getByRole('button', { name: /^(loading )?Refresh$/ }))
+    await screen.findByText('Order could not be refreshed')
+    expect(screen.getByText('shopper@example.test')).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Refund' }) as HTMLButtonElement).disabled).toBe(
+      true
+    )
+    status = 403
+    fireEvent.click(screen.getByRole('button', { name: /^(loading )?Refresh$/ }))
+    await screen.findByText('Order could not be loaded')
+    expect(screen.queryByText('shopper@example.test')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Refund' })).toBeNull()
+  })
+
   it.each([
     {
       button: 'Cancel order',
@@ -229,7 +286,7 @@ describe('OrderDetailPage', () => {
       label: 'Cancellation saved',
     },
     {
-      button: 'Mark picking',
+      button: 'Start picking',
       permission: 'orders.fulfill' as const,
       path: 'fulfillment',
       extra: { toStatus: 'picking' },
@@ -246,6 +303,7 @@ describe('OrderDetailPage', () => {
     'preserves the complete $button contract and permits an explicit retry after failure',
     async ({ button, permission, path, extra }) => {
       const requests: unknown[] = []
+      const keys: (string | null)[] = []
       let fail = true
       server.use(
         http.get('*/admin/orders/ORD-TEST001', () =>
@@ -258,6 +316,7 @@ describe('OrderDetailPage', () => {
         ),
         http.post(`*/admin/orders/ORD-TEST001/${path}`, async ({ request }) => {
           requests.push(await request.json())
+          keys.push(request.headers.get('Idempotency-Key'))
           return fail
             ? HttpResponse.json(
                 { error: { code: 'QUERY_SERVER_ERROR', message: 'Retry order operation.' } },
@@ -291,6 +350,8 @@ describe('OrderDetailPage', () => {
       fail = false
       fireEvent.click(screen.getByRole('button', { name: 'Confirm operation' }))
       await waitFor(() => expect(requests).toEqual([expected, expected]))
+      expect(keys[0]).toBeTruthy()
+      expect(keys[1]).toBe(keys[0])
     }
   )
 })

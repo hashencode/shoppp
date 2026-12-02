@@ -49,15 +49,13 @@ export const ContentMediaSelect = ({
   const fetchOptions = useCallback(
     async (query: string, page = 1) => {
       setError(null)
-      const items = await fetchContentMedia(
-        query,
-        source,
-        page,
-        source === 'identity' ? value : undefined
-      )
+      const items = await fetchContentMedia(query, source, page, value)
       if (id) onMediaAvailability?.(id, true)
       return items.map((item) => ({
-        label: item.productName ? `${item.productName} · ${item.alt}` : item.alt,
+        label:
+          item.productName && item.productName !== item.alt
+            ? `${item.productName} · ${item.alt}`
+            : item.alt,
         value: item.id,
         raw: item,
       }))
@@ -82,18 +80,14 @@ export const ContentMediaSelect = ({
         className="w-full"
         disabled={disabled}
         defaultOptions={defaultOptions}
-        labelRender={
-          source === 'identity' ? ({ label }) => label ?? t('Selected image') : undefined
-        }
+        labelRender={({ label }) => label ?? t('Selected image')}
         fetchOptions={fetchOptions}
         loadOnOpen={Boolean(error)}
         onFetchError={(reason) => {
           setError(normalizeApiError(reason))
           if (id) onMediaAvailability?.(id, false)
         }}
-        placeholder={
-          source === 'identity' ? t('Select an image') : t('Select approved Catalog media')
-        }
+        placeholder={t('Select an image')}
         showSearch
         value={value || undefined}
         onChange={onChange}

@@ -137,9 +137,9 @@ describe('OrderListPage', () => {
       target: { value: ' ORD-2 ' },
     })
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Filter payment status' }))
-    fireEvent.click((await screen.findAllByText('paid')).at(-1)!)
+    fireEvent.click((await screen.findAllByText('Paid')).at(-1)!)
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Filter fulfillment status' }))
-    fireEvent.click((await screen.findAllByText('shipped')).at(-1)!)
+    fireEvent.click((await screen.findAllByText('Shipped')).at(-1)!)
 
     expect(orderQueries).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: /^(loading )?Search$/ }))
@@ -181,7 +181,7 @@ describe('OrderListPage', () => {
   it('uses standard blocking error, retry, and empty states', async () => {
     failOrders = true
     const view = renderPage()
-    expect(await screen.findByText('List could not be loaded')).toBeTruthy()
+    expect(await screen.findByText('Orders could not be loaded')).toBeTruthy()
     expect(screen.queryByText('ORD-LIST01')).toBeNull()
 
     failOrders = false

@@ -60,7 +60,7 @@ export const TemplateFormStateGate = ({
         title={t(notFound ? 'Record not found or deleted' : 'Form details could not be loaded')}
         description={
           notFound
-            ? t('Return to the list and select another record.')
+            ? t('This record could not be found. Return to the list and select another.')
             : t('Request failed. Please try again later.')
         }
         primaryActionLabel={t('Return to list')}

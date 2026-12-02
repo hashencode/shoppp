@@ -27,14 +27,15 @@ if (!window.ResizeObserver) {
   window.ResizeObserver = ResizeObserverMock as unknown as typeof ResizeObserver
 }
 
-const auditEvent = (id: string, action = `orders.${id}`): AuditEvent => ({
+const auditEvent = (id: string, action = 'iam.password.login'): AuditEvent => ({
   action,
   actorId: 'identity_operator',
+  actorDisplayName: 'Jules Davis',
   actorType: 'admin',
   createdAt: '2026-09-15T08:00:00.000Z',
   id,
   metadata: {},
-  reason: null,
+  reason: `Recorded ${id}`,
   requestId: `request-${id}`,
   result: 'succeeded',
   targetId: id,
@@ -92,27 +93,57 @@ const LocaleSwitch = () => {
 describe('AuditPage', () => {
   it('keeps filter edits draft-only and Query or Reset commits one restarted request', async () => {
     renderAudit()
-    await screen.findByText('orders.first')
+    await screen.findByText('Recorded first')
     expect(requests).toEqual([{ pageSize: '25' }])
-    const listCard = screen.getByText('orders.first').closest('.ant-card')
+    const listCard = screen.getByText('Recorded first').closest('.ant-card')
     expect(listCard).toBeTruthy()
-    expect(screen.getByRole('textbox', { name: 'Filter audit action' }).closest('.ant-card')).toBe(
+    expect(screen.getByRole('combobox', { name: 'Filter audit action' }).closest('.ant-card')).toBe(
       listCard
     )
     expect(screen.getByRole('button', { name: 'Next page' }).closest('.ant-card')).toBe(listCard)
-    fireEvent.change(screen.getByRole('textbox', { name: 'Filter audit action' }), {
-      target: { value: 'orders.refund' },
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Filter audit action' }))
+    fireEvent.change(screen.getByRole('combobox', { name: 'Filter audit action' }), {
+      target: { value: 'Refund orders' },
     })
+    fireEvent.click(await screen.findByText('Refund orders', { exact: true }))
     await act(async () => undefined)
     expect(requests).toHaveLength(1)
 
-    fireEvent.click(screen.getByRole('button', { name: /Search/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Search$/ }))
     await waitFor(() => expect(requests).toHaveLength(2))
     expect(requests[1]).toEqual({ action: 'orders.refund', pageSize: '25' })
 
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }))
     await waitFor(() => expect(requests).toHaveLength(3))
     expect(requests[2]).toEqual({ pageSize: '25' })
+  })
+
+  it('shows staff and activity names and keeps original references in support details', async () => {
+    respond = () => ({
+      data: [
+        {
+          ...auditEvent('first'),
+          action: 'legacy.unknown',
+          result: 'denied',
+          reason: 'origin_or_fetch_metadata_mismatch',
+        },
+      ],
+      nextCursor: null,
+    })
+    renderAudit()
+    await screen.findByText('Jules Davis')
+    expect(screen.getByText('Other activity')).toBeTruthy()
+    expect(screen.getByText('Order')).toBeTruthy()
+    expect(screen.queryByText('identity_operator')).toBeNull()
+    expect(screen.queryByText('legacy.unknown')).toBeNull()
+    expect(screen.queryByText('origin_or_fetch_metadata_mismatch')).toBeNull()
+    expect(screen.getByText('The source of the admin request could not be verified.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }))
+    fireEvent.click(await screen.findByText('Support details'))
+    expect(screen.getByText('identity_operator')).toBeTruthy()
+    expect(screen.getByText('legacy.unknown')).toBeTruthy()
+    expect(screen.getByText('request-first')).toBeTruthy()
+    expect(screen.getByText('origin_or_fetch_metadata_mismatch')).toBeTruthy()
   })
 
   it('traverses first, next, back, and restart while keeping cursor exhaustion truthful', async () => {
@@ -122,23 +153,23 @@ describe('AuditPage', () => {
         : { data: [auditEvent('first')], nextCursor: 'cursor-next' }
 
     const view = renderAudit()
-    await screen.findByText('orders.first')
+    await screen.findByText('Recorded first')
     expect(screen.getByRole('button', { name: 'Next page' }).hasAttribute('disabled')).toBe(false)
     expect(view.container.textContent).not.toMatch(/\btotal\b/i)
 
     fireEvent.click(screen.getByRole('button', { name: 'Next page' }))
-    await screen.findByText('orders.second')
+    await screen.findByText('Recorded second')
     expect(requests.at(-1)).toEqual({ cursor: 'cursor-next', pageSize: '25' })
     expect(screen.getByRole('button', { name: 'Next page' }).hasAttribute('disabled')).toBe(true)
 
     fireEvent.click(screen.getByRole('button', { name: 'Previous page' }))
-    await screen.findByText('orders.first')
+    await screen.findByText('Recorded first')
     expect(requests.at(-1)).toEqual({ pageSize: '25' })
 
     fireEvent.click(screen.getByRole('button', { name: 'Next page' }))
-    await screen.findByText('orders.second')
+    await screen.findByText('Recorded second')
     fireEvent.click(screen.getByRole('button', { name: 'First page' }))
-    await screen.findByText('orders.first')
+    await screen.findByText('Recorded first')
     expect(requests.at(-1)).toEqual({ pageSize: '25' })
   })
 
@@ -167,24 +198,24 @@ describe('AuditPage', () => {
       })
     )
     renderAudit()
-    await screen.findByText('orders.first')
+    await screen.findByText('Recorded first')
 
     fireEvent.click(screen.getByRole('button', { name: 'Next page' }))
     await waitFor(() => expect(requests.at(-1)).toEqual({ cursor: 'cursor-next', pageSize: '25' }))
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }))
-    await screen.findByText('orders.fresh-reset')
+    await screen.findByText('Recorded fresh-reset')
 
     releaseCursorRequest?.()
     await act(async () => {
       await new Promise((resolve) => window.setTimeout(resolve, 0))
     })
-    expect(screen.queryByText('orders.stale-cursor')).toBeNull()
-    expect(screen.getByText('orders.fresh-reset')).toBeTruthy()
+    expect(screen.queryByText('Recorded stale-cursor')).toBeNull()
+    expect(screen.getByText('Recorded fresh-reset')).toBeTruthy()
   })
 
   it('hides mismatched rows after a replacement failure and retries the committed query', async () => {
     renderAudit()
-    await screen.findByText('orders.first')
+    await screen.findByText('Recorded first')
 
     server.use(
       http.get('*/admin/audit', ({ request }) => {
@@ -195,24 +226,26 @@ describe('AuditPage', () => {
         )
       })
     )
-    fireEvent.change(screen.getByRole('textbox', { name: 'Filter audit action' }), {
-      target: { value: 'orders.capture' },
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Filter audit action' }))
+    fireEvent.change(screen.getByRole('combobox', { name: 'Filter audit action' }), {
+      target: { value: 'Cancel orders' },
     })
-    fireEvent.click(screen.getByRole('button', { name: /Search/ }))
+    fireEvent.click(await screen.findByText('Cancel orders', { exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: /Search$/ }))
 
     expect(await screen.findByText('Request failed. Please try again later.')).toBeTruthy()
-    expect(screen.queryByText('orders.first')).toBeNull()
-    expect(requests.at(-1)).toEqual({ action: 'orders.capture', pageSize: '25' })
+    expect(screen.queryByText('Recorded first')).toBeNull()
+    expect(requests.at(-1)).toEqual({ action: 'orders.cancel', pageSize: '25' })
 
     server.resetHandlers()
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
-    await screen.findByText('orders.first')
-    expect(requests.at(-1)).toEqual({ action: 'orders.capture', pageSize: '25' })
+    await screen.findByText('Recorded first')
+    expect(requests.at(-1)).toEqual({ action: 'orders.cancel', pageSize: '25' })
   })
 
   it('retains matching rows on same-scope refresh failure and retries that scope', async () => {
     renderAudit()
-    await screen.findByText('orders.first')
+    await screen.findByText('Recorded first')
 
     server.use(
       http.get('*/admin/audit', ({ request }) => {
@@ -226,7 +259,7 @@ describe('AuditPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
 
     expect(await screen.findByText('Request failed. Please try again later.')).toBeTruthy()
-    expect(screen.getByText('orders.first')).toBeTruthy()
+    expect(screen.getByText('Recorded first')).toBeTruthy()
     server.resetHandlers()
     fireEvent.click(screen.getByRole('button', { name: 'Reload' }))
     await waitFor(() => expect(requests).toHaveLength(3))
@@ -239,7 +272,7 @@ describe('AuditPage', () => {
         ? { data: [auditEvent('unreachable')], nextCursor: null }
         : { data: [auditEvent('first')], nextCursor: 'invalid-cursor' }
     renderAudit()
-    await screen.findByText('orders.first')
+    await screen.findByText('Recorded first')
 
     server.use(
       http.get('*/admin/audit', ({ request }) => {
@@ -264,11 +297,13 @@ describe('AuditPage', () => {
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Next page' }))
-    expect(await screen.findByText('The audit cursor is invalid.')).toBeTruthy()
-    expect(screen.queryByText('orders.first')).toBeNull()
+    expect(
+      await screen.findByText('This page has expired. Return to the first page to continue.')
+    ).toBeTruthy()
+    expect(screen.queryByText('Recorded first')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Restart' }))
 
-    await screen.findByText('orders.restarted')
+    await screen.findByText('Recorded restarted')
     expect(requests.at(-1)).toEqual({ pageSize: '25' })
   })
 
@@ -298,7 +333,7 @@ describe('AuditPage', () => {
         ? { data: [], nextCursor: null }
         : { data: [auditEvent('first')], nextCursor: 'cursor-empty' }
     renderAudit()
-    await screen.findByText('orders.first')
+    await screen.findByText('Recorded first')
 
     fireEvent.click(screen.getByRole('button', { name: 'Next page' }))
     await screen.findByText('Reset the filters and search again.')
@@ -308,7 +343,7 @@ describe('AuditPage', () => {
     expect(screen.getByRole('button', { name: 'First page' }).hasAttribute('disabled')).toBe(false)
 
     fireEvent.click(screen.getByRole('button', { name: 'Previous page' }))
-    await screen.findByText('orders.first')
+    await screen.findByText('Recorded first')
   })
 
   it('uses the standard initial loading state while the first cursor request is pending', async () => {
@@ -331,16 +366,18 @@ describe('AuditPage', () => {
 
     expect(await screen.findByText('Loading audit events…')).toBeTruthy()
     await act(async () => releaseRequest?.())
-    expect(await screen.findByText('orders.loaded')).toBeTruthy()
+    expect(await screen.findByText('Recorded loaded')).toBeTruthy()
   })
 
   it('auto-refreshes the committed scope and ignores a later visible draft', async () => {
     window.localStorage.setItem(LIST_AUTO_REFRESH_STORAGE_KEY, 'true')
     renderAudit()
-    await screen.findByText('orders.first')
-    fireEvent.change(screen.getByRole('textbox', { name: 'Filter audit action' }), {
-      target: { value: 'unsubmitted.action' },
+    await screen.findByText('Recorded first')
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Filter audit action' }))
+    fireEvent.change(screen.getByRole('combobox', { name: 'Filter audit action' }), {
+      target: { value: 'Refund orders' },
     })
+    fireEvent.click(await screen.findByText('Refund orders', { exact: true }))
 
     fireEvent.focus(window)
     await waitFor(() => expect(requests).toHaveLength(2))
@@ -354,7 +391,7 @@ describe('AuditPage', () => {
         <AuditPage />
       </ThemeProvider>
     )
-    await screen.findByText('orders.first')
+    await screen.findByText('Recorded first')
     fireEvent.click(screen.getByRole('button', { name: 'Switch language' }))
 
     expect(await screen.findByRole('button', { name: '下一页' })).toBeTruthy()
@@ -363,7 +400,7 @@ describe('AuditPage', () => {
 
   it('persists table preferences under the Audit-specific table identity', async () => {
     renderAudit()
-    await screen.findByText('orders.first')
+    await screen.findByText('Recorded first')
     fireEvent.click(screen.getByRole('button', { name: 'Density' }))
     fireEvent.click(await screen.findByText('Compact'))
 

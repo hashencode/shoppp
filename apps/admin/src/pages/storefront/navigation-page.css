@@ -59,7 +59,7 @@
 
 .navigation-editor {
   min-width: 0;
-  border-top: 1px solid var(--navigation-divider-color);
+  border-top: 1px solid var(--ant-color-border-secondary);
 }
 
 @container (min-width: 900px) {
@@ -67,8 +67,12 @@
     grid-template-columns: 340px minmax(0, 1fr);
   }
 
+  .navigation-layout > section:only-child {
+    grid-column: 1 / -1;
+  }
+
   .navigation-editor {
     border-top: 0;
-    border-left: 1px solid var(--navigation-divider-color);
+    border-left: 1px solid var(--ant-color-border-secondary);
   }
 }

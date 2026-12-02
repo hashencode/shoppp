@@ -132,11 +132,11 @@ describe('NotificationJobsPage', () => {
       </AuthTestProvider>,
       'zh-CN'
     )
-    await screen.findByText('notify-dead-letter-001')
+    await screen.findByText('ORD-NOTIFY001')
     const filter = screen.getByRole('combobox', { name: '筛选通知状态' })
     expect(screen.getAllByText('状态').length).toBeGreaterThan(0)
     fireEvent.mouseDown(filter)
-    fireEvent.click((await screen.findAllByText('失败')).at(-1)!)
+    fireEvent.click((await screen.findAllByText('等待自动重试')).at(-1)!)
     expect(requests).toEqual([''])
     fireEvent.click(screen.getByRole('button', { name: /查.*询/ }))
     await waitFor(() => expect(requests).toEqual(['', 'failed']), { timeout: 3_000 })
@@ -144,29 +144,32 @@ describe('NotificationJobsPage', () => {
     expect(
       screen.getByRole('combobox', { name: 'Filter notification status' }).closest('.ant-select')
         ?.textContent
-    ).toContain('failed')
+    ).toContain('Waiting to retry')
     await act(async () => {
       await new Promise((resolve) => window.setTimeout(resolve, 0))
     })
     expect(requests).toEqual(['', 'failed'])
-    expect(screen.queryByRole('button', { name: 'Replay' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Retry task' })).toBeNull()
   })
 
   it('shows masked recovery facts and hides replay from viewers', async () => {
     renderPage(['operations.jobs.read'])
 
-    await waitFor(() => expect(screen.getByText('notify-dead-letter-001')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('ORD-NOTIFY001')).toBeTruthy())
     expect(screen.getByText('s***@example.test')).toBeTruthy()
-    expect(screen.getByText('email_provider_timeout')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Replay' })).toBeNull()
+    expect(screen.queryByText('notify-dead-letter-001')).toBeNull()
+    expect(screen.queryByText('email_provider_timeout')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Expand row' }))
+    expect(screen.getByText('notify-dead-letter-001')).toBeTruthy()
+    expect(screen.getAllByText('email_provider_timeout').length).toBeGreaterThan(0)
+    expect(screen.getByText('Retry limit reached')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Retry task' })).toBeNull()
     expect(
       screen.queryByText(
         'Inspect bounded notification and provider attempts, then safely replay exhausted work.'
       )
     ).toBeNull()
-    expect(screen.getAllByRole('heading', { level: 4, name: 'Task recovery' })).toHaveLength(
-      1
-    )
+    expect(screen.getAllByRole('heading', { level: 4, name: 'Task recovery' })).toHaveLength(1)
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Page Size' }))
     expect(await screen.findByRole('option', { name: '20 per page' })).toBeTruthy()
     expect(screen.getByRole('option', { name: '50 per page' })).toBeTruthy()
@@ -189,13 +192,13 @@ describe('NotificationJobsPage', () => {
       })
     )
     renderPage(['operations.jobs.read'])
-    await screen.findByText('notify-dead-letter-001')
+    await screen.findByText('ORD-NOTIFY001')
 
     fireEvent.change(screen.getByLabelText('Search notification jobs'), {
       target: { value: ' ORD-LATEST ' },
     })
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Filter notification type' }))
-    fireEvent.click((await screen.findAllByText('shipment')).at(-1)!)
+    fireEvent.click((await screen.findAllByText('Shipment notification')).at(-1)!)
     expect(jobRequests).toHaveLength(1)
 
     fireEvent.click(screen.getByRole('button', { name: /^(loading )?Search$/ }))
@@ -254,13 +257,13 @@ describe('NotificationJobsPage', () => {
       releaseReplay = resolve
     })
     renderPage(['operations.jobs.read', 'operations.replay'])
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Replay' })).toBeTruthy())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Retry task' })).toBeTruthy())
 
-    fireEvent.click(screen.getByRole('button', { name: 'Replay' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Retry task' }))
     fireEvent.change(screen.getByRole('textbox', { name: 'Reason' }), {
       target: { value: 'Provider configuration corrected' },
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm replay' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm retry' }))
 
     await waitFor(() =>
       expect(replayBody).toEqual({
@@ -291,34 +294,48 @@ describe('NotificationJobsPage', () => {
       pageSize: '20',
       query: 'latest committed',
     })
-    await waitFor(() => expect(screen.getByText('pending')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('Queued')).toBeTruthy())
 
     await act(async () => {
       releaseStaleQuery?.()
     })
-    await waitFor(() => expect(screen.getByText('pending')).toBeTruthy())
-    expect(screen.queryByRole('dialog', { name: 'Replay notification' })).toBeNull()
+    await waitFor(() => expect(screen.getByText('Queued')).toBeTruthy())
+    expect(screen.queryByRole('dialog', { name: 'Retry task' })).toBeNull()
   })
 
   it('keeps the replay modal open and does not reload when replay fails', async () => {
+    const retryKeys: string[] = []
     server.use(
-      http.post('*/admin/operations/jobs/notify-dead-letter-001/replay', () =>
-        HttpResponse.json(
+      http.post('*/admin/operations/jobs/notify-dead-letter-001/replay', ({ request }) => {
+        retryKeys.push(request.headers.get('Idempotency-Key')!)
+        return HttpResponse.json(
           { error: { code: 'replay_failed', message: 'Replay failed.' } },
           { status: 500 }
         )
-      )
+      })
     )
     renderPage(['operations.jobs.read', 'operations.replay'])
-    await screen.findByRole('button', { name: 'Replay' })
-    fireEvent.click(screen.getByRole('button', { name: 'Replay' }))
+    await screen.findByRole('button', { name: 'Retry task' })
+    fireEvent.click(screen.getByRole('button', { name: 'Retry task' }))
     fireEvent.change(screen.getByRole('textbox', { name: 'Reason' }), {
       target: { value: 'Provider configuration corrected' },
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm replay' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm retry' }))
 
     expect(await screen.findByText('Request failed. Please try again later.')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Confirm replay' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Confirm retry' })).toBeTruthy()
+    const confirmation = screen.getByRole('button', { name: 'Confirm retry' })
+    const reason = screen.getByRole('textbox', { name: 'Reason' }) as HTMLTextAreaElement
+    expect(reason.value).toBe('Provider configuration corrected')
+    fireEvent.click(confirmation)
+    await waitFor(() => expect(retryKeys).toHaveLength(2))
+    expect(retryKeys[0]).toBe(retryKeys[1])
+    await screen.findByText('Request failed. Please try again later.')
+    fireEvent.change(reason, { target: { value: 'Verified recipient address' } })
+    fireEvent.click(confirmation)
+    await waitFor(() => expect(retryKeys).toHaveLength(3))
+    expect(retryKeys[2]).not.toBe(retryKeys[1])
+    await screen.findByText('Request failed. Please try again later.')
     expect(jobRequests).toHaveLength(1)
   })
 })

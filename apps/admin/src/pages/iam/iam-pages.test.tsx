@@ -15,7 +15,7 @@ import { PermissionGuard } from '../../shared/components/permission-guard'
 import { renderInLocale } from '../../test/render-in-locale'
 import { PermissionChecklist } from './permission-checklist'
 import { useI18n, type AppLocale } from '../../shared/contexts/i18n-context'
-import type { AdminPermission } from '@shoppp/contracts'
+import type { AdminPermission, CreateAdminRoleRequest } from '@shoppp/contracts'
 
 void React
 
@@ -360,12 +360,12 @@ describe('IAM management pages', () => {
       )
     }
     renderInLocale(<PermissionProbe />, 'zh-CN')
-    expect(screen.getByText('查看商品及商品目录内容。')).toBeTruthy()
-    expect(screen.getByText('创建和编辑商品目录内容。')).toBeTruthy()
-    expect(
-      (screen.getByRole('checkbox', { name: /查看商品目录/ }) as HTMLInputElement).checked
-    ).toBe(true)
-    fireEvent.click(screen.getByRole('checkbox', { name: /编辑商品目录/ }))
+    expect(screen.getByText('查看商品和商品系列。')).toBeTruthy()
+    expect(screen.getByText('创建和编辑商品、商品系列。')).toBeTruthy()
+    expect((screen.getByRole('checkbox', { name: /查看商品/ }) as HTMLInputElement).checked).toBe(
+      true
+    )
+    fireEvent.click(screen.getByRole('checkbox', { name: /编辑商品/ }))
     expect(selected).toEqual(['catalog.read', 'catalog.write'])
     fireEvent.click(screen.getByText('English'))
     expect(
@@ -386,7 +386,7 @@ describe('IAM management pages', () => {
     expect(await screen.findByText('expired@example.test')).toBeTruthy()
     expect(screen.getAllByText('Expired').length).toBeGreaterThan(0)
     expect(screen.getByText('Delivery failed')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: /Invite user/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Invite staff/i })).toBeNull()
   })
 
   it('keeps resource tabs, query, and results in one Card across resource changes', async () => {
@@ -396,7 +396,7 @@ describe('IAM management pages', () => {
     const listCard = screen.getByText('Alice Admin').closest('.ant-card')
     expect(listCard).toBeTruthy()
     expect(screen.getByRole('tablist').closest('.ant-card')).toBe(listCard)
-    expect(screen.getByLabelText('Search users and invitations').closest('.ant-card')).toBe(
+    expect(screen.getByLabelText('Search staff and invitations').closest('.ant-card')).toBe(
       listCard
     )
 
@@ -404,7 +404,7 @@ describe('IAM management pages', () => {
     await screen.findByText('expired@example.test')
     expect(screen.getByRole('tablist').closest('.ant-card')).toBe(listCard)
     expect(screen.getByText('expired@example.test').closest('.ant-card')).toBe(listCard)
-    expect(screen.getByLabelText('Search users and invitations').closest('.ant-card')).toBe(
+    expect(screen.getByLabelText('Search staff and invitations').closest('.ant-card')).toBe(
       listCard
     )
   })
@@ -414,7 +414,7 @@ describe('IAM management pages', () => {
     await waitFor(() => expect(userLoads).toBe(1))
     await waitFor(() => expect(invitationLoads).toBe(1))
 
-    fireEvent.mouseDown(screen.getByLabelText('User status'))
+    fireEvent.mouseDown(screen.getByLabelText('Staff status'))
     fireEvent.click((await screen.findAllByText('Disabled')).at(-1)!)
     await act(async () => {
       await new Promise((resolve) => window.setTimeout(resolve, 0))
@@ -422,12 +422,12 @@ describe('IAM management pages', () => {
     expect(userLoads).toBe(1)
     expect(invitationLoads).toBe(1)
 
-    fireEvent.click(screen.getByRole('button', { name: /Search/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^(loading )?Search$/ }))
     await waitFor(() => expect(userLoads).toBe(2))
     expect(invitationLoads).toBe(1)
     expect(userQueries.at(-1)).toMatchObject({ page: '1', status: 'disabled' })
 
-    fireEvent.change(screen.getByLabelText('Search users and invitations'), {
+    fireEvent.change(screen.getByLabelText('Search staff and invitations'), {
       target: { value: 'alice@example.test' },
     })
     await act(async () => {
@@ -436,7 +436,7 @@ describe('IAM management pages', () => {
     expect(userLoads).toBe(2)
     expect(invitationLoads).toBe(1)
 
-    fireEvent.click(screen.getByRole('button', { name: /Search/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^(loading )?Search$/ }))
     await waitFor(() => expect(userLoads).toBe(3))
     await waitFor(() => expect(invitationLoads).toBe(2))
     expect(userQueries.at(-1)).toMatchObject({ page: '1', search: 'alice@example.test' })
@@ -495,14 +495,14 @@ describe('IAM management pages', () => {
     fireEvent.click(screen.getByRole('tab', { name: /Invitations/i }))
     fireEvent.mouseDown(screen.getByLabelText('Invitation status'))
     fireEvent.click((await screen.findAllByText('Revoked')).at(-1)!)
-    fireEvent.click(screen.getByRole('tab', { name: /^Users$/i }))
+    fireEvent.click(screen.getByRole('tab', { name: /^Staff members$/i }))
 
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }))
     await waitFor(() => expect(userLoads).toBe(2))
     expect(invitationLoads).toBe(1)
 
     fireEvent.click(screen.getByRole('tab', { name: /Invitations/i }))
-    fireEvent.click(screen.getByRole('button', { name: /Search/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^(loading )?Search$/ }))
     await waitFor(() => expect(invitationLoads).toBe(2))
     expect(invitationQueries.at(-1)).toMatchObject({ page: '1', status: 'revoked' })
   })
@@ -520,7 +520,7 @@ describe('IAM management pages', () => {
 
     expect(await screen.findByText('Alice Admin')).toBeTruthy()
     fireEvent.click(screen.getByRole('tab', { name: /Invitations/i }))
-    expect(await screen.findByText('Invitations unavailable.')).toBeTruthy()
+    expect(await screen.findByText('Request failed. Please try again later.')).toBeTruthy()
 
     server.use(
       http.get('*/admin/iam/invitations', ({ request }) => {
@@ -546,7 +546,7 @@ describe('IAM management pages', () => {
     )
     renderPage(<UsersPage />)
 
-    expect(await screen.findByText('Users unavailable.')).toBeTruthy()
+    expect(await screen.findByText('Request failed. Please try again later.')).toBeTruthy()
     fireEvent.click(screen.getByRole('tab', { name: /Invitations/i }))
     expect(await screen.findByText('expired@example.test')).toBeTruthy()
 
@@ -557,7 +557,7 @@ describe('IAM management pages', () => {
         return HttpResponse.json({ data: page([alice, disabledUser]) })
       })
     )
-    fireEvent.click(screen.getByRole('tab', { name: /^Users$/i }))
+    fireEvent.click(screen.getByRole('tab', { name: /^Staff members$/i }))
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     expect(await screen.findByText('Alice Admin')).toBeTruthy()
     expect(invitationLoads).toBe(1)
@@ -577,8 +577,10 @@ describe('IAM management pages', () => {
     expect(await screen.findByText('Alice Admin')).toBeTruthy()
     fireEvent.click(screen.getByRole('tab', { name: /Invitations/i }))
     expect(await screen.findByText('expired@example.test')).toBeTruthy()
-    expect(screen.getByText('Roles unavailable.')).toBeTruthy()
-    expect(screen.getByRole('button', { name: /Invite user/i }).hasAttribute('disabled')).toBe(true)
+    expect(screen.getByText('Roles could not be loaded.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Invite staff/i }).hasAttribute('disabled')).toBe(
+      true
+    )
   })
 
   it('hides invitation mutations without user-write authority', async () => {
@@ -627,7 +629,7 @@ describe('IAM management pages', () => {
   it('keeps invite failures actionable and supports an idempotent retry', async () => {
     renderPage(<UsersPage />)
     await waitFor(() => expect(screen.getByText('Alice Admin')).toBeTruthy())
-    const inviteButton = screen.getByRole('button', { name: /Invite user/i })
+    const inviteButton = screen.getByRole('button', { name: /Invite staff/i })
     await waitFor(() => expect(inviteButton.hasAttribute('disabled')).toBe(false))
     fireEvent.click(inviteButton)
     fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'new@example.test' } })
@@ -635,10 +637,14 @@ describe('IAM management pages', () => {
     fireEvent.mouseDown(screen.getByLabelText('Role'))
     fireEvent.click((await screen.findAllByText('Support')).at(-1)!)
     fireEvent.click(screen.getByRole('button', { name: 'Send invitation' }))
-    expect(await screen.findByText('Invitation already exists.')).toBeTruthy()
+    expect(
+      await screen.findByText('A pending invitation for this email already uses a different role.')
+    ).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Send invitation' }))
     await waitFor(() => expect(inviteAttempts).toBe(2))
-    expect(await screen.findByText('Invitation created.')).toBeTruthy()
+    expect(
+      await screen.findByText('Invitation created.', { selector: '.ant-modal-confirm-title' })
+    ).toBeTruthy()
     expect(inviteBodies).toEqual([
       {
         displayName: 'New User',
@@ -661,8 +667,8 @@ describe('IAM management pages', () => {
       permissions: ['iam.users.read', 'iam.users.write'],
     })
     await waitFor(() => expect(screen.getByText('Alice Admin')).toBeTruthy())
-    expect(screen.queryByRole('button', { name: /Invite user/i })).toBeNull()
-    expect(screen.getByText(/invitation creation requires role visibility/i)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Invite staff/i })).toBeNull()
+    expect(screen.getByText(/ask for permission to view roles/i)).toBeTruthy()
     usersView.unmount()
 
     let updateBody: Record<string, unknown> | undefined
@@ -677,10 +683,10 @@ describe('IAM management pages', () => {
       permissions: ['iam.users.read', 'iam.users.write'],
     })
     await waitFor(() => expect(screen.getByDisplayValue('Disabled User')).toBeTruthy())
-    const details = within(screen.getByText('Saved account details').closest('section')!)
+    const details = within(screen.getByText('Account details').closest('section')!)
     expect((details.getByLabelText('Email') as HTMLInputElement).value).toBe(disabledUser.email)
-    expect((details.getByLabelText('Saved status') as HTMLInputElement).value).toBe('Disabled')
-    expect((details.getByLabelText('Saved version') as HTMLInputElement).value).toBe('2')
+    expect(details.queryByLabelText('Saved status')).toBeNull()
+    expect(details.queryByLabelText('Saved version')).toBeNull()
     expect(
       details.getAllByRole('textbox').every((input) => (input as HTMLInputElement).readOnly)
     ).toBe(true)
@@ -696,12 +702,79 @@ describe('IAM management pages', () => {
     expect(updateBody).toEqual({ displayName: 'Renamed User', enabled: false, expectedVersion: 2 })
   })
 
+  it('shows the saved role by name and keeps profile edits while retrying unavailable role choices', async () => {
+    let failRoles = true
+    server.use(
+      http.get('*/admin/iam/roles', () =>
+        failRoles
+          ? HttpResponse.json({ error: { code: 'QUERY_SERVER_ERROR' } }, { status: 503 })
+          : HttpResponse.json({ data: page([adminRole]) })
+      )
+    )
+    renderPage(<UserDetailPage />, { path: `/access/users/${disabledUser.id}` })
+    await screen.findByText('Roles could not be loaded. You can still edit the name and status.')
+    expect(screen.getByText(disabledUser.role.name)).toBeTruthy()
+    expect(screen.queryByText(disabledUser.role.id)).toBeNull()
+    fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'Still editing' } })
+    failRoles = false
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() =>
+      expect(
+        screen
+          .getByLabelText('Role')
+          .closest('.ant-select')
+          ?.classList.contains('ant-select-disabled')
+      ).toBe(false)
+    )
+    expect((screen.getByLabelText('Display name') as HTMLInputElement).value).toBe('Still editing')
+    expect(screen.getByText(disabledUser.role.name)).toBeTruthy()
+    expect(userDetailLoads).toBe(1)
+  })
+
+  it('distinguishes a missing staff member from a load error in the list drawer and on a direct visit', async () => {
+    server.use(
+      http.get('*/admin/iam/users/:id', () =>
+        HttpResponse.json({ error: { code: 'admin_user_not_found' } }, { status: 404 })
+      )
+    )
+    const list = renderPage(<UsersPage />)
+    const row = (await screen.findByText('Disabled User')).closest('tr')!
+    fireEvent.click(within(row).getByRole('button', { name: 'Inspect' }))
+    const explanation = 'This record could not be found. Return to the list and select another.'
+    expect(await screen.findByText(explanation)).toBeTruthy()
+    list.unmount()
+    renderPage(<UserDetailPage />, { path: `/access/users/${disabledUser.id}` })
+    expect(await screen.findByText(explanation)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Return to list' })).toBeTruthy()
+  })
+
+  it('opens the same staff drawer by name and row action while retaining the list filter', async () => {
+    renderPage(<UsersPage />)
+    await screen.findByText('Disabled User')
+    const search = screen.getByLabelText('Search staff and invitations') as HTMLInputElement
+    fireEvent.change(search, { target: { value: 'Disabled' } })
+    fireEvent.click(screen.getByRole('button', { name: /^(loading )?Search$/ }))
+    await waitFor(() => expect(userQueries.at(-1)?.search).toBe('Disabled'))
+    const row = (await screen.findByText('Disabled User')).closest('tr')!
+    const inspect = within(row).getByRole('button', { name: 'Inspect' })
+    fireEvent.click(within(row).getByRole('button', { name: 'Disabled User' }))
+    const drawer = await screen.findByRole('dialog')
+    await within(drawer).findByDisplayValue('Disabled User')
+    fireEvent.click(drawer.querySelector('.ant-drawer-close') as HTMLElement)
+    fireEvent.click(inspect)
+    await waitFor(() => expect(userDetailLoads).toBe(2))
+    expect(search.value).toBe('Disabled')
+    expect(
+      await within(screen.getByRole('dialog')).findByDisplayValue('Disabled User')
+    ).toBeTruthy()
+  })
+
   it('prevents self-modification', async () => {
     renderPage(<UserDetailPage />, {
       identityId: alice.id,
       path: `/access/users/${alice.id}`,
     })
-    await waitFor(() => expect(screen.getByText('Alice Admin')).toBeTruthy())
+    await waitFor(() => expect(screen.getByDisplayValue('Alice Admin')).toBeTruthy())
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
     expect(screen.getByLabelText('Display name').hasAttribute('disabled')).toBe(true)
     expect(
@@ -720,7 +793,7 @@ describe('IAM management pages', () => {
       target: { value: 'Changed by this manager' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
-    expect(await screen.findByText(/changed by another administrator/i)).toBeTruthy()
+    expect(await screen.findByText(/another administrator updated this staff member/i)).toBeTruthy()
     expect(userDetailLoads).toBeGreaterThanOrEqual(2)
   })
 
@@ -766,9 +839,7 @@ describe('IAM management pages', () => {
     expect(
       screen.queryByText('Manage human accounts, activation, status, and role assignment.')
     ).toBeNull()
-    expect(
-      screen.getAllByRole('heading', { level: 4, name: 'Staff' })
-    ).toHaveLength(1)
+    expect(screen.getAllByRole('heading', { level: 4, name: 'Staff' })).toHaveLength(1)
   })
 
   it('commits role search explicitly, resets it, and paginates with the accepted page size', async () => {
@@ -838,7 +909,7 @@ describe('IAM management pages', () => {
     )
     await screen.findByText('Administrator')
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Inspect' })[1]!)
+    fireEvent.click(screen.getByRole('button', { name: 'Support' }))
     expect(await screen.findByDisplayValue('Support')).toBeTruthy()
     expect(document.querySelector('.ant-drawer-content-wrapper')?.getAttribute('style')).toContain(
       '720px'
@@ -1023,6 +1094,20 @@ describe('IAM management pages', () => {
   })
 
   it('creates a permitted role and reloads the committed list', async () => {
+    const attempts: Record<string, unknown>[] = []
+    server.use(
+      http.post('*/admin/iam/roles', async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>
+        attempts.push(body)
+        if (attempts.length === 1)
+          return HttpResponse.json(
+            { error: { code: 'unavailable', message: 'Try again' } },
+            { status: 503 }
+          )
+        roleCreateBody = body
+        return HttpResponse.json({ data: supportRole }, { status: 201 })
+      })
+    )
     renderPage(<RolesPage />, {
       path: '/access/roles',
       permissions: ['iam.roles.read', 'iam.roles.write', 'catalog.read', 'catalog.write'],
@@ -1034,7 +1119,7 @@ describe('IAM management pages', () => {
     await waitFor(() => expect(roleLoads).toBe(2), { timeout: 3_000 })
 
     fireEvent.click(screen.getByRole('button', { name: 'New role' }))
-    fireEvent.change(screen.getByLabelText('Role key'), { target: { value: 'support_lead' } })
+    expect(screen.queryByLabelText('Role key')).toBeNull()
     fireEvent.change(screen.getByLabelText('Role name'), { target: { value: 'Support Lead' } })
     const drawer = document.querySelector('.ant-drawer') as HTMLElement
     const category = within(drawer)
@@ -1066,15 +1151,56 @@ describe('IAM management pages', () => {
       })
     )
 
+    await screen.findByText('Save failed')
+    expect(attempts).toHaveLength(1)
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(roleCreateBody).toBeTruthy())
     expect(roleCreateBody).toEqual({
       description: null,
-      key: 'support_lead',
+      key: expect.stringMatching(/^custom_[0-9a-f]{32}$/),
       name: 'Support Lead',
       permissions: ['catalog.read'],
     })
+    expect(attempts).toEqual([roleCreateBody, roleCreateBody])
     await waitFor(() => expect(roleLoads).toBe(3))
     expect(roleQueries.at(-1)).toEqual({ page: '1', pageSize: '25', search: 'support' })
+    expect(screen.queryByRole('dialog', { name: 'New role' })).toBeNull()
+  })
+
+  it('recovers the saved role when its creation reply was lost', async () => {
+    let stored: CreateAdminRoleRequest | undefined
+    let writes = 0
+    let reads = 0
+    server.use(
+      http.post('*/admin/iam/roles', async ({ request }) => {
+        writes += 1
+        if (stored)
+          return HttpResponse.json(
+            { error: { code: 'role_key_conflict', message: 'Already exists' } },
+            { status: 409 }
+          )
+        stored = (await request.json()) as CreateAdminRoleRequest
+        return HttpResponse.error()
+      }),
+      http.get('*/admin/iam/roles', ({ request }) => {
+        if (new URL(request.url).searchParams.get('search') === stored?.key) reads += 1
+        return HttpResponse.json({
+          data: page(stored ? [{ ...supportRole, ...stored }] : [supportRole]),
+        })
+      })
+    )
+    renderPage(<RolesPage />, { path: '/access/roles' })
+    await screen.findByText('Support')
+    fireEvent.click(screen.getByRole('button', { name: 'New role' }))
+    const field = await screen.findByLabelText('Role name')
+    const drawer = field.closest('.ant-drawer') as HTMLElement
+    fireEvent.change(field, { target: { value: '周末客服' } })
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Save' }))
+    await screen.findByText('Save failed')
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Save' }))
+    await screen.findByRole('button', { name: '周末客服' })
+    expect(writes).toBe(2)
+    expect(reads).toBe(1)
     expect(screen.queryByRole('dialog', { name: 'New role' })).toBeNull()
   })
 
@@ -1094,12 +1220,12 @@ describe('IAM management pages', () => {
     await screen.findByText('Disabled User')
     fireEvent.click(screen.getAllByRole('button', { name: 'Inspect' })[1]!)
     await screen.findByDisplayValue('Disabled User')
-    const savedDetails = within(screen.getByText('Saved account details').closest('section')!)
+    const savedDetails = within(screen.getByText('Account details').closest('section')!)
     expect((savedDetails.getByLabelText('Email') as HTMLInputElement).value).toBe(
       disabledUser.email
     )
-    expect((savedDetails.getByLabelText('Saved status') as HTMLInputElement).value).toBe('Disabled')
-    expect((savedDetails.getByLabelText('Saved version') as HTMLInputElement).value).toBe('2')
+    expect(savedDetails.queryByLabelText('Saved status')).toBeNull()
+    expect(savedDetails.queryByLabelText('Saved version')).toBeNull()
     expect((savedDetails.getByLabelText('Updated') as HTMLInputElement).value).toBe(
       new Date(disabledUser.updatedAt).toLocaleString('en-US')
     )
@@ -1320,9 +1446,7 @@ describe('IAM management pages', () => {
       if (reason === 'protected') {
         expect(screen.getAllByText(readonlyDescription)).toHaveLength(1)
         expect(
-          within(document.querySelector('.role-detail-permissions') as HTMLElement).getByText(
-            'Read only'
-          )
+          within(screen.getByRole('region', { name: 'Role permissions' })).getByText('Read only')
         ).toBeTruthy()
       } else {
         expect(screen.queryByText(readonlyDescription)).toBeNull()
@@ -1352,6 +1476,42 @@ describe('IAM management pages', () => {
       expect(patches).toBe(0)
     }
   )
+
+  it('changes only matching permissions in a filtered role tree', async () => {
+    let savedBody: unknown
+    server.use(
+      http.patch('*/admin/iam/roles/:id', async ({ request }) => {
+        savedBody = await request.json()
+        return HttpResponse.json({ data: supportRole })
+      })
+    )
+    renderPage(<RoleDetailPage />, {
+      path: '/access/roles/role_support',
+      permissions: [
+        'iam.roles.read',
+        'iam.roles.write',
+        'iam.users.read',
+        'catalog.read',
+        'catalog.write',
+      ],
+    })
+    await screen.findByDisplayValue('Support')
+    fireEvent.change(screen.getByLabelText('Search permissions'), {
+      target: { value: 'Edit catalog' },
+    })
+    await waitFor(() => expect(screen.queryByRole('checkbox', { name: 'View users' })).toBeNull())
+    expect(screen.queryByRole('checkbox', { name: 'View catalog' })).toBeNull()
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select matching permissions' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(savedBody).toEqual({
+        name: 'Support',
+        description: 'Support operators',
+        expectedVersion: 3,
+        permissions: ['catalog.write', 'iam.users.read'],
+      })
+    )
+  })
 
   it('resets role fields, permission selection, search and expansion to loaded state', async () => {
     renderPage(<RoleDetailPage />, { path: `/access/roles/${supportRole.id}` })
@@ -1404,7 +1564,11 @@ describe('IAM management pages', () => {
     expect(screen.queryByText('Manage users', { exact: true })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Archive role' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Confirm archive' }))
-    expect(await screen.findByText(/2 assigned identities and 1 pending invitation/i)).toBeTruthy()
+    expect(
+      await screen.findByText(
+        /reassign the 2 accounts using this role and revoke its 1 pending invitation/i
+      )
+    ).toBeTruthy()
   })
 
   it('recovers from stale role versions by reloading authoritative data', async () => {
