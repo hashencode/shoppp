@@ -1,6 +1,6 @@
 import React from 'react'
 import { App, ConfigProvider } from 'antd'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, describe, expect, it, rs } from '@rstest/core'
 import { HttpResponse, http } from 'msw'
 import { setupServer } from 'msw/node'
@@ -109,7 +109,7 @@ afterEach(() => {
 afterAll(() => server.close())
 
 describe('CollectionListPage', () => {
-  it('opens independent create, edit and detail routes and keeps the list in place', async () => {
+  it('opens create and edit pages and inspects collections in the list drawer', async () => {
     const open = rs.spyOn(window, 'open').mockImplementation(() => null)
     renderInLocale(
       <AuthTestProvider permissions={['catalog.read', 'catalog.write']}>
@@ -121,11 +121,13 @@ describe('CollectionListPage', () => {
       </AuthTestProvider>
     )
     await screen.findByText('Travel')
+    const search = screen.getByPlaceholderText('Search name or slug')
+    fireEvent.change(search, { target: { value: 'Travel' } })
+    fireEvent.click(screen.getByRole('button', { name: /^(loading )?Search$/ }))
+    await waitFor(() => expect(reads).toBe(2))
     for (const [button, expected] of [
       ['New collection', 'mode=add'],
       ['Edit', 'mode=modify&id=collection-001'],
-      ['Travel', 'mode=readonly&id=collection-001'],
-      ['View', 'mode=readonly&id=collection-001'],
     ]) {
       fireEvent.click(screen.getByRole('button', { name: button! }))
       expect(open).toHaveBeenLastCalledWith(
@@ -134,8 +136,18 @@ describe('CollectionListPage', () => {
         'noopener,noreferrer'
       )
     }
-    expect(reads).toBe(1)
-    expect(screen.queryByRole('dialog')).toBeNull()
+    for (const button of ['Travel', 'View']) {
+      fireEvent.click(screen.getByRole('button', { name: button }))
+      const details = await screen.findByText('Collection version details')
+      const drawer = details.closest('[role="dialog"]') as HTMLElement
+      expect(within(drawer).getByText('Carry-on')).toBeTruthy()
+      expect(within(drawer).queryByRole('button', { name: 'Save' })).toBeNull()
+      expect(open).toHaveBeenCalledTimes(2)
+      fireEvent.click(within(drawer).getByRole('button', { name: 'Close' }))
+      await waitFor(() => expect(within(drawer).queryByText('Carry-on')).toBeNull())
+      expect((search as HTMLInputElement).value).toBe('Travel')
+      expect(reads).toBe(2)
+    }
   })
 
   const productPath = '/catalog/products/form?mode=modify&id=product-001'
@@ -205,5 +217,12 @@ describe('CollectionListPage', () => {
     expect(screen.queryByRole('button', { name: 'New collection' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull()
     expect(screen.getByRole('button', { name: 'View' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'View' }))
+    const details = await screen.findByText('Collection version details')
+    const drawer = details.closest('[role="dialog"]') as HTMLElement
+    expect(within(drawer).getByText('Carry-on')).toBeTruthy()
+    expect(within(drawer).queryByRole('button', { name: 'Edit' })).toBeNull()
+    expect(within(drawer).queryByRole('button', { name: 'Save' })).toBeNull()
+    expect(submitted).toBeUndefined()
   })
 })

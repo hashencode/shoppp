@@ -21,6 +21,7 @@ import {
   productReturnPath,
 } from './collection-navigation'
 import { SortActionGroup } from '../../shared/components/sort-action-group'
+import { CollectionVersionDetails } from './collection-details-drawer'
 import { BasicCrudFormRecipe, type BasicCrudFormSpec } from '../../shared/template-kit/form'
 import {
   goBackOrCloseWindow,

@@ -47,7 +47,7 @@ template-specific repair does not change product membership or candidate scope b
 
 - **Active product plan:** [后台规范对齐与主题编辑器重做](2026-11-27-2307-refactor-admin-conformance-and-theme-editor-rebuild-plan.md) — code；含 ADM-C（后台规范同步与页面重做）与 THEME-E2（主题编辑器重做）。
 - **Current unit:** ADM-C B5 — 员工与系统。
-- **Next action:** 用户核对 B5 员工与系统截图，确认后进入 B6 首页与开店清单。
+- **Next action:** 用户核对 B5 入口修订及 B1–B5 容器复查截图，确认后进入 B6 首页与开店清单。
 - **Blockers:** 无。REL 的 Pre-DC / Candidate / DC / PG 按用户 2026-11-27 决定暂停，候选未冻结。
 - **Tail ownership:** 当前计划拥有本地实现与本地验证；完成后回交 REL，由 REL 继续拥有候选资格、DC/PG 与真实环境交付。
 
