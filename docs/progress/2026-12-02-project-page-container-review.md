@@ -2,7 +2,7 @@
 
 日期：2026-12-02。基线：`0c9a2846`。本记录覆盖当前源码中的产品运行时，替代上轮仅 21 个后台业务页的覆盖清单；历史记录保留。
 
-**结论：全量容器判断完成，修订两处只读详情。** 隐私请求结果改为 520px Modal，操作记录详情改为 640px Modal。其余入口依据任务保留。源码判断覆盖全部清单；浏览器完成页面与代表入口核对，不代表所有权限、异常、保存和发布分支均实测通过。
+**当前结论：全量复查记录保留，两处 Modal 试改已撤回。** 用户看过前后截图后选择原有样式，隐私请求与操作记录详情均恢复为 720px 右侧 Drawer。源码判断覆盖全部清单；浏览器完成页面与代表入口核对，不代表所有权限、异常、保存和发布分支均实测通过。
 
 ## 覆盖口径
 
@@ -18,14 +18,16 @@
 | --- | --- |
 | 必须独立访问或需要持续工作空间 | 页面。认证令牌、订单处理、商品/系列编排、文章写作、政策正文、主题编辑器、结算及安全订单访问。 |
 | 局部补充或当前对象的结构操作 | 原位展开、Popover、菜单、Select。版本追溯、FAQ、排障资料、树节点动作、迷你购物车。 |
-| 短时单目标核对或一步操作 | Modal。隐私结果、操作记录、库存历史/调整、审核/重试及风险确认。 |
-| 连续查看/维护单对象 | Drawer。员工、角色资料与权限树、系列成员和 SEO、地点、配送区域、政策版本审阅。 |
+| 短时单目标操作 | Modal。库存历史/调整、审核/重试及风险确认。 |
+| 连续查看/维护单对象及用户确认保留的详情样式 | Drawer。隐私结果、操作记录、员工、角色资料与权限树、系列成员和 SEO、地点、配送区域、政策版本审阅。 |
 
 只读不等于 Modal：系列详情有有序成员、SEO 和版本内容；政策审阅要比较当前与历史正文。字段少也不等于 Modal：登录、支付返回和外部邮件令牌需要独立入口。新标签与同标签是独立页之后的第二层判断，保留现有来源/返回合同。
 
-文案验收：未增加常规功能副标题或说明。两个只读 Modal 均去掉默认的“确定/取消”footer，只保留标题、完整事实和关闭。操作记录的“技术支持详情”仍折叠在所属事件内；隐私登记中的身份核验提示和“确认并执行”保留，因为该动作会处理顾客资料。
+还原文案检查：两处恢复原有标题、内容与关闭入口，没有新增副标题、辅助说明或按钮。操作记录的“技术支持详情”仍折叠在所属事件内；隐私登记中的身份核验提示和“确认并执行”保留，因为该动作会处理顾客资料。
 
 ## 浏览器步骤与健康结果
+
+还原验收：两处源码、测试和规则与 `0c9a2846` 逐字节一致。浏览器确认均为 720px 右侧抽屉，原资料和技术支持展开完整，关闭后继续原列表。22 项测试、ESLint、类型检查通过。下面步骤表保留初次试改的历史验收结果。
 
 | 步骤 | 实际范围与观察 | 健康结果 |
 | --- | --- | --- |
@@ -179,11 +181,11 @@
 | role-reduction / Save permission reduction | modal-confirm | 保留。Explicit security consequence; retain confirmation and cancellation semantics. | 仅源码；本次未触发 | [role-detail-page.tsx:154](/Volumes/Extend/Github/shoppp/apps/admin/src/pages/iam/role-detail-page.tsx:154) |
 | role-archive / Archive role | popconfirm | 保留。Inline role action with dependency/security rejection recovery. | 仅源码；本次未触发 | [role-detail-page.tsx:375](/Volumes/Extend/Github/shoppp/apps/admin/src/pages/iam/role-detail-page.tsx:375) |
 | role-dirty-reload / Reload latest role; Back with unsaved direct role changes | modal-confirm | 保留。Preserve local draft until confirmed. | 仅源码；本次未触发 | [role-detail-page.tsx:242](/Volumes/Extend/Github/shoppp/apps/admin/src/pages/iam/role-detail-page.tsx:242) |
-| privacy-view / Details | modal | 已调整。四至五项只读结果，无编辑和后续工作区；Modal 完整承载，关闭返回原列表。 | 有/无有效期、明暗、窄窗、关闭/Escape、三条列表保留；[029](/Volumes/Extend/Github/shoppp/.artifacts/screenshots/2026-12-02-all-entry-review/029-privacy-after-modal.jpg) | [privacy-page.tsx:240](/Volumes/Extend/Github/shoppp/apps/admin/src/pages/privacy/privacy-page.tsx:240) |
+| privacy-view / Details | drawer | 已还原。用户审阅前后截图后选择原样，恢复 720px 右侧 Drawer。 | 已恢复 720px Drawer，内容与关闭回列表已实测；[还原截图](/Volumes/Extend/Github/shoppp/.artifacts/screenshots/2026-12-02-detail-drawer-restore/001-privacy-restored-drawer.jpg) | [privacy-page.tsx:241](/Volumes/Extend/Github/shoppp/apps/admin/src/pages/privacy/privacy-page.tsx:241) |
 | privacy-create / Record verified privacy request | modal | 保留。One verified request and explicit execution confirmation; preserve legal/security controls. | 仅源码；本次未触发 | [privacy-page.tsx:284](/Volumes/Extend/Github/shoppp/apps/admin/src/pages/privacy/privacy-page.tsx:284) |
 | privacy-download / Download export | download | 保留。No detail route needed. | 仅源码；本次未触发 | [privacy-page.tsx:210](/Volumes/Extend/Github/shoppp/apps/admin/src/pages/privacy/privacy-page.tsx:210) |
-| audit-view / Details | modal | 已调整。事件事实加可展开排障资料；640px Modal 足够，390px 窗口下编号换行且无水平溢出。 | 展开排障、明暗、窄窗编号换行、关闭回列表；[032](/Volumes/Extend/Github/shoppp/.artifacts/screenshots/2026-12-02-all-entry-review/032-audit-after-expanded-modal.jpg) | [audit-page.tsx:312](/Volumes/Extend/Github/shoppp/apps/admin/src/pages/audit/audit-page.tsx:312) |
-| audit-support / Support details | inline-expansion | 保留。Keep secondary diagnostics collapsed inside chosen view. | 技术支持详情在 Modal 内展开，原编号完整；[032](/Volumes/Extend/Github/shoppp/.artifacts/screenshots/2026-12-02-all-entry-review/032-audit-after-expanded-modal.jpg) | [audit-page.tsx:350](/Volumes/Extend/Github/shoppp/apps/admin/src/pages/audit/audit-page.tsx:350) |
+| audit-view / Details | drawer | 已还原。用户审阅前后截图后选择原样，恢复 720px 右侧 Drawer。 | 已恢复 720px Drawer，内容与关闭回列表已实测；[还原截图](/Volumes/Extend/Github/shoppp/.artifacts/screenshots/2026-12-02-detail-drawer-restore/002-audit-restored-drawer.jpg) | [audit-page.tsx:312](/Volumes/Extend/Github/shoppp/apps/admin/src/pages/audit/audit-page.tsx:312) |
+| audit-support / Support details | inline-expansion | 保留。Keep secondary diagnostics collapsed inside chosen view. | 技术支持详情在恢复后的 Drawer 内展开，原编号完整；[还原截图](/Volumes/Extend/Github/shoppp/.artifacts/screenshots/2026-12-02-detail-drawer-restore/002-audit-restored-drawer.jpg) | [audit-page.tsx:350](/Volumes/Extend/Github/shoppp/apps/admin/src/pages/audit/audit-page.tsx:350) |
 | jobs-diagnostics / Expand task row | inline-expansion | 保留。Keep diagnostic table tied to original row. | 仅源码；本次未触发 | [notification-jobs-page.tsx:290](/Volumes/Extend/Github/shoppp/apps/admin/src/pages/operations/jobs/notification-jobs-page.tsx:290) |
 | jobs-retry / Retry task | modal | 保留。One local recovery action with idempotent identity. | 仅源码；本次未触发 | [notification-jobs-page.tsx:396](/Volumes/Extend/Github/shoppp/apps/admin/src/pages/operations/jobs/notification-jobs-page.tsx:396) |
 | themes-new / Create experience draft | modal-then-page | 保留。Choose one draft configuration locally, then open full editor. | 创建 Modal 打开并关闭；未创建新草稿；[014](/Volumes/Extend/Github/shoppp/.artifacts/screenshots/2026-12-02-all-entry-review/014-theme-create-modal.jpg) | [themes-page.tsx:272](/Volumes/Extend/Github/shoppp/apps/admin/src/pages/storefront/themes-page.tsx:272) |
@@ -374,8 +376,8 @@
 
 ## 验证与边界
 
-- 后台只修改两个叶子页面的容器；数据服务、权限、请求参数、保存 owner 和共享交互没有改变，按 L2 定向验证。
-- 原有隐私 8 项、操作记录 14 项测试共 22 项通过；加强所属详情用例，覆盖完整事实、技术编号、无伪提交动作、关闭后保留列表且无额外读取。改前已运行 characterization；最终结果见忽略目录日志。jsdom 用既有 transitionEnd 模式结束 Modal 动画，真实关闭另由浏览器验证。
+- 后续还原仅撤回两个叶子页面的容器试改，源码与对应测试恢复至 `0c9a2846`；数据服务、权限、请求参数、保存 owner 和共享交互没有改变，按 L2 定向验证。
+- 还原后原有隐私 8 项、操作记录 14 项测试共 22 项重新通过。随 Modal 试改增加的断言一起撤回，测试文件与原版本一致；不为原样还原新增镜像测试。两处真实打开、720px 宽度、资料内容与关闭后继续列表由本次浏览器验证。
 - 变更文件 ESLint、后台最终 typecheck 通过。文档/清单不新造产品镜像测试，店面未改生产源码。代码审查完成后修正了路由截图索引漏项，36 条后台路由的实际画面与来源链接已重新对账。
 - 隐私页只提供 `privacy.manage` 准入，没有独立 `privacy.read` 容器；无权限拒绝由现有测试验证，不声称存在额外只读角色流程。
 - 当前本地编辑器返回 `Unsupported Fashion Store reader tuple Release2/Config4/Package1.3.0`；未关联资源时正式预览/批准/发布禁用。Inspect/Interact、认证预览 POST、升级、发布/回滚等分支保留源码判断，未强行放开准入。

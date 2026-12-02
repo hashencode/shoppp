@@ -1,6 +1,6 @@
 import type { AuditEvent } from '@shoppp/contracts'
 import React from 'react'
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from '@rstest/core'
 import { HttpResponse, http } from 'msw'
 import { setupServer } from 'msw/node'
@@ -144,16 +144,6 @@ describe('AuditPage', () => {
     expect(screen.getByText('legacy.unknown')).toBeTruthy()
     expect(screen.getByText('request-first')).toBeTruthy()
     expect(screen.getByText('origin_or_fetch_metadata_mismatch')).toBeTruthy()
-    const details = screen.getByRole('dialog', { name: 'Activity details' })
-    expect(within(details).queryByRole('button', { name: 'OK' })).toBeNull()
-    fireEvent.click(within(details).getByRole('button', { name: 'Close' }))
-    await waitFor(() => expect(details.className).toContain('leave-active'))
-    fireEvent.transitionEnd(details)
-    await waitFor(() =>
-      expect(details.closest('.ant-modal-wrap')?.getAttribute('style')).toContain('display: none')
-    )
-    expect(within(screen.getByRole('table')).getByText('Jules Davis')).toBeTruthy()
-    expect(requests).toHaveLength(1)
   })
 
   it('traverses first, next, back, and restart while keeping cursor exhaustion truthful', async () => {

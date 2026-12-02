@@ -1,5 +1,5 @@
 import { auditQuerySchema, type AuditEvent, type AuditQuery } from '@shoppp/contracts'
-import { Button, Descriptions, Form, Modal, Space, Table, Tag, Typography } from 'antd'
+import { Button, Descriptions, Drawer, Form, Space, Table, Tag, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import dayjs from 'dayjs'
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
@@ -309,12 +309,11 @@ export const AuditPage = () => {
         />
       }
       afterContent={
-        <Modal
+        <Drawer
           title={t('Activity details')}
-          width={640}
+          size={720}
           open={!!details}
-          onCancel={() => setDetails(null)}
-          footer={null}
+          onClose={() => setDetails(null)}
         >
           {details ? (
             <>
@@ -378,7 +377,7 @@ export const AuditPage = () => {
               </details>
             </>
           ) : null}
-        </Modal>
+        </Drawer>
       }
     >
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
