@@ -10,7 +10,6 @@ import {
   App,
   Button,
   Descriptions,
-  Drawer,
   Form,
   Input,
   Modal,
@@ -238,11 +237,11 @@ export const PrivacyPage = () => {
   return (
     <>
       <StandardListPageRecipe spec={spec} />
-      <Drawer
-        size={720}
+      <Modal
         title={t('Request details')}
         open={!!details}
-        onClose={() => setDetails(null)}
+        onCancel={() => setDetails(null)}
+        footer={null}
       >
         {details ? (
           <Descriptions
@@ -280,7 +279,7 @@ export const PrivacyPage = () => {
             ]}
           />
         ) : null}
-      </Drawer>
+      </Modal>
       <Modal
         title={t('Record verified privacy request')}
         open={open}

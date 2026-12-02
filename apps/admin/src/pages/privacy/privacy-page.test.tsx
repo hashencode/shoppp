@@ -90,7 +90,18 @@ describe('PrivacyPage', () => {
     expect(screen.getByText(/· Expired/)).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Download' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Details' }))
-    expect(await screen.findByText('012345abcdef')).toBeTruthy()
+    const details = await screen.findByRole('dialog')
+    expect(within(details).getByText('Request details')).toBeTruthy()
+    expect(within(details).getByText('012345abcdef')).toBeTruthy()
+    expect(within(details).getByText('Export file created')).toBeTruthy()
+    expect(within(details).queryByRole('button', { name: 'Confirm and execute' })).toBeNull()
+    fireEvent.click(within(details).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(details.className).toContain('leave-active'))
+    fireEvent.transitionEnd(details)
+    await waitFor(() =>
+      expect(details.closest('.ant-modal-wrap')?.getAttribute('style')).toContain('display: none')
+    )
+    expect(screen.getByText(/· Expired/)).toBeTruthy()
   })
   it('retries a failed list read without executing a privacy request', async () => {
     let reads = 0
