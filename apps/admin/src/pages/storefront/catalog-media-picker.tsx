@@ -1,7 +1,7 @@
 import type { AssetReference } from '@shoppp/contracts'
-import { CloseCircleFilled } from '@ant-design/icons'
-import { Alert, Button, Input, Space, Spin, Typography } from 'antd'
-import React, { useCallback, useEffect, useState } from 'react'
+import { CheckOutlined, CloseCircleFilled } from '@ant-design/icons'
+import { Alert, Button, Input, Pagination, Space, Spin, Typography } from 'antd'
+import React, { useEffect, useState } from 'react'
 import {
   fetchStorefrontCatalogMedia,
   type StorefrontCatalogMedia,
@@ -13,7 +13,163 @@ import { StorefrontFieldGroup } from './storefront-field-group'
 
 void React
 
-const PAGE_SIZE = 12
+const PAGE_SIZES = [4, 6, 8, 12, 24]
+
+export const CatalogMediaLibrary = ({
+  label,
+  disabled,
+  onSelect,
+  defaultPageSize = 12,
+  refreshKey,
+  currentKey,
+  selectedKey,
+  toolbarAction,
+}: {
+  defaultPageSize?: number
+  refreshKey?: number
+  currentKey?: string
+  toolbarAction?: React.ReactNode
+  selectedKey?: string
+  label: string
+  disabled: boolean
+  onSelect: (item: StorefrontCatalogMedia) => void
+}) => {
+  const { t } = useI18n()
+  const [items, setItems] = useState<StorefrontCatalogMedia[]>([])
+  const [chosenPageSize, setChosenPageSize] = useState<number>()
+  const pageSize = chosenPageSize ?? defaultPageSize
+  const [offset, setOffset] = useState(0)
+  const page = Math.floor(offset / pageSize) + 1
+  const [query, setQuery] = useState('')
+  const [total, setTotal] = useState(0)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<Error | null>(null)
+
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    let active = true
+    const load = async () => {
+      setLoading(true)
+      setError(null)
+      try {
+        const result = await fetchStorefrontCatalogMedia({ page, pageSize, query })
+        if (!active) return
+        setItems(result.data)
+        setTotal(result.total)
+        const lastPage = Math.max(1, Math.ceil(result.total / pageSize))
+        if (page > lastPage) setOffset((lastPage - 1) * pageSize)
+      } catch (cause) {
+        if (active) setError(normalizeApiError(cause))
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    void load()
+    return () => {
+      active = false
+    }
+  }, [page, pageSize, query, attempt, refreshKey])
+
+  return (
+    <div className="catalog-media-library flex w-full flex-col gap-2">
+      <div className="catalog-media-toolbar">
+        <Input.Search
+          aria-label={`${label} ${t('Search images')}`}
+          allowClear={{ clearIcon: <CloseCircleFilled aria-label={t('Clear search')} /> }}
+          disabled={disabled}
+          placeholder={t('Search images')}
+          enterButton={t('Search')}
+          onSearch={(next) => {
+            setOffset(0)
+            setQuery(next.trim())
+          }}
+        />
+        {toolbarAction}
+      </div>
+      <div className="catalog-media-results" key={page + ':' + pageSize + ':' + query}>
+        {loading ? (
+          <Spin size="small" aria-label={t('Loading')} />
+        ) : error ? (
+          <Alert
+            type="error"
+            showIcon
+            title={t('Media could not be loaded')}
+            description={localizeApiError(error, t)}
+            action={
+              <Button size="small" onClick={() => setAttempt((value) => value + 1)}>
+                {t('Retry')}
+              </Button>
+            }
+          />
+        ) : items.length === 0 ? (
+          <Typography.Text type="secondary">{t('No images found')}</Typography.Text>
+        ) : (
+          <ul className="catalog-media-grid grid grid-cols-2 gap-2 lg:grid-cols-3">
+            {items.map((item) => (
+              <li key={item.key}>
+                <button
+                  type="button"
+                  aria-label={t('Select {name}', { name: item.alt })}
+                  aria-current={item.key === currentKey || undefined}
+                  aria-pressed={selectedKey === undefined ? undefined : selectedKey === item.key}
+                  className="catalog-media-card relative w-full rounded border border-solid border-[var(--ant-color-border-secondary)] p-2 text-left disabled:opacity-50"
+                  disabled={disabled}
+                  onClick={() => onSelect(item)}
+                >
+                  <img
+                    alt={item.alt}
+                    className="mb-2 aspect-square w-full object-cover"
+                    height={item.height}
+                    src={item.src}
+                    width={item.width}
+                  />
+                  {(item.key === selectedKey || item.key === currentKey) && (
+                    <span className="catalog-media-badge">
+                      <CheckOutlined aria-hidden />{' '}
+                      {t(item.key === selectedKey ? 'Selected' : 'In use')}
+                    </span>
+                  )}
+                  <span className="catalog-media-name block text-sm" title={item.alt}>
+                    {selectedKey !== undefined ? item.alt : item.productName || item.alt}
+                  </span>
+                  <Typography.Text type="secondary" className="block text-xs">
+                    {item.width} × {item.height}
+                  </Typography.Text>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {total > 0 && (
+        <Pagination
+          className="catalog-media-pager"
+          size="small"
+          current={page}
+          total={total}
+          pageSize={pageSize}
+          pageSizeOptions={PAGE_SIZES}
+          showSizeChanger={{
+            showSearch: false,
+            placement: 'topRight',
+            'aria-label': t('Images per page'),
+          }}
+          locale={{ items_per_page: t('images / page') }}
+          showLessItems
+          disabled={disabled || loading}
+          onChange={(next, size) => {
+            if (size !== pageSize) {
+              setChosenPageSize(size)
+              setOffset(0)
+            } else {
+              setOffset((next - 1) * size)
+            }
+          }}
+        />
+      )}
+    </div>
+  )
+}
 
 export const CatalogMediaPicker = ({
   defaultValue,
@@ -31,33 +187,6 @@ export const CatalogMediaPicker = ({
   value: AssetReference
 }) => {
   const { t } = useI18n()
-  const [items, setItems] = useState<StorefrontCatalogMedia[]>([])
-  const [page, setPage] = useState(1)
-  const [query, setQuery] = useState('')
-  const [total, setTotal] = useState(0)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<Error | null>(null)
-
-  const load = useCallback(async () => {
-    setLoading(true)
-    setError(null)
-    try {
-      const result = await fetchStorefrontCatalogMedia({ page, pageSize: PAGE_SIZE, query })
-      setItems(result.data)
-      setTotal(result.total)
-    } catch (cause) {
-      setError(normalizeApiError(cause))
-    } finally {
-      setLoading(false)
-    }
-  }, [page, query])
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => void load(), 0)
-    return () => window.clearTimeout(timer)
-  }, [load])
-
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
   const currentDescription =
     value.kind === 'catalog'
       ? `${value.alt} · ${value.width} × ${value.height}`
@@ -67,101 +196,26 @@ export const CatalogMediaPicker = ({
     <StorefrontFieldGroup label={label} showLabel={showLabel}>
       <Space orientation="vertical" className="w-full">
         <Typography.Text type="secondary">{currentDescription}</Typography.Text>
-        <Input.Search
-          aria-label={t('{label} Search approved Catalog media', { label })}
-          allowClear={{ clearIcon: <CloseCircleFilled aria-label={t('Clear search')} /> }}
+        <CatalogMediaLibrary
+          label={label}
           disabled={disabled}
-          placeholder={t('Search approved Catalog media')}
-          enterButton={t('Search')}
-          onSearch={(next) => {
-            setPage(1)
-            setQuery(next.trim())
-          }}
+          onSelect={(item) =>
+            onChange({
+              kind: 'catalog',
+              key: item.key,
+              alt: item.alt,
+              width: item.width,
+              height: item.height,
+            })
+          }
         />
-        {loading ? (
-          <Space>
-            <Spin size="small" />
-            <span>{t('Loading approved Catalog media…')}</span>
-          </Space>
-        ) : error ? (
-          <Alert
-            type="error"
-            showIcon
-            title={t('Catalog media could not be loaded')}
-            description={localizeApiError(error, t)}
-            action={
-              <Button size="small" onClick={() => void load()}>
-                {t('Retry media')}
-              </Button>
-            }
-          />
-        ) : items.length === 0 ? (
-          <Alert type="info" showIcon title={t('No approved Catalog media matches this search.')} />
-        ) : (
-          <ul className="grid grid-cols-2 gap-2 lg:grid-cols-3">
-            {items.map((item) => (
-              <li key={item.key}>
-                <button
-                  type="button"
-                  aria-label={t('Select {name}', { name: item.alt })}
-                  className="w-full rounded border border-solid p-2 text-left disabled:opacity-50"
-                  style={{ borderColor: 'var(--ant-color-border-secondary)' }}
-                  disabled={disabled}
-                  onClick={() =>
-                    onChange({
-                      alt: item.alt,
-                      height: item.height,
-                      key: item.key,
-                      kind: 'catalog',
-                      width: item.width,
-                    })
-                  }
-                >
-                  <img
-                    alt={item.alt}
-                    className="mb-2 aspect-square w-full object-cover"
-                    height={item.height}
-                    src={item.src}
-                    width={item.width}
-                  />
-                  <span className="block text-sm">{item.productName}</span>
-                  <Typography.Text type="secondary" className="block text-xs">
-                    {item.width} × {item.height}
-                  </Typography.Text>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        <Space wrap>
-          <Button
-            aria-label={t('Previous media page')}
-            disabled={disabled || loading || page <= 1}
-            onClick={() => setPage((current) => Math.max(1, current - 1))}
-          >
-            {t('Previous')}
-          </Button>
-          <Typography.Text>
-            {t('Page {page} of {pages}', { page, pages: pageCount })}
-          </Typography.Text>
-          <Button
-            aria-label={t('Next media page')}
-            disabled={disabled || loading || page >= pageCount}
-            onClick={() => setPage((current) => current + 1)}
-          >
-            {t('Next')}
-          </Button>
-          <Button
-            aria-label={t('Reset {label}', { label })}
-            disabled={disabled}
-            onClick={() => onChange(structuredClone(defaultValue))}
-          >
-            {t('Reset asset')}
-          </Button>
-        </Space>
-        <Typography.Text type="secondary">
-          {t('Uploads remain in the Catalog media workflow.')}
-        </Typography.Text>
+        <Button
+          aria-label={t('Reset {label}', { label })}
+          disabled={disabled}
+          onClick={() => onChange(structuredClone(defaultValue))}
+        >
+          {t('Reset asset')}
+        </Button>
       </Space>
     </StorefrontFieldGroup>
   )

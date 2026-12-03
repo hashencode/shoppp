@@ -18,7 +18,10 @@ import {
 } from 'antd'
 import dayjs from 'dayjs'
 import React, { useContext, useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { useAuth } from '../../infrastructure/auth/use-auth'
+import { hasPermission } from '../../infrastructure/auth/permissions'
+import { SetupGuideSummaryLink } from '../home/setup-guide-summary-link'
 import { AuthContext } from '../../infrastructure/auth/auth-context'
 import {
   fetchReportingDefaultCurrency,
@@ -210,17 +213,35 @@ const MetricCard = ({
 }
 
 export const DashboardPage = () => {
+  const { t } = useI18n()
+  const { role, permissions, session } = useAuth()
+  const location = useLocation()
+  if (location.hash === '#setup-guide') return <Navigate to="/welcome" replace />
+  const scope = JSON.stringify([
+    session?.environment,
+    session?.identityId,
+    role,
+    [...(permissions ?? [])].sort(),
+    location.key,
+  ])
+  return (
+    <div className="space-y-4">
+      <h1 className="text-xl font-semibold">{t('Home')}</h1>
+      <SetupGuideSummaryLink
+        key={scope}
+        canRead={hasPermission(role, 'settings.read', permissions)}
+      />
+      {hasPermission(role, 'reporting.read', permissions) && <DashboardReports />}
+    </div>
+  )
+}
+
+export const DashboardReports = () => {
   const auth = useContext(AuthContext)
   const storageKey = auth?.session
     ? `shoppp.dashboard.currency:${auth.session.environment}:${auth.session.identityId}`
     : null
-  const { t } = useI18n()
-  return (
-    <div className="space-y-4">
-      <h1 className="text-xl font-semibold">{t('Home')}</h1>
-      <DashboardContent key={storageKey ?? 'anonymous'} storageKey={storageKey} />
-    </div>
-  )
+  return <DashboardContent key={storageKey ?? 'anonymous'} storageKey={storageKey} />
 }
 
 const DashboardContent = ({ storageKey }: { storageKey: string | null }) => {
@@ -323,6 +344,11 @@ const DashboardContent = ({ storageKey }: { storageKey: string | null }) => {
     ? `${revenue.comparison.startDate}–${revenue.comparison.endDate}`
     : undefined
   const financialMetrics = revenue ? [revenue.current.metrics, revenue.comparison.metrics] : []
+  const hasPaidOrders = financialMetrics.some(({ orderCount }) => orderCount > 0)
+  const dailyMetrics = revenue?.current.series.map((day) => ({
+    ...day,
+    averageOrderValue: day.orderCount > 0 ? Math.round(day.grossSales / day.orderCount) : 0,
+  }))
   const hasFinancialActivity = financialMetrics.some(
     ({ grossSales, netSales, orderCount, refundTotal }) =>
       grossSales > 0 || netSales !== 0 || orderCount > 0 || refundTotal > 0
@@ -344,16 +370,16 @@ const DashboardContent = ({ storageKey }: { storageKey: string | null }) => {
       label: t('Paid orders'),
       description: t('Paid orders created in the selected period.'),
       monetary: false,
-      empty: !financialMetrics.some(({ orderCount }) => orderCount > 0),
+      empty: !hasPaidOrders,
     },
     {
-      key: 'netSales' as const,
-      label: t('Net sales'),
+      key: 'averageOrderValue' as const,
+      label: t('Average order value'),
       description: t(
-        'Gross sales minus refunds completed in the selected period. This can be negative when refunds exceed sales.'
+        'Gross sales divided by paid order count, rounded to the currency’s smallest unit. Zero when there are no paid orders.'
       ),
       monetary: true,
-      empty: !hasFinancialActivity,
+      empty: !hasPaidOrders,
     },
   ]
   const renderFinancialCard = (card: (typeof financialCards)[number]) => (
@@ -364,9 +390,7 @@ const DashboardContent = ({ storageKey }: { storageKey: string | null }) => {
         value={revenue?.current.metrics[card.key]}
         previous={revenue?.comparison.metrics[card.key]}
         currency={card.monetary ? currency : undefined}
-        series={
-          revenue?.current.series.map((row) => ({ date: row.date, value: row[card.key] })) ?? []
-        }
+        series={dailyMetrics?.map((row) => ({ date: row.date, value: row[card.key] })) ?? []}
         comparisonWindow={financialWindow}
         control={card.key === 'grossSales' ? currencyControl : undefined}
         empty={card.empty}

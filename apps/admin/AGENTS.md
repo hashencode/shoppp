@@ -34,6 +34,10 @@ Drawers use 720px; read `docs/ai/drawer-form-layout-rules.md` before form layout
 locale, permissions, API payloads and security recovery. Shared adoption evidence is recorded in
 `docs/ai/form-standard-adoption.md`; capability adoption does not complete business-page migration.
 
+## Desktop scope
+
+Design and verify the admin for desktop browsers. Apply the [Shoppp viewport policy](docs/ai/shoppp-local-rules.md#6-与模板条款的本地差异) when choosing responsive layouts and acceptance checks.
+
 ## Page placement
 
 - Follow `docs/ai/development-rules.md` section 6 for page placement and dependencies: templates are reference examples; business modules belong in their business directories.

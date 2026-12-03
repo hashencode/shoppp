@@ -157,10 +157,10 @@ describe('AppShell', () => {
     rs.mocked(fetchStoreIdentity).mockReset().mockResolvedValue(null)
   })
 
-  it('links to the guide from the reporting home and shows it as the same sidebar entry', () => {
+  it('shows a single Home menu entry without a duplicate guide link in the header', () => {
     renderShell({ routes: templateRoutes, initialEntry: '/dashboard' })
     expect(screen.getAllByRole('menuitem', { name: /首页/ })).toHaveLength(1)
-    expect(screen.getByRole('link', { name: '开店指南' }).getAttribute('href')).toBe('/welcome')
+    expect(screen.queryByRole('link', { name: '开店指南' })).toBeNull()
   })
 
   it('opens the guide from Home without reporting access or a store identity read', async () => {
@@ -170,7 +170,7 @@ describe('AppShell', () => {
       auth: { permissions: ['catalog.read'] },
     })
     fireEvent.click(screen.getByRole('menuitem', { name: /首页/ }))
-    await waitFor(() => expect(screen.getByTestId('location-probe').textContent).toBe('/welcome'))
+    await waitFor(() => expect(screen.getByTestId('location-probe').textContent).toBe('/dashboard'))
     expect(screen.getByRole('link', { name: '店铺后台' }).getAttribute('href')).toBe('/')
     expect(fetchStoreIdentity).not.toHaveBeenCalled()
   })

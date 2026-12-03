@@ -4,7 +4,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, rstest } from '@rstest/core'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { renderInLocale } from '../../test/render-in-locale'
-import { DashboardPage } from './dashboard-page'
+import { DashboardReports } from './dashboard-page'
 import * as timeZones from '../../shared/utils/time-zones'
 import * as reportingApi from '../../services/reporting/api'
 import { AuthContext } from '../../infrastructure/auth/auth-context'
@@ -73,7 +73,7 @@ const LocationProbe = () => {
 const renderDashboard = () =>
   renderInLocale(
     <MemoryRouter>
-      <DashboardPage />
+      <DashboardReports />
       <LocationProbe />
     </MemoryRouter>
   )
@@ -109,8 +109,13 @@ describe('Commerce dashboard', () => {
     const uv = within(metric('Unique visitors')).getByTestId('chart-option').textContent!
     expect(JSON.parse(uv).series[0].data).toEqual([1, 1])
     expect(within(metric('Gross sales')).getByText(/75%/)).toBeTruthy()
-    expect(within(metric('Net sales')).getByText(/-\$4\.00/)).toBeTruthy()
-    expect(within(metric('Paid orders')).getByText('+2')).toBeTruthy()
+    const average = within(metric('Average order value'))
+    expect(average.getByTestId('metric-value').textContent).toBe('$11.67')
+    expect(average.getByText(/-\$8\.33 · -41\.7%/)).toBeTruthy()
+    expect(JSON.parse(average.getByTestId('chart-option').textContent!).series[0].data).toEqual([
+      1000, 1250,
+    ])
+    expect(within(metric('Paid orders')).getByText(/\+2 · 200%/)).toBeTruthy()
     for (const text of [
       'Percentage unavailable',
       'Previous period unavailable',
@@ -119,7 +124,7 @@ describe('Commerce dashboard', () => {
     ]) {
       expect(screen.queryByText(text)).toBeNull()
     }
-    expect(screen.queryByText('Average order value')).toBeNull()
+    expect(screen.queryByText('Net sales')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Query' })).toBeNull()
     expect(screen.getByRole('link', { name: 'Product A' }).getAttribute('href')).toBe(
       'https://store.example.com/products/a'
@@ -195,7 +200,7 @@ describe('Commerce dashboard', () => {
     renderInLocale(
       <AuthContext.Provider value={auth}>
         <MemoryRouter>
-          <DashboardPage />
+          <DashboardReports />
         </MemoryRouter>
       </AuthContext.Provider>
     )
@@ -224,7 +229,7 @@ describe('Commerce dashboard', () => {
         <AuthContext.Provider value={auth}>
           <MemoryRouter>
             <button onClick={() => setChanged(true)}>Switch session</button>
-            <DashboardPage />
+            <DashboardReports />
           </MemoryRouter>
         </AuthContext.Provider>
       )
@@ -354,13 +359,12 @@ describe('Commerce dashboard', () => {
       .mockImplementationOnce(async (query) => emptyTrafficFixture(query))
     renderDashboard()
     await screen.findByText(noActivityDescription)
-    expect(screen.getByRole('heading', { name: 'Home', level: 1 })).toBeTruthy()
     expect(document.querySelectorAll('[data-metric]')).toHaveLength(4)
     expect(screen.getAllByText(noActivityDescription)).toHaveLength(1)
     for (const [name, value] of [
       ['Gross sales', '$0.00'],
       ['Paid orders', '0'],
-      ['Net sales', '$0.00'],
+      ['Average order value', '$0.00'],
       ['Unique visitors', '0'],
     ] as const)
       expect(within(metric(name)).getByTestId('metric-value').textContent).toBe(value)
@@ -382,7 +386,7 @@ describe('Commerce dashboard', () => {
       .mockImplementationOnce(async (query) => emptyProductsFixture(query))
     renderDashboard()
     await screen.findByRole('button', { name: 'View underlying orders' })
-    for (const name of ['Gross sales', 'Paid orders', 'Net sales']) {
+    for (const name of ['Gross sales', 'Paid orders', 'Average order value']) {
       const card = within(metric(name))
       expect(card.getByTestId('metric-value').textContent).toBe(
         name === 'Paid orders' ? '0' : '$0.00'
@@ -395,13 +399,13 @@ describe('Commerce dashboard', () => {
     await waitFor(() =>
       expect(within(metric('Gross sales')).getByTestId('metric-value').textContent).toBe('¥3,500')
     )
-    for (const name of ['Gross sales', 'Paid orders', 'Net sales'])
+    for (const name of ['Gross sales', 'Paid orders', 'Average order value'])
       expect(
         within(metric(name)).queryByText('No data', { selector: '.ant-empty-description' })
       ).toBeNull()
     expect(reportingApi.fetchTrafficReport).toHaveBeenCalledTimes(1)
   })
-  it('keeps a real zero net amount when recorded sales and refunds cancel each other', async () => {
+  it('keeps the paid order value after a full refund and shows zero on the refund-only day', async () => {
     rstest.mocked(reportingApi.fetchRevenueReport).mockImplementation(async (query) => {
       const report = emptyRevenueFixture(query)
       report.current.metrics = {
@@ -411,14 +415,19 @@ describe('Commerce dashboard', () => {
         refundTotal: 1000,
         averageOrderValue: 1000,
       }
+      report.current.series = [
+        { date: query.startDate, grossSales: 1000, netSales: 1000, orderCount: 1, refundTotal: 0 },
+        { date: query.endDate, grossSales: 0, netSales: -1000, orderCount: 0, refundTotal: 1000 },
+      ]
       return report
     })
     renderDashboard()
     await screen.findByRole('button', { name: 'View underlying orders' })
-    expect(within(metric('Net sales')).getByTestId('metric-value').textContent).toBe('$0.00')
-    expect(
-      within(metric('Net sales')).queryByText('No data', { selector: '.ant-empty-description' })
-    ).toBeNull()
+    const average = within(metric('Average order value'))
+    expect(average.getByTestId('metric-value').textContent).toBe('$10.00')
+    expect(JSON.parse(average.getByTestId('chart-option').textContent!).series[0].data).toEqual([
+      1000, 0,
+    ])
   })
   for (const activity of [
     'one paid order',
@@ -481,7 +490,7 @@ describe('Commerce dashboard', () => {
   it('localizes metric explanations and new analytics controls in Chinese', async () => {
     renderInLocale(
       <MemoryRouter>
-        <DashboardPage />
+        <DashboardReports />
       </MemoryRouter>,
       'zh-CN'
     )

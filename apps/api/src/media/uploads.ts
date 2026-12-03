@@ -48,6 +48,7 @@ export async function uploadCatalogMedia(context: Context<ApiEnvironment>) {
   if (
     !key.startsWith("catalog/") ||
     key.startsWith("catalog/store-identity/") ||
+    key.startsWith("catalog/theme-media/") ||
     key.includes("..")
   ) {
     throw new ApiError(422, "unsafe_media_key", "Media keys must use the catalog/ prefix.");
@@ -88,6 +89,15 @@ export async function uploadCatalogMedia(context: Context<ApiEnvironment>) {
 
 export async function uploadStoreIdentityMedia(context: Context<ApiEnvironment>) {
   await requirePermission(context, "identity.write", { type: "identity_media" });
+  return uploadLibraryImage(context, "identity");
+}
+
+export async function uploadThemeMedia(context: Context<ApiEnvironment>) {
+  await requirePermission(context, "themes.write", { type: "storefront_media" });
+  return uploadLibraryImage(context, "theme");
+}
+
+async function uploadLibraryImage(context: Context<ApiEnvironment>, owner: "theme" | "identity") {
   const principal = context.get("principal");
   const alt = context.req.query("name")?.trim();
   const width = Number(context.req.query("width"));
@@ -121,17 +131,17 @@ export async function uploadStoreIdentityMedia(context: Context<ApiEnvironment>)
   if (!recognized) {
     throw new ApiError(415, "unsupported_brand_image", "Choose a PNG, JPEG, WebP, or GIF image.");
   }
-  const id = `brand.${crypto.randomUUID()}`;
-  const key = `catalog/store-identity/${id}.${contentType!.split("/")[1]}`;
+  const id = `${owner === "theme" ? "theme" : "brand"}.${crypto.randomUUID()}`;
+  const key = `catalog/${owner === "theme" ? "theme-media" : "store-identity"}/${id}.${contentType!.split("/")[1]}`;
   const { DB, MEDIA } = context.env;
   await MEDIA.put(key, bytes, { httpMetadata: { contentType } });
   try {
     await DB.batch([
       DB.prepare(
-        "INSERT INTO store_identity_media (id, r2_key, alt_text, width, height, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        `INSERT INTO ${owner === "theme" ? "theme_media" : "store_identity_media"} (id, r2_key, alt_text, width, height, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
       ).bind(id, key, alt, width, height, new Date().toISOString()),
       prepareAuditEvent(DB, {
-        action: "identity.media.upload",
+        action: owner === "theme" ? "themes.media.upload" : "identity.media.upload",
         actorId: principal.id,
         actorType: actorTypeForPrincipal(principal),
         id: crypto.randomUUID(),
@@ -139,7 +149,7 @@ export async function uploadStoreIdentityMedia(context: Context<ApiEnvironment>)
         requestId: context.get("requestId"),
         result: "succeeded",
         targetId: id,
-        targetType: "identity_media",
+        targetType: owner === "theme" ? "storefront_media" : "identity_media",
       }),
     ]);
   } catch (error) {

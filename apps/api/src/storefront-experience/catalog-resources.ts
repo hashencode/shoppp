@@ -198,6 +198,7 @@ export function projectCatalogReleaseForExperience(
       purpose: _purpose,
       routeOutput: _routeOutput,
       sourceVersionVector: _sources,
+      themeMedia: _themeMedia,
       ...core
     } = release;
     return canonicalCatalogReleaseSchema.parse({ ...core, schemaVersion: 2 });

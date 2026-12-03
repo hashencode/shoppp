@@ -45,10 +45,10 @@ function sourceAsset(sourcePath: string): string {
               data-fashion-store-route
               :aria-label="`View ${category.name}`"
             >
-              <img class="sm-w-100" alt="" :src="sourceAsset(category.sourceImage)" />
+              <img class="sm-w-100" alt="" :src="sourceAsset(category.sourceImage) || undefined" />
             </a>
             <div v-else>
-              <img class="sm-w-100" alt="" :src="sourceAsset(category.sourceImage)" />
+              <img class="sm-w-100" alt="" :src="sourceAsset(category.sourceImage) || undefined" />
             </div>
             <div
               v-if="category.itemCount"

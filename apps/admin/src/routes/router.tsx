@@ -1,5 +1,5 @@
 // The merchant console mounts authenticated commerce routes; template examples run separately.
-import { Navigate, createBrowserRouter } from 'react-router-dom'
+import { Navigate, Outlet, createBrowserRouter, useLocation, useParams } from 'react-router-dom'
 import { LoginPage } from '../pages/auth/login-page'
 import { ForgotPasswordPage } from '../pages/auth/forgot-password-page'
 import { ResetPasswordPage } from '../pages/auth/reset-password-page'
@@ -8,7 +8,6 @@ import { PermissionGuard } from '../shared/components/permission-guard'
 import { RouteErrorBoundary } from '../shared/components/route-error-boundary'
 import { AppShell } from '../shared/layout/app-shell'
 import { APP_BASE_PATH } from '../shared/utils/app-base'
-import { AuthorizedHome } from './authorized-home'
 import { RedirectIfAuthenticated, RequireAuth } from './auth-route-guards'
 import { templateRoutes, type TemplateRoute } from './routes.config'
 
@@ -77,6 +76,30 @@ const invalidRouter = createBrowserRouter(
   routerOptions
 )
 
+function LegacyThemeEditorRedirect() {
+  const { draftId } = useParams()
+  const { search, hash } = useLocation()
+  return (
+    <Navigate
+      replace
+      to={{ pathname: `/storefront/editor/${encodeURIComponent(draftId!)}`, search, hash }}
+    />
+  )
+}
+
+const merchantRoutes = templateRoutes.filter(
+  ({ path }) => path !== '*' && !path.startsWith('/dev') && !path.startsWith('/template')
+)
+const guardedRoute = (route: TemplateRoute) => ({
+  path: toRootChildPath(route.path),
+  element:
+    route.permission === null ? (
+      route.component()
+    ) : (
+      <PermissionGuard permission={route.permission}>{route.component()}</PermissionGuard>
+    ),
+})
+
 const validRouter = createBrowserRouter(
   [
     {
@@ -115,30 +138,19 @@ const validRouter = createBrowserRouter(
       path: '/',
       element: (
         <RequireAuth>
-          <AppShell routes={templateRoutes} />
+          <Outlet />
         </RequireAuth>
       ),
       children: [
+        { path: 'storefront/themes/:draftId', element: <LegacyThemeEditorRedirect /> },
+        ...merchantRoutes.filter((route) => route.fullscreen).map(guardedRoute),
         {
-          index: true,
-          element: <AuthorizedHome />,
+          element: <AppShell routes={templateRoutes} />,
+          children: [
+            { index: true, element: <Navigate to="/dashboard" replace /> },
+            ...merchantRoutes.filter((route) => !route.fullscreen).map(guardedRoute),
+          ],
         },
-        ...templateRoutes
-          .filter(
-            (route) =>
-              route.path !== '*' &&
-              !route.path.startsWith('/dev') &&
-              !route.path.startsWith('/template')
-          )
-          .map((route) => ({
-            path: toRootChildPath(route.path),
-            element:
-              route.permission === null ? (
-                route.component()
-              ) : (
-                <PermissionGuard permission={route.permission}>{route.component()}</PermissionGuard>
-              ),
-          })),
       ],
     },
     {

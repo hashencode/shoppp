@@ -18,11 +18,12 @@ export type CatalogPreviewCandidate = {
 }
 
 export const buildCatalogPreviewCandidate = async (
-  reason: string
+  reason: string,
+  draftId?: string
 ): Promise<CatalogPreviewCandidate> => {
   const response = await apiClient.post<{ data: CatalogPreviewCandidate }>(
     '/admin/catalog/releases/preview-candidates',
-    { reason },
+    { reason, ...(draftId ? { draftId } : {}) },
     { headers: { 'Idempotency-Key': `catalog-candidate-${crypto.randomUUID()}` } }
   )
   return response.data.data

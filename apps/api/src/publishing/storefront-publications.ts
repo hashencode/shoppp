@@ -295,7 +295,39 @@ export async function getStorefrontLibraryHistory(context: ApiContext) {
   requirePublicationHuman(context);
   const rows = await context.env.DB.prepare(`SELECT * FROM storefront_publications WHERE environment = ? ORDER BY created_at DESC, id DESC LIMIT 50`)
     .bind(context.env.ENVIRONMENT).all<PublicationRow>();
-  return { active: await getActiveStorefrontPublication(context), publications: rows.results.map(mapPublication) };
+  const active = await getActiveStorefrontPublication(context);
+  let activeDraftId: string | null = null;
+  let coverImage: string | null = null;
+  if (active.verification === "verified" && active.publication) {
+    const { experienceSnapshotId, catalogReleaseId } = active.publication.identity;
+    const source = await context.env.DB.prepare(
+      `SELECT d.id AS draftId, s.snapshot_json AS snapshot FROM storefront_experience_snapshots s
+       LEFT JOIN storefront_experience_drafts d ON d.id = s.source_draft_id AND d.removed_at IS NULL
+       WHERE s.id = ?`,
+    ).bind(experienceSnapshotId).first<{ draftId: string | null; snapshot: string }>();
+    activeDraftId = source?.draftId ?? null;
+    if (source) {
+      const snapshot = experienceSnapshotSchema.safeParse(JSON.parse(source.snapshot));
+      const home = snapshot.data?.resolvedTemplates.find((page) => page.pageType === "home");
+      const hero = home?.sections.find((section) => section.visible && section.type === "fashion-store.hero");
+      const image = hero?.blocks.find((block) => block.visible && block.type === "fashion-store.hero-slide")?.settings["product-image"];
+      if (image && typeof image === "object" && "kind" in image && image.kind === "catalog") {
+        const src = await context.env.DB.prepare(
+          `SELECT json_extract(media.value, '$.src') AS src FROM catalog_releases r,
+           json_each(r.manifest_json, '$.themeMedia') media
+           WHERE r.id = ? AND json_extract(media.value, '$.key') = ? LIMIT 1`,
+        ).bind(catalogReleaseId, image.key).first<string>("src");
+        if (src) coverImage = new URL(src, context.env.STOREFRONT_ORIGIN).href;
+      }
+    }
+  }
+  return {
+    active,
+    activeDraftId,
+    coverImage,
+    storefrontOrigin: context.env.STOREFRONT_ORIGIN,
+    publications: rows.results.map(mapPublication),
+  };
 }
 
 async function pendingPublication(context: ApiContext) {

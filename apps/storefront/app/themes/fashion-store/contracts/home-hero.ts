@@ -6,6 +6,7 @@ export type FashionStoreDecorHeroAsset =
 
 export interface FashionStoreDecorHeroSlide {
   background: string;
+  buttonLabel?: string;
   foreground?: string;
   href: string;
   id: string;

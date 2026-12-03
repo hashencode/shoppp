@@ -55,9 +55,9 @@ function sourceAsset(sourcePath: string): string {
                     :href="entry.articleHref"
                     :data-resource-id="entry.resourceId"
                     data-fashion-store-route
-                    ><img :alt="entry.name" :src="sourceAsset(entry.sourceImage)"
+                    ><img :alt="entry.name" :src="sourceAsset(entry.sourceImage) || undefined"
                   /></a>
-                  <img v-else :alt="entry.name" :src="sourceAsset(entry.sourceImage)" />
+                  <img v-else :alt="entry.name" :src="sourceAsset(entry.sourceImage) || undefined" />
                 </div>
                 <div class="card-body px-0 pt-30px pb-30px sm-pb-15px">
                   <span v-if="entry.author || entry.date" class="mb-5px d-block"

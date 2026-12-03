@@ -1,185 +1,208 @@
-import { localizeThemeError } from '../theme-feedback'
-import React, { useLayoutEffect, useRef, useState } from 'react'
-import type { AdminStorefrontTheme } from '@shoppp/contracts'
-import { Alert, Button, Collapse, Form, Input, Modal, Space } from 'antd'
+import React, { useRef, useState } from 'react'
+import { Alert, Button, Form, Input, Modal, Space, Spin, Tag } from 'antd'
+import { useI18n } from '../../../shared/contexts/i18n-context'
 import {
   createStorefrontExperienceMigrationSuccessor,
   dryRunStorefrontExperienceMigration,
-  type StorefrontExperienceDraft,
+  fetchFashionStagingOperatorRun,
+  fetchStorefrontCatalogReleases,
+  validateStorefrontExperienceDraft,
+  type LibraryDraft,
   type StorefrontExperienceMigration,
 } from '../../../services/storefront/api'
-import { useI18n } from '../../../shared/contexts/i18n-context'
+import { localizeThemeError } from '../theme-feedback'
 
 void React
-export const EditorUpgradePanel = ({
+
+export function ThemeUpgrade({
   draft,
-  targets,
-  releaseId,
-  disabled,
+  catalogReleaseId,
+  canWrite,
   canApprove,
-  onCreated,
+  openDesign,
 }: {
-  draft: StorefrontExperienceDraft
-  targets: AdminStorefrontTheme[]
-  releaseId: string
-  disabled: boolean
+  draft: LibraryDraft
+  catalogReleaseId?: string
+  canWrite: boolean
   canApprove: boolean
-  onCreated: (draft: StorefrontExperienceDraft) => void
-}) => {
+  openDesign: (id: string) => void
+}) {
   const { t } = useI18n()
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState<{ message?: string; cause?: unknown } | null>(null)
   const [migration, setMigration] = useState<StorefrontExperienceMigration | null>(null)
-  const [busy, setBusy] = useState(false),
-    [error, setError] = useState<unknown>(null)
   const [reason, setReason] = useState('')
-  const lock = useRef(false),
-    current = useRef(draft)
-  useLayoutEffect(() => {
-    current.current = draft
-  })
-  const target = targets[0]
+  const locked = useRef(false)
+  const target = draft.upgradeTarget
   if (!target) return null
-  const begin = async () => {
-    if (disabled || lock.current) return
-    lock.current = true
+  if (!canWrite) return <Tag>{t('Upgrade available')}</Tag>
+
+  async function check() {
+    if (!target || locked.current) return
+    locked.current = true
+    setOpen(true)
     setBusy(true)
-    setError(null)
+    setFailure(null)
+    setMigration(null)
+    setReason('')
     try {
-      const result = await dryRunStorefrontExperienceMigration(
-        draft,
-        target,
-        '',
-        releaseId || undefined
+      const run = await fetchFashionStagingOperatorRun(draft.id)
+      const checked = draft.validations.find(
+        (v) => v.status === 'valid' && v.draftVersion === draft.version && v.catalogReleaseId
       )
-      if (current.current.id === draft.id && current.current.version === draft.version) {
-        setMigration(result)
-        setReason('')
+      let release =
+        run && ['approved', 'awaiting_operator'].includes(run.status)
+          ? run.catalogReleaseId
+          : (checked?.catalogReleaseId ?? catalogReleaseId)
+      if (
+        !release &&
+        (target.configurationSchemaVersion === 3 ||
+          draft.bindings.some((binding) => binding.kind === 'catalog'))
+      ) {
+        release = (await fetchStorefrontCatalogReleases())[0]?.id
+        if (!release) {
+          setFailure({ message: 'Prepare a preview for this design before upgrading.' })
+          return
+        }
       }
+      const result = await dryRunStorefrontExperienceMigration(draft, target, '', release)
+      if (
+        !result.conflicts.length &&
+        !draft.validations.some(
+          (v) =>
+            v.draftVersion === draft.version &&
+            v.status === 'valid' &&
+            v.catalogReleaseId === (release ?? null)
+        )
+      ) {
+        const validation = await validateStorefrontExperienceDraft(
+          draft.id,
+          draft.version,
+          '',
+          release
+        )
+        if (validation.status !== 'valid') {
+          setFailure({
+            message: 'Open this design and resolve its preview issues before upgrading.',
+          })
+          return
+        }
+      }
+      setMigration(result)
     } catch (cause) {
-      setError(cause)
+      setFailure({ cause })
     } finally {
-      lock.current = false
+      locked.current = false
       setBusy(false)
     }
   }
+  async function create() {
+    if (
+      !canApprove ||
+      locked.current ||
+      !migration ||
+      migration.conflicts.length ||
+      reason.trim().length < 3
+    )
+      return
+    locked.current = true
+    setBusy(true)
+    setFailure(null)
+    try {
+      const next = await createStorefrontExperienceMigrationSuccessor(
+        draft,
+        migration,
+        reason.trim()
+      )
+      setOpen(false)
+      openDesign(next.id)
+    } catch (cause) {
+      setFailure({ cause })
+    } finally {
+      locked.current = false
+      setBusy(false)
+    }
+  }
+  const conflictMessages = [
+    ...new Set(
+      migration?.conflicts.map(({ code }) =>
+        t(
+          code === 'instance-removed' || code === 'setting-removed'
+            ? 'A section or setting used by this design is unavailable in the new theme.'
+            : 'Check this design against the published store details before upgrading.'
+        )
+      )
+    ),
+  ]
   return (
     <>
-      <Alert
-        type="info"
-        title={t('Upgrade this theme for visual authoring.')}
-        description={
-          error ? localizeThemeError(error, t) : `${draft.themeVersion} → ${target.themeVersion}`
-        }
-        action={
-          <Button loading={busy} disabled={disabled} onClick={() => void begin()}>
-            {t('Review upgrade')}
-          </Button>
-        }
-      />
+      <Button onClick={() => void check()}>{t('Upgrade available')}</Button>
       <Modal
+        open={open}
         title={t('Review theme upgrade')}
-        open={Boolean(
-          migration && migration.draftId === draft.id && migration.draftVersion === draft.version
-        )}
-        confirmLoading={busy}
-        keyboard={!busy}
-        mask={{ closable: !busy }}
+        onCancel={() => setOpen(false)}
         closable={!busy}
-        onCancel={() => {
-          if (!lock.current) setMigration(null)
-        }}
-        okText={t('Create upgraded draft')}
-        okButtonProps={{
-          disabled:
-            disabled ||
-            !canApprove ||
-            !migration ||
-            migration.conflicts.length > 0 ||
-            reason.trim().length < 3,
-        }}
-        onOk={() =>
-          void (async () => {
-            if (
-              lock.current ||
-              disabled ||
-              !canApprove ||
-              !migration ||
-              migration.conflicts.length ||
-              migration.draftVersion !== current.current.version ||
-              reason.trim().length < 3
-            )
-              return
-            lock.current = true
-            setBusy(true)
-            try {
-              const result = await createStorefrontExperienceMigrationSuccessor(
-                draft,
-                migration,
-                reason.trim()
-              )
-              setMigration(null)
-              onCreated(result)
-            } catch (cause) {
-              setError(
-                cause instanceof Error
-                  ? cause.message
-                  : t('The theme upgrade could not be prepared.')
-              )
-            } finally {
-              lock.current = false
-              setBusy(false)
-            }
-          })()
+        mask={{ closable: !busy }}
+        keyboard={!busy}
+        footer={
+          migration && !migration.conflicts.length && canApprove ? (
+            <Button
+              type="primary"
+              loading={busy}
+              disabled={reason.trim().length < 3}
+              onClick={() => void create()}
+            >
+              {t('Create upgraded design')}
+            </Button>
+          ) : null
         }
       >
-        <Space orientation="vertical" className="w-full">
+        <Space orientation="vertical" className="w-full" size="middle">
           <span>
-            {draft.themeVersion} → {target.themeVersion}
+            {t('Upgrade from {from} to {to} in a new design. Your live store stays as it is.', {
+              from: draft.themeVersion,
+              to: target.themeVersion,
+            })}
           </span>
-          <span>{t('The original draft and immutable versions are retained.')}</span>
-          {error ? (
+          {busy && !migration && <Spin size="small" />}
+          {failure && (
             <Alert
               type="error"
-              title={t('The theme upgrade could not be prepared.')}
-              description={localizeThemeError(error, t)}
+              showIcon
+              title={failure.message ? t(failure.message) : localizeThemeError(failure.cause, t)}
+              action={!migration && <Button onClick={() => void check()}>{t('Retry')}</Button>}
             />
-          ) : null}
-          {migration?.conflicts.length ? (
-            <Alert
-              type="warning"
-              title={t('Resolve upgrade conflicts before continuing.')}
-              description={migration.conflicts
-                .map((conflict) => `${conflict.code}: ${conflict.instanceId}`)
-                .join('; ')}
-            />
-          ) : null}
-          <Collapse
-            items={[
-              {
-                key: 'changes',
-                label: t('Migration changes'),
-                children: (
-                  <pre className="overflow-auto text-xs">
-                    {JSON.stringify(
-                      { before: draft.overrides, after: migration?.migratedOverrides },
-                      null,
-                      2
-                    )}
-                  </pre>
-                ),
-              },
-            ]}
-          />
-          <Form layout="vertical" className="w-full">
-            <Form.Item label={t('Reason')} required>
-              <Input.TextArea
-                aria-label={t('Reason')}
-                value={reason}
-                maxLength={500}
-                disabled={busy}
-                onChange={(event) => setReason(event.target.value)}
-              />
-            </Form.Item>
-          </Form>
+          )}
+          {conflictMessages.map((text) => (
+            <Alert key={text} type="warning" showIcon title={text} />
+          ))}
+          {(conflictMessages.length > 0 || failure?.message) && (
+            <Button onClick={() => openDesign(draft.id)}>{t('View design')}</Button>
+          )}
+          {migration &&
+            !migration.conflicts.length &&
+            (canApprove ? (
+              <Form layout="vertical">
+                <Form.Item
+                  label={t('Upgrade reason (3–500 characters)')}
+                  htmlFor={'upgrade-reason-' + draft.id}
+                  required
+                  className="!mb-0"
+                >
+                  <Input.TextArea
+                    id={'upgrade-reason-' + draft.id}
+                    rows={2}
+                    maxLength={500}
+                    disabled={busy}
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                  />
+                </Form.Item>
+              </Form>
+            ) : (
+              t('Ask a store administrator to confirm this upgrade.')
+            ))}
         </Space>
       </Modal>
     </>

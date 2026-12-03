@@ -76,7 +76,8 @@ test('operator reconciles the labeled dashboard, drills down, and confirms a sco
   const revenueRequests: ReportingQuery[] = []
   const orderRequests: ReportingQuery[] = []
   const chooseCurrency = async (value: string) => {
-    await page.getByRole('combobox', { name: 'Currency' }).click()
+    const currency = page.getByRole('combobox', { name: 'Currency' })
+    await currency.fill(value)
     await page
       .locator('.ant-select-dropdown:visible .ant-select-item-option-content')
       .filter({ hasText: value })

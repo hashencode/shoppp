@@ -21,25 +21,27 @@ function exactCredentialFreeHttpsOrigin(value: unknown): value is string {
 
 export function catalogMediaOrigins(release: CanonicalCatalogRelease | CatalogReleaseV3): string[] {
   const origins = new Set<string>();
-  for (const product of release.products) {
-    for (const media of product.media) {
-      if (media.src.startsWith("/")) continue;
-      const origin = new URL(media.src).origin;
-      if (!exactCredentialFreeHttpsOrigin(origin)) {
-        throw new ApiError(
-          422,
-          "catalog_release_media_origins_invalid",
-          "The Catalog Release contains an invalid external media origin.",
-        );
-      }
-      origins.add(origin);
-      if (origins.size > MAX_STOREFRONT_MEDIA_ORIGINS) {
-        throw new ApiError(
-          422,
-          "catalog_release_media_origins_invalid",
-          `The Catalog Release exceeds the ${MAX_STOREFRONT_MEDIA_ORIGINS}-origin preview media limit.`,
-        );
-      }
+  const mediaItems = [
+    ...release.products.flatMap((product) => product.media),
+    ...(release.schemaVersion === 3 ? (release.themeMedia ?? []) : []),
+  ];
+  for (const media of mediaItems) {
+    if (media.src.startsWith("/")) continue;
+    const origin = new URL(media.src).origin;
+    if (!exactCredentialFreeHttpsOrigin(origin)) {
+      throw new ApiError(
+        422,
+        "catalog_release_media_origins_invalid",
+        "The Catalog Release contains an invalid external media origin.",
+      );
+    }
+    origins.add(origin);
+    if (origins.size > MAX_STOREFRONT_MEDIA_ORIGINS) {
+      throw new ApiError(
+        422,
+        "catalog_release_media_origins_invalid",
+        `The Catalog Release exceeds the ${MAX_STOREFRONT_MEDIA_ORIGINS}-origin preview media limit.`,
+      );
     }
   }
   return [...origins].sort();

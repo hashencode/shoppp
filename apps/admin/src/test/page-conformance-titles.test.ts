@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { auditRouteTitles } from './page-conformance-titles'
 
-function audit(routes: string[], page: string) {
+function audit(routes: string[], page: string, renderedTitles = new Set<string>()) {
   const root = mkdtempSync(join(tmpdir(), 'shoppp-title-audit-'))
   try {
     for (const dir of ['src/routes', 'src/pages']) mkdirSync(join(root, dir), { recursive: true })
@@ -13,7 +13,7 @@ function audit(routes: string[], page: string) {
       'export const routes = [\n' + routes.join(',\n') + '\n]'
     )
     writeFileSync(join(root, 'src/pages/page.tsx'), page)
-    return auditRouteTitles(root)
+    return auditRouteTitles(root, renderedTitles)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -24,6 +24,24 @@ function route(url: string, fields: string, name = 'Page') {
 }
 
 describe('route title conformance', () => {
+  it('defers only covered dynamic page headings to render tests, retaining other failures', () => {
+    const issues = audit(
+      [
+        route('/orders', "inMenu: true, title: 'Orders', menuTitle: 'Products'"),
+        route('/new', "inMenu: true, title: 'Orders'"),
+        route('/static', "inMenu: true, title: 'Orders'", 'Wrong'),
+      ],
+      `export const Page = () => <h1>{name}</h1>
+       export const Wrong = () => <h1>{t('Products')}</h1>`,
+      new Set(['/orders', '/static'])
+    )
+    expect(issues.map(({ rule, message }) => [rule, message.split(' ')[0]])).toEqual([
+      ['title-mismatch', '/orders'],
+      ['title-review', '/new'],
+      ['title-mismatch', '/static'],
+    ])
+  })
+
   it('compares rendered menu, breadcrumb and list title with route metadata and locates each issue', () => {
     const issues = audit(
       [

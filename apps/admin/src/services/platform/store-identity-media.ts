@@ -1,7 +1,10 @@
 import { apiClient } from '../../infrastructure/http/api-client'
 import type { ContentMediaAsset } from '../content/api'
 
-export const uploadStoreIdentityMedia = async (file: File): Promise<ContentMediaAsset> => {
+const uploadImage = async (
+  path: string,
+  file: File
+): Promise<ContentMediaAsset & { key: string }> => {
   if (
     file.size > 10 * 1024 * 1024 ||
     !['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type)
@@ -19,10 +22,14 @@ export const uploadStoreIdentityMedia = async (file: File): Promise<ContentMedia
   if (width > 16_384 || height > 16_384) {
     throw Object.assign(new Error(), { code: 'invalid_brand_image' })
   }
-  const response = await apiClient.post<{ data: ContentMediaAsset }>(
-    '/admin/settings/store-identity/media',
-    file,
-    { params: { name: file.name, width, height }, headers: { 'Content-Type': file.type } }
-  )
+  const response = await apiClient.post<{ data: ContentMediaAsset & { key: string } }>(path, file, {
+    params: { name: file.name, width, height },
+    headers: { 'Content-Type': file.type },
+  })
   return response.data.data
 }
+
+export const uploadStoreIdentityMedia = (file: File) =>
+  uploadImage('/admin/settings/store-identity/media', file)
+export const uploadThemeMedia = (file: File) =>
+  uploadImage('/admin/storefront-experiences/media', file)

@@ -48,7 +48,7 @@ function sourceAsset(sourcePath: string): string {
               class="col text-center sm-mb-30px"
             >
               <span
-                ><img class="h-30px" :alt="brand.name" :src="sourceAsset(brand.sourceImage)"
+                ><img class="h-30px" :alt="brand.name" :src="sourceAsset(brand.sourceImage) || undefined"
               /></span>
             </div>
           </div>
@@ -60,7 +60,7 @@ function sourceAsset(sourcePath: string): string {
             class="col text-center sm-mb-30px"
           >
             <span
-              ><img class="h-30px" :alt="brand.name" :src="sourceAsset(brand.sourceImage)"
+              ><img class="h-30px" :alt="brand.name" :src="sourceAsset(brand.sourceImage) || undefined"
             /></span>
           </div>
         </template>

@@ -1,3 +1,4 @@
+import type { StorefrontPublication } from '@shoppp/contracts'
 import { localizeApiError } from '../../shared/i18n/api-error'
 
 export type Translate = (message: string, values?: Record<string, number | string>) => string
@@ -74,6 +75,7 @@ export const validationIssueMessages: Record<string, string> = {
   resource_binding_unknown: 'The resource binding references an unknown instance.',
   fixture_binding_missing: 'The visible instance has no fixture binding.',
   catalog_binding_setting_invalid: 'The catalog binding does not match a declared reference field.',
+  theme_image_missing: 'Prepare preview data again to include the selected image.',
   catalog_reference_missing: 'The catalog reference is missing from the selected Catalog Release.',
   catalog_binding_missing: 'A required catalog reference is missing.',
   content_reference_missing:
@@ -125,4 +127,38 @@ export const themeDiagnosticMessage = (
     ? t(messages[code])
     : t(diagnosticMessages.unknownIssue)
   return t(diagnosticMessages.withCode, { explanation, code })
+}
+
+export const publicationStatusMessages: Record<StorefrontPublication['status'], string> = {
+  queued: 'Publication queued',
+  building: 'Publishing storefront',
+  succeeded: 'Previously published',
+  failed: 'Publication failed',
+  unresolved: 'Publication needs verification',
+}
+export const publicationFailureMessages: Record<string, string> = {
+  storefront_publication_pending:
+    'Another publication is in progress. Refresh its status before continuing.',
+  storefront_publication_active_changed:
+    'The online version changed. Refresh and review it before continuing.',
+  storefront_publication_approval_stale:
+    'The approved design changed. Reload the draft and approve the current version.',
+  storefront_publication_approval_invalid:
+    'The approved design is unavailable. Reload the draft and approve the current version.',
+  storefront_publication_identity_mismatch:
+    'The approved sources changed. Reload the draft before publishing.',
+  storefront_publication_source_changed:
+    'The approved sources changed. Reload the draft before publishing.',
+  storefront_publication_contact_stale:
+    'Store contact details changed. Prepare a new preview and approve it before publishing.',
+  storefront_publication_candidate_unavailable:
+    'The preview sources expired. Prepare a new preview and approve it before publishing.',
+  storefront_publication_live_required:
+    'Approve a design with published store sources before publishing.',
+  storefront_publication_rollback_invalid:
+    'This version cannot be restored. Refresh and choose a previously published version.',
+  build_hook_failed: 'Publication could not start. Retry after the delivery service is available.',
+  build_hook_not_configured: 'Ask an administrator to configure storefront delivery, then retry.',
+  production_gate_required:
+    'Production approval is required. Ask an administrator to complete the release approvals.',
 }

@@ -99,7 +99,7 @@ describe('auth-route-guards', () => {
     })
     expect(templateRoutes.find(({ key }) => key === 'storefront-theme-editor')).toMatchObject({
       inMenu: false,
-      path: '/storefront/themes/:draftId',
+      path: '/storefront/editor/:draftId',
       permission: 'themes.read',
     })
   })
@@ -146,12 +146,11 @@ describe('auth-route-guards', () => {
   })
 
   it.each([
-    '/dashboard',
     '/settings/policies/form',
     '/catalog/products/form',
     '/catalog/collections',
     '/content/pages/form',
-    '/storefront/themes/draft-1',
+    '/storefront/editor/draft-1',
     '/orders/order-1',
     '/access/users/user-1',
     '/access/roles/role-1',

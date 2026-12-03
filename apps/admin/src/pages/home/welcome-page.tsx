@@ -143,7 +143,7 @@ const REASON_MESSAGE: Record<string, string> = {
   turnstile_site_key_missing:
     'Turnstile is required but its environment-specific public site key is missing.',
   turnstile_secret_missing: 'Turnstile is required but its server-side secret is not configured.',
-  backup_export_missing: 'The scheduled D1 export credential or target binding is not configured.',
+  backup_export_missing: 'Scheduled backups are missing access credentials or a storage destination.',
   configuration_unavailable: 'The current configuration could not be read. Retry the check.',
   check_failed: 'This check could not be completed. Retry the check.',
   permission_denied: 'Your account does not have permission to read this check.',
@@ -233,7 +233,7 @@ const DestinationLink = ({
   return (
     <Link
       to={`${destination.href}${anchor ? `#${anchor}` : ''}`}
-      className="inline-flex items-center gap-1 !text-blue-700 hover:!text-blue-800 hover:underline focus-visible:underline"
+      className="inline-flex items-center gap-1 !text-[var(--ant-color-link)] underline underline-offset-4"
     >
       {t('Go to {destination}', { destination: t(label ?? DESTINATION_LABEL[destination.id]) })}
       <ArrowRightOutlined aria-hidden="true" />
@@ -243,13 +243,19 @@ const DestinationLink = ({
 
 export const WelcomePage = () => {
   const { t } = useI18n()
-  const { permissions, role, refreshSession } = useAuth()
+  const { permissions, role, refreshSession, session } = useAuth()
   const location = useLocation()
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState<CheckResult | null>(null)
   const [expanded, setExpanded] = useState<string[]>([])
   const canRead = hasPermission(role, 'settings.read', permissions)
-  const requestScope = `${location.key}:${role}:${[...(permissions ?? [])].sort().join(',')}`
+  const requestScope = JSON.stringify([
+    location.key,
+    session?.environment,
+    session?.identityId,
+    role,
+    [...(permissions ?? [])].sort(),
+  ])
   const requestKey = `${requestScope}:${attempt}`
   // History can reuse a location key; each transition needs a fresh request identity.
   const request = useMemo(
@@ -353,11 +359,6 @@ export const WelcomePage = () => {
             {t('No permission to check')}: {restrictedCount}
           </Typography.Paragraph>
         ) : null}
-        <Typography.Paragraph className="!mb-0 mt-3" type="secondary">
-          {t(
-            'These 13 checks cover initial store setup. Open each editor to review draft, published, candidate and live state.'
-          )}
-        </Typography.Paragraph>
         {passedCount === SETUP_GUIDE_CHECKS.length ? (
           <Typography.Paragraph className="!mb-0 mt-3">
             {t('Current configuration checks passed; manual verification is still required.')}
@@ -466,7 +467,7 @@ export const WelcomePage = () => {
                           check.id === 'backup_configuration') ? (
                           <Typography.Paragraph className="!mb-0 mt-1" type="secondary">
                             {t(
-                              'Ask the deployment maintainer to configure the missing runtime bindings.'
+                              'Ask your technical administrator to complete this setup.'
                             )}
                           </Typography.Paragraph>
                         ) : null}
@@ -497,13 +498,6 @@ export const WelcomePage = () => {
       />
       {browseDestinations.length ? (
         <Card title={t(canRead ? 'Other setup areas' : 'Available editors')}>
-          <Typography.Paragraph type="secondary">
-            {t(
-              canRead
-                ? 'These areas are outside the 13 automatic checks. Review draft, published, candidate and live state in each editor.'
-                : 'You can open the editors allowed for your account. Setup check conclusions require settings access.'
-            )}
-          </Typography.Paragraph>
           <div className="grid gap-6 md:grid-cols-3">
             {EDITOR_GROUPS.map((group) => {
               const destinations = browseDestinations.filter((destination) =>

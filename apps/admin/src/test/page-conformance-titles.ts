@@ -144,7 +144,10 @@ function routePage(component: ts.Node) {
   }
 }
 
-export function auditRouteTitles(adminRoot: string): ConformanceIssue[] {
+export function auditRouteTitles(
+  adminRoot: string,
+  renderedTitleRoutes: ReadonlySet<string>
+): ConformanceIssue[] {
   const issues: ConformanceIssue[] = []
   const routes = parse(join(adminRoot, 'src/routes/routes.config.ts'))
   walk(routes, (route) => {
@@ -212,10 +215,10 @@ export function auditRouteTitles(adminRoot: string): ConformanceIssue[] {
     }
     const page = routePage(component)
     const headings = page ? pageHeadings(page, routeTitle) : []
-    if (!headings.length) {
-      report('title-review', page ?? component, '未识别此路由的静态页面标题，请核对渲染结果。')
-    } else {
-      for (const heading of headings) compare('页面标题', heading.node, heading.text)
+    if (!headings.length) headings.push({ node: page ?? component, text: undefined })
+    for (const heading of headings) {
+      if (!heading.text && renderedTitleRoutes.has(url)) continue
+      compare('页面标题', heading.node, heading.text)
     }
   })
   return issues

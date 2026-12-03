@@ -13,10 +13,7 @@ export const StorefrontFieldGroup = ({
 }) => (
   <fieldset aria-label={label} className="min-w-0 border-0 p-0">
     {showLabel ? (
-      <legend
-        className="mb-4 w-full border-0 border-b border-solid pb-2 text-sm font-medium"
-        style={{ borderColor: 'var(--ant-color-border-secondary)' }}
-      >
+      <legend className="mb-4 w-full border-0 border-b border-solid !border-[var(--ant-color-border-secondary)] pb-2 text-sm font-medium">
         {label}
       </legend>
     ) : null}

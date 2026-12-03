@@ -266,6 +266,14 @@ function applyOperation(
         },
       }));
     }
+    case "set-editor-name": {
+      return updateInstance(template, operation.instanceId, (instance) => {
+        const renamed = { ...instance };
+        if (operation.name === null) delete renamed.editorName;
+        else renamed.editorName = operation.name;
+        return renamed;
+      });
+    }
     case "set-visibility": {
       const location = findInstance(template, operation.instanceId);
       if (!location) {
@@ -333,6 +341,8 @@ export function createTemplateOverride(
   const operations: ThemeOverrideOperation[] = [];
   const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
   const changedSettings = (before: ExperienceInstance, after: ExperienceInstance) => {
+    if (before.editorName !== after.editorName)
+      operations.push({ kind: "set-editor-name", instanceId: after.id, name: after.editorName ?? null });
     if (before.visible !== after.visible)
       operations.push({ kind: "set-visibility", instanceId: after.id, visible: after.visible });
     for (const [settingId, value] of Object.entries(after.settings)) {

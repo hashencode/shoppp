@@ -173,13 +173,18 @@ export type StorefrontExperienceMigration = {
 const idempotencyKey = (operation: string) =>
   `${operation}-${crypto.randomUUID ? crypto.randomUUID() : Date.now()}`
 
-export const fetchStorefrontLibraryHistory = async (): Promise<{
+export type StorefrontLibraryHistory = {
+  coverImage: string | null
+  storefrontOrigin: string
+  activeDraftId: string | null
   active: StorefrontActivePublication
   publications: StorefrontPublication[]
-}> => {
-  const response = await apiClient.get<{
-    data: { active: StorefrontActivePublication; publications: StorefrontPublication[] }
-  }>('/admin/storefront-publications')
+}
+
+export const fetchStorefrontLibraryHistory = async () => {
+  const response = await apiClient.get<{ data: StorefrontLibraryHistory }>(
+    '/admin/storefront-publications'
+  )
   return response.data.data
 }
 
@@ -324,7 +329,7 @@ export const fetchStorefrontEditorRelease = async (
 }
 
 export const fetchStorefrontCatalogMedia = async (
-  input: { page?: number; pageSize?: number; query?: string } = {}
+  input: { page?: number; pageSize?: number; query?: string; selectedKey?: string } = {}
 ): Promise<{ data: StorefrontCatalogMedia[]; page: number; pageSize: number; total: number }> => {
   const response = await apiClient.get<{
     data: StorefrontCatalogMedia[]
@@ -338,8 +343,18 @@ export const fetchStorefrontCatalogMedia = async (
   }
 }
 
-export const fetchStorefrontExperienceDrafts = async (): Promise<StorefrontExperienceDraft[]> => {
-  const response = await apiClient.get<{ data: StorefrontExperienceDraft[] }>(
+export type ThemeUpgradeTarget = Pick<
+  AdminStorefrontTheme,
+  'themeVersion' | 'configurationSchemaVersion'
+>
+export type LibraryDraft = StorefrontExperienceDraft & {
+  upgradeTarget?: ThemeUpgradeTarget | null
+  writable?: boolean
+  canManage?: boolean
+}
+
+export const fetchStorefrontExperienceDrafts = async () => {
+  const response = await apiClient.get<{ data: LibraryDraft[] }>(
     '/admin/storefront-experiences/drafts'
   )
   return response.data.data
@@ -385,11 +400,12 @@ export const fetchFashionStagingOperatorRun = async (
 export const fetchStorefrontPreviewContext = async (
   draftId: string,
   draftVersion: number,
-  catalogReleaseId?: string
+  catalogReleaseId?: string,
+  includeProgress = false
 ): Promise<StorefrontPreviewResolution | null> => {
   const response = await apiClient.get<{ data: StorefrontPreviewResolution | null }>(
     `/admin/storefront-experiences/drafts/${draftId}/preview-context`,
-    { params: { catalogReleaseId, draftVersion } }
+    { params: { catalogReleaseId, draftVersion, includeProgress: includeProgress ? 1 : undefined } }
   )
   return response.data.data
 }
@@ -405,7 +421,7 @@ export const createStorefrontExperienceDraft = async (
     {
       draft: {
         name,
-        bindings: theme.fixtureBindings,
+        bindings: [],
         experienceId: `storefront-${theme.id}`,
         overrides: [],
         presetId,
@@ -541,7 +557,7 @@ export const approveStorefrontExperienceDraft = async (
 
 export const dryRunStorefrontExperienceMigration = async (
   draft: StorefrontExperienceDraft,
-  target: AdminStorefrontTheme,
+  target: ThemeUpgradeTarget,
   reason: string,
   catalogReleaseId?: string
 ): Promise<StorefrontExperienceMigration> => {

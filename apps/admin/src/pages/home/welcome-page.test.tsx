@@ -109,11 +109,6 @@ describe('WelcomePage setup guide', () => {
     expect(
       screen.getByRole('link', { name: 'Go to Store design' }).getAttribute('href')
     ).toBe('/storefront/themes?from=setup-guide')
-    expect(
-      screen.getByText(
-        'These 13 checks cover initial store setup. Open each editor to review draft, published, candidate and live state.'
-      )
-    ).toBeTruthy()
   })
 
   it('should preserve the application basename for every returned deep link', async () => {
@@ -217,7 +212,7 @@ describe('WelcomePage setup guide', () => {
         .closest('li')?.textContent
     ).toContain('Payment configuration')
     const runtimeActions = screen.getAllByText(
-      'Ask the deployment maintainer to configure the missing runtime bindings.'
+      'Ask your technical administrator to complete this setup.'
     )
     expect(runtimeActions.map((action) => action.closest('li')?.textContent)).toEqual([
       expect.stringContaining('Turnstile configuration'),

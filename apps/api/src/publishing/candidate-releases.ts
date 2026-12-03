@@ -1,5 +1,6 @@
 import {
   catalogReleaseV3Schema,
+  catalogAssetKeySchema,
   catalogPaymentCapabilitiesSchema,
   launchConfigurationSchema,
   type CatalogReleaseEnvironment,
@@ -13,7 +14,7 @@ import { ApiError } from "../http/errors";
 import { recordAuditEvent } from "../iam/audit";
 import { normalizeAuditReason } from "../security/audit-reason";
 import { contentRoute } from "../content/resources";
-import { buildCatalogReleaseManifest } from "./build-manifest";
+import { buildCatalogReleaseManifest, readStoreEditorCatalog } from "./build-manifest";
 import { candidateLedgerChunks, stableCandidateJson } from "./candidate-ledger";
 
 type SourceStatus = "approved" | "archived" | "draft" | "published";
@@ -170,74 +171,66 @@ interface AuthorityRow {
   readonly version: number;
 }
 
-async function authorityRows(db: D1Database): Promise<AuthorityRow[]> {
-  const [identity, policies, pages, articles, navigation, collections, products] =
-    await Promise.all([
-      db
-        .prepare(
-          `SELECT identity_id AS id, version, status, storefront_name, tagline, favicon_asset_id,
+async function authorityRows(
+  db: D1Database,
+  readableKinds?: AuthorityRow["kind"][],
+): Promise<AuthorityRow[]> {
+  const queries: Array<[AuthorityRow["kind"], string]> = [
+    [
+      "store-identity",
+      `SELECT identity_id AS id, version, status, storefront_name, tagline, favicon_asset_id,
               social_share_asset_id, seo_json
          FROM store_identity_versions WHERE status = 'published' ORDER BY version DESC LIMIT 1`,
-        )
-        .all<Record<string, unknown>>(),
-      db
-        .prepare(
-          `SELECT policy_id AS id, version, status, kind, slug, title, effective_date, sections_json,
+    ],
+    [
+      "policy",
+      `SELECT policy_id AS id, version, status, kind, slug, title, effective_date, sections_json,
               approval_digest, approval_environment
          FROM policy_versions WHERE status = 'published' ORDER BY policy_id, version`,
-        )
-        .all<Record<string, unknown>>(),
-      db
-        .prepare(
-          `SELECT page_id AS id, version, status, slug, title, summary, sections_json, seo_json
+    ],
+    [
+      "page",
+      `SELECT page_id AS id, version, status, slug, title, summary, sections_json, seo_json
          FROM content_page_versions WHERE status = 'published' ORDER BY page_id, version`,
-        )
-        .all<Record<string, unknown>>(),
-      db
-        .prepare(
-          `SELECT article_id AS id, version, status, slug, title, summary, cover_asset_id,
+    ],
+    [
+      "article",
+      `SELECT article_id AS id, version, status, slug, title, summary, cover_asset_id,
               sections_json, seo_json
          FROM content_article_versions WHERE status = 'published' ORDER BY article_id, version`,
-        )
-        .all<Record<string, unknown>>(),
-      db
-        .prepare(
-          `SELECT menu_id AS id, version, status, placement
+    ],
+    [
+      "navigation",
+      `SELECT menu_id AS id, version, status, placement
          FROM navigation_menu_versions WHERE status = 'published' ORDER BY menu_id, version`,
-        )
-        .all<Record<string, unknown>>(),
-      db
-        .prepare(
-          `SELECT collection_id AS id, version, status, slug, name, description, cover_asset_id, seo_json
+    ],
+    [
+      "collection",
+      `SELECT collection_id AS id, version, status, slug, name, description, cover_asset_id, seo_json
          FROM collection_versions WHERE status = 'published' ORDER BY collection_id, version`,
-        )
-        .all<Record<string, unknown>>(),
-      db
-        .prepare(
-          `SELECT id, version, status, slug, name, description, seo_title, seo_description,
+    ],
+    [
+      "product",
+      `SELECT id, version, status, slug, name, description, seo_title, seo_description,
               option_definitions_json, presentation_json
          FROM products WHERE status = 'published' ORDER BY id`,
-        )
-        .all<Record<string, unknown>>(),
-    ]);
-  const groups: Array<[CatalogReleaseSource["kind"], Record<string, unknown>[]]> = [
-    ["store-identity", identity.results],
-    ["policy", policies.results],
-    ["page", pages.results],
-    ["article", articles.results],
-    ["navigation", navigation.results],
-    ["collection", collections.results],
-    ["product", products.results],
+    ],
   ];
-  return groups.flatMap(([kind, rows]) =>
-    rows.map((row) => ({
-      id: String(row.id),
-      kind,
-      row,
-      status: String(row.status) as SourceStatus,
-      version: Number(row.version),
-    })),
+  const groups = await Promise.all(
+    queries
+      .filter(([kind]) => !readableKinds || readableKinds.includes(kind))
+      .map(async ([kind, query]) => {
+        const { results } = await db.prepare(query).all<Record<string, unknown>>();
+        return results.map((row) => ({
+          id: String(row.id),
+          kind,
+          row,
+          status: String(row.status) as SourceStatus,
+          version: Number(row.version),
+        }));
+      }),
   );
+  return groups.flat();
 }
 
 async function sourceVector(
@@ -468,6 +461,7 @@ async function planCandidateMedia(
   const ledger = new Map<string, FrozenMedia>();
   const mediaItems = [
     ...manifest.products.flatMap((product) => product.media),
+    ...(manifest.themeMedia ?? []),
     ...manifest.identity.logoAssets.flatMap((logo) => (logo.media ? [logo.media] : [])),
     ...(manifest.identity.faviconMedia ? [manifest.identity.faviconMedia] : []),
     ...(manifest.identity.socialShareMedia ? [manifest.identity.socialShareMedia] : []),
@@ -539,22 +533,9 @@ async function copyCandidateMedia(
   }
 }
 
-async function assembleCandidateManifest(
-  db: D1Database,
-  environment: CatalogReleaseEnvironment,
-  mediaOrigin: string,
-  storefrontOrigin: string,
-  releaseId: string,
-  paymentCapabilitiesJson: string | undefined,
-): Promise<{
-  manifest: CatalogReleaseV3;
-  sources: Awaited<ReturnType<typeof sourceVector>>;
-}> {
-  await validatePublishedNavigationReferences(db, environment);
-  const sources = await sourceVector(db, environment);
-  const product = sources.sources.find(({ kind }) => kind === "product")!;
-  const policyAuthorities = sources.authorities.filter(({ kind }) => kind === "policy");
-  const policies = policyAuthorities.map(({ row }) => {
+function catalogPolicies(authorities: AuthorityRow[]) {
+  const policyAuthorities = authorities.filter(({ kind }) => kind === "policy");
+  return policyAuthorities.map(({ row }) => {
     const sections = JSON.parse(String(row.sections_json)) as Array<{
       alt?: string;
       caption?: string;
@@ -579,17 +560,11 @@ async function assembleCandidateManifest(
       title,
     };
   });
-  const v2 = await buildCatalogReleaseManifest(db, {
-    aggregatePublishedCatalog: true,
-    candidateProductId: product.id,
-    environment,
-    mediaOrigin,
-    policies,
-    releaseId,
-    storefrontOrigin,
-  });
-  const records = await Promise.all(
-    sources.authorities
+}
+
+async function catalogContent(authorities: AuthorityRow[]) {
+  return Promise.all(
+    authorities
       .filter(({ kind }) => ["policy", "page", "article"].includes(kind))
       .map(async ({ id, kind, row, version }) => ({
         digest: await sha256Bytes(stableCandidateJson(row)),
@@ -617,47 +592,11 @@ async function assembleCandidateManifest(
         version,
       })),
   );
-  const releasedMediaIds = new Set(
-    v2.products.flatMap(({ media }) => media.flatMap(({ id }) => (id ? [id] : []))),
-  );
-  const publishedReferences = new Set(sources.sources.map(({ id, kind }) => `${kind}:${id}`));
-  for (const record of records) {
-    if (record.kind !== "page" && record.kind !== "article") continue;
-    const sections = record.payload.sections as Array<{
-      assetId?: string;
-      kind?: string;
-      link?: { target?: { kind?: string; reference?: { id?: string; kind?: string } } };
-    }>;
-    const mediaIds = [
-      ...(record.payload.coverAssetId ? [record.payload.coverAssetId] : []),
-      ...sections.flatMap(({ assetId, kind }) => (kind === "image" && assetId ? [assetId] : [])),
-    ];
-    for (const assetId of mediaIds) {
-      if (!releasedMediaIds.has(assetId)) {
-        lifecycleError(
-          "catalog_content_media_unpublished",
-          `${record.kind}:${record.id} references media ${assetId} outside the published catalog.`,
-        );
-      }
-    }
-    for (const section of sections) {
-      const reference = section.link?.target?.reference;
-      if (
-        section.kind === "link" &&
-        section.link?.target?.kind === "internal" &&
-        reference?.id &&
-        reference.kind &&
-        !publishedReferences.has(`${reference.kind}:${reference.id}`)
-      ) {
-        lifecycleError(
-          "catalog_content_reference_unpublished",
-          `${record.kind}:${record.id} links to unpublished ${reference.kind}:${reference.id}.`,
-        );
-      }
-    }
-  }
-  const navigation = await Promise.all(
-    sources.authorities
+}
+
+async function catalogNavigation(db: D1Database, authorities: AuthorityRow[]) {
+  return Promise.all(
+    authorities
       .filter(({ kind }) => kind === "navigation")
       .map(async ({ id, row, version }) => {
         const items = await db
@@ -680,7 +619,15 @@ async function assembleCandidateManifest(
         };
       }),
   );
-  const identityAuthority = sources.authorities.find(({ kind }) => kind === "store-identity")!;
+}
+
+async function catalogIdentity(
+  db: D1Database,
+  identityAuthority: AuthorityRow,
+  products: ReadonlyArray<{ media: CatalogReleaseV3["products"][number]["media"] }>,
+  mediaOrigin: string,
+  source: "frozen" | "editor",
+) {
   const identityLogos = await db
     .prepare(
       `SELECT asset_id AS assetId, variant FROM store_identity_logo_assets
@@ -700,15 +647,19 @@ async function assembleCandidateManifest(
   if (faviconAssetId) assetIds.push(faviconAssetId);
   if (socialShareAssetId) assetIds.push(socialShareAssetId);
   const mediaById = new Map(
-    v2.products.flatMap(({ media }) => media).map(({ id, ...media }) => [id, media]),
+    products.flatMap(({ media }) => media).map(({ id, ...media }) => [id, media]),
   );
   if (assetIds.length) {
     const brandMedia = await db
       .prepare(
-        `SELECT id, r2_key, alt_text, width, height FROM store_identity_media
-       WHERE id IN (${assetIds.map(() => "?").join(", ")})`,
+        `WITH selected(id) AS (SELECT value FROM json_each(?))
+         SELECT id, r2_key, alt_text, width, height FROM product_media
+          WHERE ? = 1 AND id IN (SELECT id FROM selected)
+         UNION ALL
+         SELECT id, r2_key, alt_text, width, height FROM store_identity_media
+          WHERE id IN (SELECT id FROM selected)`,
       )
-      .bind(...assetIds)
+      .bind(JSON.stringify(assetIds), source === "editor" ? 1 : 0)
       .all<{ id: string; r2_key: string; alt_text: string; width: number; height: number }>();
     for (const { id, r2_key, alt_text, width, height } of brandMedia.results) {
       mediaById.set(id, {
@@ -721,62 +672,35 @@ async function assembleCandidateManifest(
   }
   const identityMedia = (assetId: string, kind: "logo" | "favicon" | "social_share") => {
     const media = mediaById.get(assetId);
-    if (!media) {
+    if (!media && source === "frozen") {
       lifecycleError(
         `catalog_identity_${kind}_media_missing`,
         "A store image is unavailable. Select another image in Store details and retry.",
       );
     }
-    return { ...media };
+    return media;
   };
-  const frozenIdentity = {
-    faviconAssetId,
-    ...(faviconAssetId ? { faviconMedia: identityMedia(faviconAssetId, "favicon") } : {}),
+  const faviconMedia = faviconAssetId ? identityMedia(faviconAssetId, "favicon") : undefined;
+  const logoAssets = identityLogos.results.flatMap((logo) => {
+    const media = identityMedia(logo.assetId, "logo");
+    return media ? [{ ...logo, media }] : [];
+  });
+  const socialShareMedia = socialShareAssetId ? identityMedia(socialShareAssetId, "social_share") : undefined;
+  return {
+    faviconAssetId: faviconMedia ? faviconAssetId : null,
+    ...(faviconMedia && { faviconMedia }),
     id: "identity.primary" as const,
-    logoAssets: identityLogos.results.map((logo) => ({
-      ...logo,
-      media: identityMedia(logo.assetId, "logo"),
-    })),
+    logoAssets,
     seo: JSON.parse(String(identityAuthority.row.seo_json)),
-    socialShareAssetId,
-    ...(socialShareAssetId
-      ? { socialShareMedia: identityMedia(socialShareAssetId, "social_share") }
-      : {}),
+    socialShareAssetId: socialShareMedia ? socialShareAssetId : null,
+    ...(socialShareMedia && { socialShareMedia }),
     storefrontName: String(identityAuthority.row.storefront_name),
     tagline: String(identityAuthority.row.tagline),
     version: identityAuthority.version,
   };
-  const routes = [
-    ...new Set([
-      ...v2.routes,
-      ...records.map(({ route }) => route),
-      "/account",
-      "/cart",
-      "/checkout",
-    ]),
-  ].sort((left, right) => (left === "/" ? -1 : right === "/" ? 1 : left.localeCompare(right)));
-  const availableRoutes = new Set(routes);
-  for (const menu of navigation) {
-    for (const item of menu.items) {
-      if (item.target.kind === "route" && !availableRoutes.has(item.target.path)) {
-        lifecycleError(
-          "catalog_navigation_route_unavailable",
-          `${menu.id}@${menu.version}/${String(item.id)} targets unavailable route ${item.target.path}.`,
-        );
-      }
-    }
-  }
-  const contentRedirects = await db
-    .prepare(
-      `SELECT from_path AS "from", to_path AS "to" FROM content_route_redirects
-       WHERE environment = ? ORDER BY from_path`,
-    )
-    .bind(environment)
-    .all<{ from: string; to: string }>();
-  const redirects = [
-    ...v2.redirects,
-    ...contentRedirects.results.map((redirect) => ({ ...redirect, status: 301 as const })),
-  ];
+}
+
+async function catalogCommerce(db: D1Database, paymentCapabilitiesJson: string | undefined) {
   const launchSetting = await db
     .prepare("SELECT value_json FROM settings WHERE key = 'launch_configuration'")
     .first<{ value_json: string }>();
@@ -849,10 +773,150 @@ async function assembleCandidateManifest(
     launch && parsedCapabilities?.success
       ? parsedCapabilities.data
       : { brands: [], enabled: false, provider: "stripe" as const };
-  const commerce = {
+  return {
     payment,
     shippingMethods,
   };
+}
+
+async function themeMediaForCatalog(
+  db: D1Database,
+  products: ReadonlyArray<Pick<CatalogReleaseV3["products"][number], "media">>,
+  mediaOrigin: string,
+  selectedKeys?: readonly string[],
+): Promise<NonNullable<CatalogReleaseV3["themeMedia"]>> {
+  const selected = selectedKeys && new Set(selectedKeys);
+  if (selected?.size === 0) return [];
+  const prefix = mediaOrigin.replace(/\/$/, "") + "/";
+  const assets = new Map<string, NonNullable<CatalogReleaseV3["themeMedia"]>[number]>();
+  for (const product of products) {
+    for (const { src, alt, width, height } of product.media) {
+      if (!src.startsWith(prefix)) continue;
+      const key = src.slice(prefix.length);
+      if (
+        (!selected || selected.has(key)) &&
+        catalogAssetKeySchema.safeParse(key).success &&
+        !key.startsWith("catalog/store-identity/")
+      )
+        assets.set(key, { key, src, alt, width, height });
+    }
+  }
+  const sql = "SELECT r2_key AS key, alt_text AS alt, width, height FROM theme_media";
+  const uploads = selected
+    ? db
+        .prepare(sql + " WHERE r2_key IN (SELECT value FROM json_each(?))")
+        .bind(JSON.stringify(selectedKeys))
+    : db.prepare(sql);
+  for (const image of (
+    await uploads.all<{ key: string; alt: string; width: number; height: number }>()
+  ).results)
+    assets.set(image.key, { ...image, src: prefix + image.key });
+  return [...assets.values()].sort((a, b) => a.key.localeCompare(b.key));
+}
+
+async function assembleCandidateManifest(
+  db: D1Database,
+  environment: CatalogReleaseEnvironment,
+  mediaOrigin: string,
+  storefrontOrigin: string,
+  releaseId: string,
+  paymentCapabilitiesJson: string | undefined,
+  themeMediaKeys: readonly string[] = [],
+): Promise<{
+  manifest: CatalogReleaseV3;
+  sources: Awaited<ReturnType<typeof sourceVector>>;
+}> {
+  await validatePublishedNavigationReferences(db, environment);
+  const sources = await sourceVector(db, environment);
+  const product = sources.sources.find(({ kind }) => kind === "product")!;
+  const policies = catalogPolicies(sources.authorities);
+  const v2 = await buildCatalogReleaseManifest(db, {
+    aggregatePublishedCatalog: true,
+    candidateProductId: product.id,
+    environment,
+    mediaOrigin,
+    policies,
+    releaseId,
+    storefrontOrigin,
+  });
+  const themeMedia = await themeMediaForCatalog(db, v2.products, mediaOrigin, themeMediaKeys);
+  if (themeMedia.length !== themeMediaKeys.length)
+    lifecycleError("catalog_media_missing", "A selected theme image is no longer available.");
+  const records = await catalogContent(sources.authorities);
+  const releasedMediaIds = new Set(
+    v2.products.flatMap(({ media }) => media.flatMap(({ id }) => (id ? [id] : []))),
+  );
+  const publishedReferences = new Set(sources.sources.map(({ id, kind }) => `${kind}:${id}`));
+  for (const record of records) {
+    if (record.kind !== "page" && record.kind !== "article") continue;
+    const sections = record.payload.sections as Array<{
+      assetId?: string;
+      kind?: string;
+      link?: { target?: { kind?: string; reference?: { id?: string; kind?: string } } };
+    }>;
+    const mediaIds = [
+      ...(record.payload.coverAssetId ? [record.payload.coverAssetId] : []),
+      ...sections.flatMap(({ assetId, kind }) => (kind === "image" && assetId ? [assetId] : [])),
+    ];
+    for (const assetId of mediaIds) {
+      if (!releasedMediaIds.has(assetId)) {
+        lifecycleError(
+          "catalog_content_media_unpublished",
+          `${record.kind}:${record.id} references media ${assetId} outside the published catalog.`,
+        );
+      }
+    }
+    for (const section of sections) {
+      const reference = section.link?.target?.reference;
+      if (
+        section.kind === "link" &&
+        section.link?.target?.kind === "internal" &&
+        reference?.id &&
+        reference.kind &&
+        !publishedReferences.has(`${reference.kind}:${reference.id}`)
+      ) {
+        lifecycleError(
+          "catalog_content_reference_unpublished",
+          `${record.kind}:${record.id} links to unpublished ${reference.kind}:${reference.id}.`,
+        );
+      }
+    }
+  }
+  const navigation = await catalogNavigation(db, sources.authorities);
+  const identityAuthority = sources.authorities.find(({ kind }) => kind === "store-identity")!;
+  const frozenIdentity = await catalogIdentity(db, identityAuthority, v2.products, mediaOrigin, "frozen");
+  const routes = [
+    ...new Set([
+      ...v2.routes,
+      ...records.map(({ route }) => route),
+      "/account",
+      "/cart",
+      "/checkout",
+    ]),
+  ].sort((left, right) => (left === "/" ? -1 : right === "/" ? 1 : left.localeCompare(right)));
+  const availableRoutes = new Set(routes);
+  for (const menu of navigation) {
+    for (const item of menu.items) {
+      if (item.target.kind === "route" && !availableRoutes.has(item.target.path)) {
+        lifecycleError(
+          "catalog_navigation_route_unavailable",
+          `${menu.id}@${menu.version}/${String(item.id)} targets unavailable route ${item.target.path}.`,
+        );
+      }
+    }
+  }
+  const contentRedirects = await db
+    .prepare(
+      `SELECT from_path AS "from", to_path AS "to" FROM content_route_redirects
+       WHERE environment = ? ORDER BY from_path`,
+    )
+    .bind(environment)
+    .all<{ from: string; to: string }>();
+  const redirects = [
+    ...v2.redirects,
+    ...contentRedirects.results.map((redirect) => ({ ...redirect, status: 301 as const })),
+  ];
+  const commerce = await catalogCommerce(db, paymentCapabilitiesJson);
   validateCatalogCandidateSnapshot({
     environment,
     redirects,
@@ -873,6 +937,7 @@ async function assembleCandidateManifest(
       content: records,
       environment,
       identity: frozenIdentity,
+      ...(themeMedia.length ? { themeMedia } : {}),
       navigation,
       purpose: "private-preview",
       redirects,
@@ -883,6 +948,86 @@ async function assembleCandidateManifest(
       sourceVersionVector: sources.sources,
     }),
     sources,
+  };
+}
+
+export function editorCatalogReadKinds(context: Context<ApiEnvironment>) {
+  const permissions = context.get("principal").permissions;
+  const kinds: AuthorityRow["kind"][] = [];
+  if (permissions.includes("identity.read")) kinds.push("store-identity");
+  if (permissions.includes("content.read")) kinds.push("page", "article");
+  if (permissions.includes("policies.read")) kinds.push("policy");
+  if (permissions.includes("navigation.read")) kinds.push("navigation");
+  return kinds;
+}
+
+// A draft editor can show published sources before the store has a complete release.
+export async function currentStoreEditorCatalog(
+  context: Context<ApiEnvironment>,
+  sessionId: string,
+) {
+  const {
+    DB: db,
+    ENVIRONMENT: environment,
+    MEDIA_PUBLIC_ORIGIN: configuredMediaOrigin,
+    STOREFRONT_ORIGIN: storefrontOrigin,
+  } = context.env;
+  const localMediaProxy = /^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?\/media\/?$/;
+  const mediaOrigin =
+    environment === "development" && localMediaProxy.test(configuredMediaOrigin)
+      ? "/media"
+      : configuredMediaOrigin;
+  const authorities = (await authorityRows(db, editorCatalogReadKinds(context))).filter(
+    ({ kind, row }) =>
+      kind !== "policy" || (row.approval_environment === environment && row.approval_digest),
+  );
+  const [catalog, content, navigation, commerce] = await Promise.all([
+    readStoreEditorCatalog(db, {
+      environment,
+      mediaOrigin,
+      policies: catalogPolicies(authorities),
+      releaseId: sessionId,
+      storefrontOrigin,
+    }),
+    catalogContent(authorities),
+    catalogNavigation(db, authorities),
+    catalogCommerce(db, context.env.STRIPE_PUBLIC_CAPABILITIES_JSON),
+  ]);
+  const identityAuthority = authorities.find(({ kind }) => kind === "store-identity");
+  const identity = identityAuthority
+    ? await catalogIdentity(db, identityAuthority, catalog.products, mediaOrigin, "editor")
+    : {
+        id: "identity.primary",
+        version: 0,
+        storefrontName: "",
+        tagline: "",
+        logoAssets: [],
+        faviconAssetId: null,
+        socialShareAssetId: null,
+        seo: {},
+      };
+  const routes = [
+    ...new Set([
+      ...catalog.routes,
+      ...content.map(({ route }) => route),
+      "/account",
+      "/cart",
+      "/checkout",
+    ]),
+  ];
+  return {
+    ...catalog,
+    themeMedia: await themeMediaForCatalog(db, catalog.products, mediaOrigin),
+    commerce,
+    content,
+    environment,
+    identity,
+    navigation,
+    routeOutput: routes,
+    routes,
+    schemaVersion: 3 as const,
+    site: { ...catalog.site, name: identity.storefrontName },
+    sourceVersionVector: [],
   };
 }
 
@@ -925,6 +1070,7 @@ export async function buildPrivateCatalogCandidate(
   reason: string,
   options: {
     beforeCommit?: () => Promise<void>;
+    themeMediaKeys?: readonly string[];
     freezeHook?: (event: CatalogCandidateFreezeEvent) => Promise<void>;
   } = {},
 ): Promise<{
@@ -952,6 +1098,7 @@ export async function buildPrivateCatalogCandidate(
     context.env.STOREFRONT_ORIGIN,
     releaseId,
     context.env.STRIPE_PUBLIC_CAPABILITIES_JSON,
+    options.themeMediaKeys,
   );
   const capturedPayload = canonicalSourcePayload(captured.manifest);
   const manifest = structuredClone(captured.manifest);
@@ -1049,6 +1196,7 @@ export async function buildPrivateCatalogCandidate(
       context.env.STOREFRONT_ORIGIN,
       releaseId,
       context.env.STRIPE_PUBLIC_CAPABILITIES_JSON,
+      options.themeMediaKeys,
     );
     if (canonicalSourcePayload(current.manifest) !== capturedPayload) {
       lifecycleError("catalog_source_drift", "A source payload changed before candidate freeze.");

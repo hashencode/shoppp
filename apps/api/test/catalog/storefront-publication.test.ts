@@ -63,7 +63,8 @@ async function data<T>(response: Response) {
   if (!response.ok) throw new Error(JSON.stringify(body));
   return body.data;
 }
-async function seedApproval(api: App, environment = "staging") {
+const winterHero = { key: "catalog/winter.png", alt: "Winter display", width: 640, height: 360 };
+async function seedApproval(api: App, environment = "staging", withHero = false) {
   const suffix = crypto.randomUUID();
   const draftId = `draft-${suffix}`;
   const validationId = `validation-${suffix}`;
@@ -100,6 +101,7 @@ async function seedApproval(api: App, environment = "staging") {
     ],
     schemaVersion: 3,
     purpose: "private-preview",
+    ...(withHero ? { themeMedia: [{ ...winterHero, src: "/media/winter.png" }] } : {}),
     environment,
     content: [],
     navigation: [],
@@ -121,6 +123,11 @@ async function seedApproval(api: App, environment = "staging") {
   const manifestDigest = await sha256Hex(manifestJson);
   const sourceDigest = await sha256Hex(`source:${releaseId}`);
   const theme = fashionStoreSuccessorPackage;
+  const templates = structuredClone(theme.presets[0]!.templates);
+  if (withHero) {
+    const hero = templates.find((page) => page.pageType === "home")!.sections.find((section) => section.type === "fashion-store.hero")!;
+    hero.blocks[0]!.settings["product-image"] = { kind: "catalog", ...winterHero };
+  }
   const snapshot = experienceSnapshotSchema.parse({
     approvedAt: time,
     approvedBy: "publication-admin",
@@ -136,7 +143,7 @@ async function seedApproval(api: App, environment = "staging") {
     configurationSchemaVersion: theme.manifest.configurationSchemaVersion,
     platformContractVersion: theme.manifest.platformContractVersion,
     provenance: theme.manifest.provenance,
-    resolvedTemplates: theme.presets[0]!.templates,
+    resolvedTemplates: templates,
   });
   const snapshotDigest = await sha256Hex(canonicalStorefrontJson(snapshot));
   await env.DB.batch([
@@ -697,7 +704,7 @@ describe("formal storefront publication", () => {
   });
   test("binds a run and actual public version before activation and retains private identity", async () => {
     const api = app();
-    const input = await seedApproval(api);
+    const input = await seedApproval(api, "staging", true);
     const publication = await publish(api, input);
     expect(
       (
@@ -760,6 +767,19 @@ describe("formal storefront publication", () => {
         )
       ).verification,
     ).toBe("verified");
+    const library = await api.fetch(request("/admin/storefront-publications"), env);
+    const coverImage = new URL("/media/winter.png", env.STOREFRONT_ORIGIN).href;
+    expect(await library.json()).toMatchObject({
+      data: { activeDraftId: input.draftId, coverImage, storefrontOrigin: env.STOREFRONT_ORIGIN },
+    });
+    const removed = await api.fetch(request(`/admin/storefront-experiences/drafts/${input.draftId}/library-actions`, {
+      kind: "remove", expectedVersion: 1, confirm: true,
+    }), env);
+    expect(removed.status).toBe(200);
+    const afterRemoval = await api.fetch(request("/admin/storefront-publications"), env);
+    expect(await afterRemoval.json()).toMatchObject({
+      data: { active: { verification: "verified" }, activeDraftId: null, coverImage },
+    });
     const retained = await env.DB.prepare(
       "SELECT purpose, manifest_json, manifest_digest FROM catalog_releases WHERE id = ?",
     )

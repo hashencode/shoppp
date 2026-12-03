@@ -14,7 +14,7 @@ describe('localizeApiError', () => {
       '店面体验草稿已变更，请重新加载后再保存。'
     )
     expect(localizedMessage('storefront_experience_validation_stale', 'zh-CN')).toBe(
-      '请先验证当前草稿版本，再创建快照。'
+      '请先重新检查当前装修方案，再继续。'
     )
     expect(localizedMessage('catalog_release_unavailable', 'en-US')).toBe(
       'Select a deployed Catalog Release.'

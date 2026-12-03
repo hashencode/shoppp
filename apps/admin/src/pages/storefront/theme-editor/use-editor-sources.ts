@@ -21,6 +21,8 @@ export const useEditorSources = ({
 }) => {
   const translate = useCurrentTranslate()
   const [releases, setReleases] = useState<StorefrontCatalogRelease[]>([])
+  const [attempt, setAttempt] = useState(0)
+  const [sourcesLoaded, setSourcesLoaded] = useState(false)
   const [releaseId, setReleaseId] = useState('')
   const [preparing, setPreparing] = useState(false)
   const [sourceError, setSourceError] = useState<unknown>(null)
@@ -31,11 +33,6 @@ export const useEditorSources = ({
     revision: number
   }>({ id: '', kind: 'initial', revision: 0 })
   const prepareLock = useRef(false)
-  const selectRelease = useCallback((id: string) => {
-    selected.current = { id, kind: 'explicit', revision: selected.current.revision + 1 }
-    setReleaseId(id)
-    setSourceError(null)
-  }, [])
   useEffect(() => {
     const request = ++generation.current
     selected.current = { id: '', kind: 'initial', revision: 0 }
@@ -43,6 +40,7 @@ export const useEditorSources = ({
     const timer = window.setTimeout(() => {
       setReleaseId(selected.current.id)
       setReleases([])
+      setSourcesLoaded(false)
       setSourceError(null)
       setPreparing(false)
       if (!canPreview) return
@@ -59,14 +57,18 @@ export const useEditorSources = ({
           }
         })
         .catch((cause) => {
-          if (request === generation.current) setSourceError(cause)
+          if (request === generation.current && selected.current.kind === 'initial')
+            setSourceError(cause)
+        })
+        .finally(() => {
+          if (request === generation.current) setSourcesLoaded(true)
         })
     }, 0)
     return () => {
       clearTimeout(timer)
-      generation.current++
+      generation.current = request + 1
     }
-  }, [draftId, canPreview, translate])
+  }, [draftId, canPreview, translate, attempt])
   useEffect(() => {
     if (!canPreview || !savedReleaseId) return
     let active = true
@@ -96,7 +98,7 @@ export const useEditorSources = ({
       active = false
       window.clearTimeout(timer)
     }
-  }, [draftId, savedReleaseId, canPreview, translate])
+  }, [draftId, savedReleaseId, canPreview, translate, attempt])
   const prepare = useCallback(async () => {
     if (!canPrepare || prepareLock.current) return
     prepareLock.current = true
@@ -105,7 +107,7 @@ export const useEditorSources = ({
     const request = generation.current,
       revision = ++selected.current.revision
     try {
-      const candidate = await buildCatalogPreviewCandidate('')
+      const candidate = await buildCatalogPreviewCandidate('', draftId)
       if (candidate.status !== 'succeeded' || candidate.purpose !== 'private-preview')
         throw new Error(translate('Published store sources are not ready for preview.'))
       const release = await fetchStorefrontEditorRelease(candidate.id)
@@ -123,11 +125,12 @@ export const useEditorSources = ({
         setPreparing(false)
       }
     }
-  }, [canPrepare, translate])
+  }, [canPrepare, draftId, translate])
   return {
     releases,
+    sourcesLoaded,
     releaseId,
-    selectRelease,
+    retry: () => setAttempt((value) => value + 1),
     preparing,
     sourceError: sourceError ? localizeThemeError(sourceError, translate) : null,
     prepare,

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { pageTemplateSchema, themeOverrideSchema } from "@shoppp/contracts";
-import { resolveTemplateOverride } from "../src/storefront-experience";
+import { createTemplateOverride, resolveTemplateOverride } from "../src/storefront-experience";
 
 const preset = pageTemplateSchema.parse({
   id: "home", pageType: "home", requiredCapabilities: [],
@@ -22,6 +22,27 @@ describe("local theme authoring", () => {
     expect(result.sections[0]!.settings.title).toBe("New title");
     expect(result.sections[1]!.settings.title).toBe("Original");
     expect(preset.sections).toHaveLength(1);
+  });
+  test("round-trips section and block editor names independently of storefront settings", () => {
+    const base = structuredClone(preset);
+    base.sections[0]!.blocks.push({
+      id: "slide", type: "slide", settings: { title: "Summer" }, visible: true, capabilities: [], actions: [],
+    });
+    const renamed = resolveTemplateOverride(base, override([
+      { kind: "set-editor-name", instanceId: "hero", name: "Campaign" },
+      { kind: "set-editor-name", instanceId: "slide", name: "First slide" },
+    ]));
+    const section = renamed.sections[0]!;
+    expect(section.editorName).toBe("Campaign");
+    expect(section.blocks[0]!.editorName).toBe("First slide");
+    expect(section.settings.title).toBe("Original");
+    expect(section.blocks[0]!.settings.title).toBe("Summer");
+    const identity = { schemaVersion: 4, presetId: "default" };
+    const save = (from: typeof base, to: typeof base) =>
+      themeOverrideSchema.parse(createTemplateOverride(from, to, identity));
+    expect(resolveTemplateOverride(base, save(base, renamed))).toEqual(renamed);
+    expect(resolveTemplateOverride(renamed, save(renamed, base))).toEqual(base);
+    expect(() => override([{ kind: "set-editor-name", instanceId: "hero", name: " " }])).toThrow();
   });
   test("rejects duplicate IDs and removal of required regions", () => {
     expect(() => resolveTemplateOverride(preset, override([

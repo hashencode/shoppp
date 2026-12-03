@@ -6,7 +6,9 @@ export interface CatalogMediaListInput {
   page: number;
   pageSize: number;
   query: string;
+  keys?: readonly string[];
   identityMedia?: boolean;
+  themeMedia?: boolean;
   selectedId?: string | undefined;
 }
 
@@ -33,7 +35,8 @@ export function catalogMediaUrl(origin: string, key: unknown, includeIdentityMed
 export async function listCatalogMedia(env: ApiBindings, input: CatalogMediaListInput) {
   const query = input.query.trim().slice(0, 100);
   const pattern = `%${query.replaceAll("%", "\\%").replaceAll("_", "\\_")}%`;
-  const bindings = [query, pattern, pattern] as const;
+  const bindings = [query, pattern, pattern];
+  if (input.keys) bindings.push(JSON.stringify(input.keys));
   const mediaSources = `WITH published_revisions AS (
       SELECT r.product_id, r.content_json
         FROM product_revisions r
@@ -63,13 +66,16 @@ export async function listCatalogMedia(env: ApiBindings, input: CatalogMediaList
         FROM product_media pm
         JOIN products p ON p.id = pm.product_id AND p.status = 'published'
         LEFT JOIN published_revisions r ON r.product_id = p.id
-       WHERE NOT EXISTS (SELECT 1 FROM revision_media revised WHERE revised.id = pm.id)
+       WHERE ${input.themeMedia
+         ? "r.product_id IS NULL"
+         : "NOT EXISTS (SELECT 1 FROM revision_media revised WHERE revised.id = pm.id)"}
       UNION ALL
       SELECT id, r2_key, alt_text, width, height, product_name, created_at, position
         FROM revision_media
+      ${input.themeMedia ? "UNION ALL SELECT id, r2_key, alt_text, width, height, '', created_at, 0 FROM theme_media" : ""}
       ${input.identityMedia ? "UNION ALL SELECT id, r2_key, alt_text, width, height, '', created_at, 0 FROM store_identity_media" : ""}
     )`;
-  const where = `(? = '' OR alt_text LIKE ? ESCAPE '\\' OR product_name LIKE ? ESCAPE '\\')`;
+  const where = `(? = '' OR alt_text LIKE ? ESCAPE '\\' OR product_name LIKE ? ESCAPE '\\')${input.keys ? " AND r2_key IN (SELECT value FROM json_each(?))" : ""}`;
   const count = await env.DB.prepare(
     `${mediaSources}
      SELECT COUNT(*) AS total FROM catalog_media
@@ -84,7 +90,12 @@ export async function listCatalogMedia(env: ApiBindings, input: CatalogMediaList
       ORDER BY (id = ?) DESC, created_at DESC, position, r2_key
       LIMIT ? OFFSET ?`,
   )
-    .bind(...bindings, input.selectedId ?? "", input.pageSize, (input.page - 1) * input.pageSize)
+    .bind(
+      ...bindings,
+      input.selectedId ?? "",
+      input.keys ? -1 : input.pageSize,
+      (input.page - 1) * input.pageSize,
+    )
     .all<CatalogMediaRow>();
   return {
     data: rows.results.flatMap((row) => {

@@ -1,7 +1,7 @@
 import { localizeThemeError } from '../theme-feedback'
 import React, { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Alert, App, Button, Form, Input, Modal, Select, Space } from 'antd'
+import { Alert, App, Button, Form, Input, Modal, Popconfirm, Select, Space } from 'antd'
 import {
   applyStorefrontDraftLibraryAction,
   type StorefrontExperienceDraft,
@@ -13,6 +13,8 @@ void React
 type Values = { name: string; source: 'saved' | 'save-first' }
 type Props = {
   draft: StorefrontExperienceDraft
+  libraryName?: string
+  canCopy?: boolean
   disabled?: boolean
   dirty?: boolean
   onUpdated: (kind: 'rename' | 'copy' | 'remove') => void | Promise<void>
@@ -22,6 +24,8 @@ type Props = {
 
 export const DraftLibraryActions = ({
   draft,
+  libraryName,
+  canCopy = true,
   disabled,
   dirty,
   onUpdated,
@@ -39,57 +43,90 @@ export const DraftLibraryActions = ({
   const [copyResult, setCopyResult] = useState<StorefrontExperienceDraft | null>(null)
   const [form] = Form.useForm<Values>()
   const dialog = useFormDialog({ open: target !== null, form, onClose: () => setTarget(null) })
+  const name = libraryName ?? draft.name ?? draft.experienceId
   const open = (kind: 'rename' | 'copy') => {
     setTarget({ draft, kind })
     setFailure(null)
     setStale(false)
     form.setFieldsValue({
-      name:
-        kind === 'copy'
-          ? `${draft.name ?? draft.experienceId} ${t('Copy')}`
-          : (draft.name ?? draft.experienceId),
+      name: kind === 'copy' ? t('{name} (copy)', { name }) : name,
       source: 'saved',
     })
+  }
+  async function remove() {
+    try {
+      await applyStorefrontDraftLibraryAction(draft.id, {
+        kind: 'remove',
+        expectedVersion: draft.version,
+        confirm: true,
+      })
+      void message.success(t('Draft removed'))
+      await onUpdated('remove')
+    } catch (cause) {
+      void message.error(localizeThemeError(cause, t))
+      throw cause
+    }
   }
   return (
     <>
       <Space wrap>
-        <Button size="small" disabled={disabled || dialog.busy} onClick={() => open('rename')}>
+        <Button
+          size={libraryName ? 'middle' : 'small'}
+          type={libraryName ? 'link' : 'default'}
+          disabled={disabled || dialog.busy}
+          onClick={() => open('rename')}
+        >
           {t('Rename')}
         </Button>
-        <Button size="small" disabled={disabled || dialog.busy} onClick={() => open('copy')}>
-          {t('Duplicate')}
-        </Button>
-        <Button
-          size="small"
-          danger
-          disabled={disabled || dialog.busy}
-          onClick={() =>
-            modal.confirm({
-              title: t('Remove this draft?'),
-              content: `${draft.name ?? draft.experienceId}. ${t('Published versions and immutable history are retained.')} ${dirty ? t('Unsaved changes will be discarded.') : ''}`,
-              okButtonProps: { danger: true },
-              onOk: async () => {
-                try {
-                  await applyStorefrontDraftLibraryAction(draft.id, {
-                    kind: 'remove',
-                    expectedVersion: draft.version,
-                    confirm: true,
-                  })
-                  void message.success(t('Draft removed'))
-                  await onUpdated('remove')
-                } catch (cause) {
-                  void message.error(localizeThemeError(cause, t))
-                  throw cause
-                }
-              },
-            })
-          }
-        >
-          {t('Remove')}
-        </Button>
-        {copyResult ? (
-          <Link to={`/storefront/themes/${copyResult.id}`} target="_blank" rel="noopener">
+        {canCopy && (
+          <Button
+            size={libraryName ? 'middle' : 'small'}
+            type={libraryName ? 'link' : 'default'}
+            disabled={disabled || dialog.busy}
+            onClick={() => open('copy')}
+          >
+            {t('Duplicate')}
+          </Button>
+        )}
+        {libraryName ? (
+          <Popconfirm
+            title={t('Delete “{name}”?', { name })}
+            description={t(
+              'This removes the design from your library. Published versions stay available.'
+            )}
+            okText={t('Delete')}
+            okButtonProps={{ danger: true }}
+            onConfirm={remove}
+          >
+            <Button type="text" danger disabled={disabled || dialog.busy}>
+              {t('Delete')}
+            </Button>
+          </Popconfirm>
+        ) : (
+          <Button
+            size="small"
+            danger
+            disabled={disabled || dialog.busy}
+            onClick={() =>
+              modal.confirm({
+                title: draft.name ? t('Delete “{name}”?', { name }) : t('Remove this draft?'),
+                content: (
+                  <>
+                    <div>{t('Published versions and immutable history are retained.')}</div>
+                    {dirty && <div>{t('Unsaved changes will be discarded.')}</div>}
+                  </>
+                ),
+                okText: t('Delete'),
+                okButtonProps: { danger: true },
+                onOk: remove,
+              })
+            }
+          >
+            {t('Remove')}
+          </Button>
+        )}
+        {copyResult && !onCopy ? (
+          <Link to={`/storefront/editor/${copyResult.id}`} target="_blank" rel="noopener">
             {t('Open copied draft')}
           </Link>
         ) : null}
@@ -137,8 +174,8 @@ export const DraftLibraryActions = ({
                 void message.success(t(target.kind === 'copy' ? 'Draft copied' : 'Draft renamed'))
                 await onUpdated(target.kind)
                 if (target.kind === 'copy' && 'version' in result) {
-                  setCopyResult(result)
-                  onCopy?.(result)
+                  if (onCopy) onCopy(result)
+                  else setCopyResult(result)
                 }
               } catch (cause) {
                 if (!dialog.isCurrent()) return

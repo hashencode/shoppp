@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react'
-import { Alert, Button, Card, Form, Input, Typography, theme } from 'antd'
+import { Alert, Button, Card, Form, Input, Typography } from 'antd'
 import { Link } from 'react-router-dom'
 import { requestAdminPasswordReset } from '../../services/auth/api'
 import { normalizeApiError } from '../../infrastructure/http/api-client'
@@ -9,7 +9,6 @@ void React
 
 export const ForgotPasswordPage = () => {
   const { t } = useI18n()
-  const { token } = theme.useToken()
   const [sent, setSent] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
@@ -39,10 +38,7 @@ export const ForgotPasswordPage = () => {
   }
 
   return (
-    <main
-      className="flex min-h-screen items-center justify-center px-4 py-10"
-      style={{ background: token.colorBgLayout }}
-    >
+    <main className="flex min-h-screen items-center justify-center bg-[var(--ant-color-bg-layout)] px-4 py-10">
       <Card className="w-full max-w-md" title={t('Reset password')}>
         {sent ? (
           <Alert

@@ -49,6 +49,7 @@ targetNavigation:
 
   # 从父页面进入，无独立菜单项。表单按操作、详情按实际记录显示标题。
   secondaryPages:
+    - {path: /welcome, parent: /dashboard, label: 开店指南, layout: P7}
     - {path: '/orders/:reference', parent: /orders, label: 订单详情, layout: P5}
     - {path: /catalog/products/form, parent: /catalog/products, label: 商品表单, layout: P3}
     - {path: /catalog/collections/form, parent: /catalog/collections, label: 商品系列表单, layout: P3}
@@ -57,7 +58,7 @@ targetNavigation:
     - {path: '/access/users/:id', parent: /access/users, label: 员工详情, layout: P3}
     - {path: '/access/roles/:id', parent: /access/roles, label: 角色详情, layout: P3}
     - {path: /settings/policies/form, parent: /settings/policies, label: 政策表单, layout: P3}
-    - {path: '/storefront/editor/:draftId', parent: /storefront/themes, label: 主题编辑器, layout: P7, planned: true}
+    - {path: '/storefront/editor/:draftId', parent: /storefront/themes, label: 主题编辑器, layout: P7}
 
   # 列表、抽屉和独立表单各自选型。以下表单在父页面内打开。
   drawers:
@@ -69,11 +70,10 @@ targetNavigation:
     - {parent: /access/roles, label: 新建及维护角色, layout: P2}
 
   legacyRoutes:
-    - {path: /welcome, destination: /dashboard, purpose: 开店指南合并后定位首页清单}
-    - {path: '/storefront/themes/:draftId', destination: '/storefront/editor/:draftId', purpose: 全屏编辑器启用后保留草稿深链}
+    - {path: '/storefront/themes/:draftId', destination: '/storefront/editor/:draftId', purpose: 保留旧装修方案链接及开店指南来源}
 
   handoffs:
-    - B1 重组菜单时，有 reporting.read 的账号从首页进入 /dashboard，无此权限的账号从首页进入 /welcome。保留开店步骤的返回入口。B6 合并后，所有已登录账号都能进入 /dashboard 的清单，仅具备 reporting.read 时加载经营指标。带 from=setup-guide 的返回链接仍回到清单。
+    - 首页 /dashboard 显示待处理检查项数，链接到独立开店指南 /welcome。计数需要 settings.read，经营指标需要 reporting.read。其他账号也可打开指南访问已授权的任务。带 from=setup-guide 的任务返回指南。
     - 商品、商品系列、页面和文章的表单保留既有操作模式、记录参数与返回上下文。已发布商品的修订合并进商品编辑态。
     - 商品系列列表入口改用独立表单时，保留从商品编辑交接的 handoffProductId 和 returnTo。
     - 配送管理的区域、配送方式和费率由同一入口维护。政策的新建与编辑进入独立基础表单，类型沿用隐私、退货、配送和条款。从列表审核时，右侧抽屉打开选定版本；已有 readonly 表单链接保留版本与开店指南来源。

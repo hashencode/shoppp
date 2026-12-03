@@ -1,6 +1,6 @@
 import * as z from "zod";
 
-import { catalogPriceSchema, stableCatalogReferenceSchema } from "./catalog";
+import { catalogAssetKeySchema, catalogPriceSchema, stableCatalogReferenceSchema } from "./catalog";
 import { publicIdSchema } from "./common";
 import { publicContactSchema } from "./platform";
 import {
@@ -17,7 +17,7 @@ export {
   storefrontResourceReferenceSchema,
 } from "./storefront-links";
 
-const MAX_SECTIONS = 40;
+export const MAX_STOREFRONT_SECTIONS = 40;
 const MAX_BLOCKS_PER_SECTION = 20;
 const MAX_SETTINGS_PER_COMPONENT = 32;
 const MAX_OVERRIDE_OPERATIONS = 120;
@@ -89,10 +89,7 @@ export const remoteAssetReferenceSchema = z
   })
   .strict();
 
-export const catalogAssetKeySchema = z
-  .string()
-  .regex(/^catalog\/[a-zA-Z0-9][a-zA-Z0-9._/-]*$/)
-  .refine((key) => !key.includes("..") && !key.includes("//"), "Unsafe catalog asset key.");
+export { catalogAssetKeySchema } from "./catalog";
 
 export const catalogAssetReferenceSchema = z
   .object({
@@ -203,6 +200,7 @@ const selectSettingDefinitionSchema = z
 const assetSettingDefinitionSchema = z
   .object({
     ...editorSettingMetadata,
+    allowCatalogMedia: z.literal(true).optional(),
     default: assetReferenceSchema,
     id: storefrontIdentifierSchema,
     kind: z.literal("asset"),
@@ -370,7 +368,7 @@ export const sectionDefinitionSchema = z
     authoring: z
       .object({
         label: z.string().trim().min(1).max(100),
-        maxInstances: z.int().min(1).max(MAX_SECTIONS),
+        maxInstances: z.int().min(1).max(MAX_STOREFRONT_SECTIONS),
         pageTypes: z.array(pageTypeSchema).min(1).max(10),
       })
       .strict()
@@ -433,9 +431,13 @@ export const storefrontActionSchema = z.discriminatedUnion("kind", [
 
 const settingsRecordSchema = z.record(storefrontIdentifierSchema, settingValueSchema);
 
+export const MAX_EDITOR_NAME_LENGTH = 80;
+const editorNameSchema = z.string().trim().min(1).max(MAX_EDITOR_NAME_LENGTH);
+
 export const blockInstanceSchema = z
   .object({
     actions: z.array(storefrontActionSchema).max(8).default([]),
+    editorName: editorNameSchema.optional(),
     capabilities: z.array(storefrontCapabilitySchema).max(20),
     id: storefrontIdentifierSchema,
     settings: settingsRecordSchema,
@@ -447,6 +449,7 @@ export const blockInstanceSchema = z
 export const sectionInstanceSchema = z
   .object({
     blocks: z.array(blockInstanceSchema).max(MAX_BLOCKS_PER_SECTION),
+    editorName: editorNameSchema.optional(),
     capabilities: z.array(storefrontCapabilitySchema).max(20),
     id: storefrontIdentifierSchema,
     required: z.boolean().optional(),
@@ -481,7 +484,7 @@ export const pageTemplateSchema = z
     id: storefrontIdentifierSchema,
     pageType: pageTypeSchema,
     requiredCapabilities: z.array(storefrontCapabilitySchema).max(30),
-    sections: z.array(sectionInstanceSchema).max(MAX_SECTIONS),
+    sections: z.array(sectionInstanceSchema).max(MAX_STOREFRONT_SECTIONS),
     styles: themeStylesSchema.optional(),
     shell: z
       .object({
@@ -827,7 +830,7 @@ export const storefrontIntentActionSchema = z
 
 const reorderSectionsOperationSchema = z
   .object({
-    instanceIds: z.array(storefrontIdentifierSchema).min(1).max(MAX_SECTIONS),
+    instanceIds: z.array(storefrontIdentifierSchema).min(1).max(MAX_STOREFRONT_SECTIONS),
     kind: z.literal("reorder-sections"),
   })
   .strict();
@@ -879,6 +882,7 @@ export const themeOverrideOperationSchema = z.discriminatedUnion("kind", [
   removeBlockOperationSchema,
   reorderBlocksOperationSchema,
   reorderSectionsOperationSchema,
+  z.object({ kind: z.literal("set-editor-name"), instanceId: storefrontIdentifierSchema, name: editorNameSchema.nullable() }).strict(),
   setVisibilityOperationSchema,
   setSettingOperationSchema,
   resetSettingOperationSchema,
@@ -974,18 +978,15 @@ function settingMatchesDefinition(
   switch (definition.kind) {
     case "navigation-reference":
       return navigationReferenceSchema.safeParse(value).success;
-    case "asset":
-      return (
-        assetReferenceSchema.safeParse(value).success &&
-        (!boundedThemeAssets ||
-          !definition.themeOptions ||
-          (typeof value === "object" &&
-            value !== null &&
-            "kind" in value &&
-            value.kind === "theme" &&
-            "path" in value &&
-            definition.themeOptions.some((option) => option.value.path === value.path)))
-      );
+    case "asset": {
+      const asset = assetReferenceSchema.safeParse(value);
+      if (!asset.success) return false;
+      if (!boundedThemeAssets || !definition.themeOptions) return true;
+      const media = asset.data;
+      return media.kind === "theme"
+        ? definition.themeOptions.some((option) => option.value.path === media.path)
+        : media.kind === "catalog" && definition.allowCatalogMedia === true;
+    }
     case "boolean":
       return typeof value === "boolean";
     case "link": {

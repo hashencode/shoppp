@@ -29,6 +29,7 @@ export type TemplateRoute = {
   title: string
   icon: ReactNode
   permission: PermissionKey | null
+  fullscreen?: boolean
   inMenu: boolean
   menuVisibility?: 'always' | 'dev-only'
   menuMode?: 'standalone' | 'grouped'
@@ -44,7 +45,7 @@ const commerceRoutes: TemplateRoute[] = [
     path: '/dashboard',
     title: 'Home',
     icon: createElement(HomeOutlined),
-    permission: 'reporting.read',
+    permission: null,
     inMenu: true,
     menuMode: 'standalone',
     breadcrumb: ['Home'],
@@ -286,12 +287,12 @@ const commerceRoutes: TemplateRoute[] = [
   },
   {
     key: 'storefront-theme-editor',
-    path: '/storefront/themes/:draftId',
+    path: '/storefront/editor/:draftId',
+    fullscreen: true,
     title: 'Theme editor',
     icon: createElement(SkinOutlined),
     permission: 'themes.read',
     inMenu: false,
-    breadcrumb: ['Online store', 'Store design', 'Theme editor'],
     component: () =>
       lazyPage(() =>
         import('../pages/storefront/theme-editor-page').then((m) => ({

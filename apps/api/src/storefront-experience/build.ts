@@ -164,11 +164,12 @@ export async function getStorefrontExperienceBuild(db: D1Database, id: string) {
   return mapBuild(await buildRow(db, id));
 }
 
-export async function getLatestDeployedStorefrontExperiencePreview(
+export async function getLatestStorefrontExperiencePreview(
   db: D1Database,
   draftId: string,
   draftVersion: number,
   catalogReleaseId?: string,
+  includeProgress = false,
 ) {
   const row = await db
     .prepare(
@@ -181,12 +182,12 @@ export async function getLatestDeployedStorefrontExperiencePreview(
           AND s.kind = 'preview'
           AND b.catalog_release_id IS ?
           AND v.catalog_release_id IS ?
-          AND b.status = 'deployed'
+          AND (? = 1 OR b.status = 'deployed')
           AND (b.catalog_release_id IS NULL OR b.experience_version = s.source_draft_version)
-        ORDER BY b.completed_at DESC, b.attempt DESC
+        ORDER BY CASE WHEN ? = 1 THEN b.created_at ELSE b.completed_at END DESC, b.attempt DESC
         LIMIT 1`,
     )
-    .bind(draftId, draftVersion, catalogReleaseId ?? null, catalogReleaseId ?? null)
+    .bind(draftId, draftVersion, catalogReleaseId ?? null, catalogReleaseId ?? null, Number(includeProgress), Number(includeProgress))
     .first<BuildRow>();
   if (!row) return null;
   return {

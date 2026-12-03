@@ -525,6 +525,7 @@ body[data-fashion-store-shell="true"] {
 }
 
 .fashion-store-home .fashion-store-decor-hero__copy :is(h1, h2) {
+  word-break: normal;
   margin: 0;
   color: #16202c;
   font-size: clamp(70px, 8.34vw, 120px);
@@ -550,10 +551,9 @@ body[data-fashion-store-shell="true"] {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  width: 171.59375px;
-  height: 56px;
-  min-width: 0;
-  min-height: 0;
+  min-width: 171.59375px;
+  max-width: 100%;
+  min-height: 56px;
   padding: 16px 29px 16px 25px !important;
   justify-content: center;
   border-radius: 999px;
@@ -565,7 +565,8 @@ body[data-fashion-store-shell="true"] {
   letter-spacing: normal !important;
   line-height: 20px !important;
   text-transform: uppercase;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
   transform: translate(0, 0);
   vertical-align: top;
 }
@@ -659,8 +660,8 @@ body[data-fashion-store-shell="true"] {
   }
 
   .fashion-store-home .fashion-store-decor-hero__copy a[data-hero-layer="cta"] {
-    width: 155.59375px;
-    height: 48px;
+    min-width: 155.59375px;
+    min-height: 48px;
     padding: 12px 22px 12px 16px !important;
   }
 
@@ -725,8 +726,8 @@ body[data-fashion-store-shell="true"] {
   }
 
   .fashion-store-home .fashion-store-decor-hero__copy a[data-hero-layer="cta"] {
-    width: 171.59375px;
-    height: 56px;
+    min-width: 171.59375px;
+    min-height: 56px;
     padding: 16px 29px 16px 25px !important;
   }
 
@@ -804,7 +805,7 @@ body[data-fashion-store-shell="true"] {
   }
 
   .fashion-store-home .fashion-store-decor-hero__copy a[data-hero-layer="cta"] {
-    width: 153.59375px;
+    min-width: 153.59375px;
     padding: 12px 20px 12px 16px !important;
   }
 

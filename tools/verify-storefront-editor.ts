@@ -1,14 +1,13 @@
 import { chromium } from "@playwright/test";
-import { mkdir } from "node:fs/promises";
+import { mkdir, mkdtemp } from "node:fs/promises";
 import { resolve } from "node:path";
 import worker from "../apps/admin/worker/index";
 import { editorContext, editorDocument } from "../apps/storefront/tests/fixtures/editor-context";
 
 const root = resolve(import.meta.dir, "../apps/admin/public/theme-editor");
-const screenshots = resolve(
-  import.meta.dir,
-  "../.artifacts/screenshots/2026-10-31-storefront-visual-editor",
-);
+const screenshotRoot = resolve(import.meta.dir, "../.artifacts/screenshots");
+await mkdir(screenshotRoot, { recursive: true });
+const screenshots = await mkdtemp(resolve(screenshotRoot, new Date().toISOString().slice(0, 10) + "-editor-canvas-"));
 const transactions: string[] = [];
 let authenticated = true;
 const server = Bun.serve({
@@ -134,7 +133,6 @@ try {
     .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label")));
   if (!headerIdentity.includes("Editor fixture store home"))
     throw new Error(`Shared header identity mismatch: ${JSON.stringify(headerIdentity)}`);
-  await mkdir(screenshots, { recursive: true });
   await page.screenshot({ path: resolve(screenshots, "actual-vue-preview.png"), fullPage: true });
   authenticated = false;
   const denied = await page.request.get(`http://127.0.0.1:${server.port}/theme-editor/`);
@@ -144,6 +142,7 @@ try {
   console.log(
     JSON.stringify(
       {
+        screenshots,
         viewport: "1440x1000",
         reducedMotion: true,
         warmSamples: samples.length,

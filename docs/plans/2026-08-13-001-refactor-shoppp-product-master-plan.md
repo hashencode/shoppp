@@ -5,8 +5,8 @@ date: 2026-08-13
 topic: shoppp-product-master-plan
 execution: knowledge-work
 plan_role: product-master
-current_plan: 2026-11-27-2307-refactor-admin-conformance-and-theme-editor-rebuild-plan.md
-current_unit: ADM-C-B5
+current_plan: 2026-08-12-003-refactor-development-candidate-readiness-plan.md
+current_unit: REL-Pre-DC
 ---
 
 # Shoppp Product Master Plan
@@ -45,11 +45,11 @@ template-specific repair does not change product membership or candidate scope b
 
 ## Current execution pointer
 
-- **Active product plan:** [后台规范对齐与主题编辑器重做](2026-11-27-2307-refactor-admin-conformance-and-theme-editor-rebuild-plan.md) — code；含 ADM-C（后台规范同步与页面重做）与 THEME-E2（主题编辑器重做）。
-- **Current unit:** ADM-C B5 — 员工与系统。
-- **Next action:** 用户核对 B5 入口修订及 B1–B5 容器复查截图，确认后进入 B6 首页与开店清单。
-- **Blockers:** 无。REL 的 Pre-DC / Candidate / DC / PG 按用户 2026-11-27 决定暂停，候选未冻结。
-- **Tail ownership:** 当前计划拥有本地实现与本地验证；完成后回交 REL，由 REL 继续拥有候选资格、DC/PG 与真实环境交付。
+- **Active product plan:** [REL 发布准备计划](2026-08-12-003-refactor-development-candidate-readiness-plan.md)。
+- **Current unit:** REL-Pre-DC（暂停）。
+- **Next action:** 用户决定恢复发布准备后，核对首发功能、延期项、实现证据和候选版本校验工具。
+- **Blockers:** 按用户 2026-11-27 决定，发布流程暂停。首发范围与版本校验尚待核对，候选未冻结。
+- **Tail ownership:** REL 负责候选资格、冻结、测试环境验收及生产发布授权。
 
 The active child plan is authoritative if this summary and its execution checkpoint temporarily
 disagree. Repair this pointer in the same documentation change; do not copy the child plan's full
@@ -58,8 +58,8 @@ checkpoint here.
 ## Product-level sequence
 
 1. THEME-E1 已完成 Shopify 式可视化装修编辑器本地实现与验证，复用既有正式发布合同。
-2. ADM-C 将后台规范与 `codex-admin-quick-start` 对齐并按固定版式重做页面；THEME-E2 替代 THEME-E1 的编辑器外壳与交互。
-3. REL（暂停中）在上述完成后接回，完成 Pre-DC capability/identity reconciliation。
+2. ADM-C 已完成后台规范对齐和页面重做。THEME-E2 已完成店面装修改版及本地验收。
+3. REL 已接回后续交付。恢复后先核对首发功能和候选版本信息。
 4. 仅由 REL 选择和冻结不可变候选，再按具名人工与生产权限执行 DC/PG。
 
 No candidate is currently frozen. DC and PG have not begun.

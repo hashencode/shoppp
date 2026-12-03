@@ -89,16 +89,12 @@ describe('CatalogMediaPicker', () => {
       width: 800,
       height: 600,
     })
-    const search = screen.getByRole('searchbox', { name: 'hero image 搜索已批准的商品目录媒体' })
+    const search = screen.getByRole('searchbox', { name: 'hero image 搜索图片' })
     fireEvent.change(search, { target: { value: 'merchant' } })
     fireEvent.click(screen.getByRole('button', { name: /^查\s*询$/ }))
     await waitFor(() => expect(requests.at(-1)?.searchParams.get('query')).toBe('merchant'))
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: '下一页媒体' }).hasAttribute('disabled')).toBe(
-        false
-      )
-    )
-    fireEvent.click(screen.getByRole('button', { name: '下一页媒体' }))
+    await screen.findByRole('button', { name: '选择 Merchant English 中文' })
+    fireEvent.click(screen.getByText('2', { selector: '.ant-pagination-item a' }))
     await waitFor(() => expect(requests.at(-1)?.searchParams.get('page')).toBe('2'))
     await screen.findByRole('button', { name: '选择 Merchant English 中文' })
     const count = requests.length
@@ -110,11 +106,11 @@ describe('CatalogMediaPicker', () => {
     expect(
       (
         screen.getByRole('searchbox', {
-          name: 'hero image Search approved Catalog media',
+          name: 'hero image Search images',
         }) as HTMLInputElement
       ).value
     ).toBe('merchant')
-    expect(screen.getByText('Page 2 of 2')).toBeTruthy()
+    expect(screen.getByText('2', { selector: '.ant-pagination-item-active a' })).toBeTruthy()
     expect(screen.getByRole('status').textContent).toContain('catalog/merchant.webp')
     fireEvent.click(screen.getByRole('button', { name: 'Reset hero image' }))
     expect(JSON.parse(screen.getByRole('status').textContent!)).toEqual({
@@ -124,24 +120,32 @@ describe('CatalogMediaPicker', () => {
       width: 800,
       height: 600,
     })
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Images per page' }))
+    fireEvent.click(
+      await screen.findByText('4 images / page', { selector: '.ant-select-item-option-content' })
+    )
+    await waitFor(() => {
+      expect(requests.at(-1)?.searchParams.get('pageSize')).toBe('4')
+      expect(requests.at(-1)?.searchParams.get('page')).toBe('1')
+    })
     fireEvent.change(search, { target: { value: 'none' } })
     fireEvent.click(screen.getByRole('button', { name: 'Search' }))
-    await screen.findByText('No approved Catalog media matches this search.')
+    await screen.findByText('No images found')
     fireEvent.click(screen.getByLabelText('Clear search'))
     await waitFor(() => expect(requests.at(-1)?.searchParams.get('query')).toBe(''))
   })
   it('should localize persistent failures and retry without exposing server prose', async () => {
     failed = true
     renderInLocale(<Harness />, 'en-US')
-    await screen.findByText('Catalog media could not be loaded')
+    await screen.findByText('Media could not be loaded')
     const count = requests.length
     fireEvent.click(screen.getByRole('button', { name: 'Switch language' }))
-    await screen.findByText('无法加载商品目录媒体')
+    await screen.findByText('媒体资源加载失败')
     expect(screen.getByText('请求失败，请稍后重试。')).toBeTruthy()
     expect(screen.queryByText('Private failure sentence')).toBeNull()
     expect(requests).toHaveLength(count)
     failed = false
-    fireEvent.click(screen.getByRole('button', { name: '重试加载媒体' }))
+    fireEvent.click(screen.getByRole('button', { name: /^重\s*试$/ }))
     await screen.findByRole('button', { name: '选择 Merchant English 中文' })
   })
 })

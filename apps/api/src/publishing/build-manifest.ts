@@ -252,10 +252,10 @@ async function publishedPolicies(db: D1Database): Promise<BuildCatalogInput["pol
   });
 }
 
-export async function buildCatalogReleaseManifest(
+async function readCatalogInputs(
   db: D1Database,
-  options: BuildManifestOptions,
-): Promise<StaticRouteManifest> {
+  options: Omit<BuildManifestOptions, "candidateProductId"> & { candidateProductId: string | null },
+): Promise<BuildCatalogInput> {
   const products = await db
     .prepare(
       `SELECT id, slug, name, description, option_definitions_json, presentation_json, status, seo_title, seo_description
@@ -265,7 +265,10 @@ export async function buildCatalogReleaseManifest(
     )
     .bind(options.aggregatePublishedCatalog ? 1 : 0, options.candidateProductId)
     .all<ProductRow>();
-  if (!products.results.some((product) => product.id === options.candidateProductId)) {
+  if (
+    options.candidateProductId !== null &&
+    !products.results.some((product) => product.id === options.candidateProductId)
+  ) {
     throw new ApiError(404, "product_not_found", "The product was not found.");
   }
   const productIds = products.results.map((product) => product.id);
@@ -348,19 +351,20 @@ export async function buildCatalogReleaseManifest(
       .prepare(
         `SELECT DISTINCT cv.collection_id AS id, cv.slug, cv.name, cv.description, cv.status
            FROM collection_versions cv
-           JOIN collection_memberships cm
+           LEFT JOIN collection_memberships cm
              ON cm.collection_id = cv.collection_id AND cm.collection_version = cv.version
           WHERE ((? = 1 AND cv.status = 'published') OR
                  (? = 0 AND cv.version = (
                   SELECT MAX(current.version) FROM collection_versions current
                    WHERE current.collection_id = cv.collection_id
                 ) AND (cv.status = 'published' OR cm.product_id = ?)))
-            AND cm.product_id IN (SELECT value FROM json_each(?))
+            AND (? IS NULL OR cm.product_id IN (SELECT value FROM json_each(?)))
           ORDER BY cv.slug`,
       )
       .bind(
         options.aggregatePublishedCatalog ? 1 : 0,
         options.aggregatePublishedCatalog ? 1 : 0,
+        options.candidateProductId,
         options.candidateProductId,
         productIdsJson,
       )
@@ -524,7 +528,7 @@ export async function buildCatalogReleaseManifest(
     redirectsBySource.set(redirect.from, redirect);
   }
   const redirects = [...redirectsBySource.values()];
-  return buildStaticRouteManifest({
+  return {
     collections: collections.results.map((collection) => {
       const productReferences = memberships.results
         .filter((membership) => membership.collection_id === collection.id)
@@ -554,11 +558,30 @@ export async function buildCatalogReleaseManifest(
       name: configuredSite.name ?? "Shoppp",
       origin: trimSlash(configuredSite.origin ?? options.storefrontOrigin),
     },
-  });
+  };
 }
 
-export function buildStaticRouteManifest(input: BuildCatalogInput): StaticRouteManifest {
-  assertPolicyCompleteness(input.policies);
+export async function buildCatalogReleaseManifest(db: D1Database, options: BuildManifestOptions) {
+  return buildStaticRouteManifest(await readCatalogInputs(db, options));
+}
+
+export async function readStoreEditorCatalog(
+  db: D1Database,
+  options: Pick<
+    BuildManifestOptions,
+    "environment" | "mediaOrigin" | "policies" | "releaseId" | "storefrontOrigin"
+  >,
+) {
+  return catalogDocument(
+    await readCatalogInputs(db, {
+      ...options,
+      aggregatePublishedCatalog: true,
+      candidateProductId: null,
+    }),
+  );
+}
+
+function catalogDocument(input: BuildCatalogInput) {
   const publishedProducts = input.products.filter(
     (product) =>
       product.status === "published" &&
@@ -612,13 +635,18 @@ export function buildStaticRouteManifest(input: BuildCatalogInput): StaticRouteM
       "Published storefront routes must be unique.",
     );
   }
-  return canonicalCatalogReleaseSchema.parse({
+  return {
     ...input,
     collections: releaseCollections,
     generatedAt: new Date().toISOString(),
     products: releaseProducts,
     redirects: input.redirects.map((redirect) => ({ ...redirect, status: 301 })),
     routes: uniqueRoutes,
-    schemaVersion: 2,
-  });
+    schemaVersion: 2 as const,
+  };
+}
+
+export function buildStaticRouteManifest(input: BuildCatalogInput): StaticRouteManifest {
+  assertPolicyCompleteness(input.policies);
+  return canonicalCatalogReleaseSchema.parse(catalogDocument(input));
 }

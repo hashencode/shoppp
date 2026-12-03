@@ -7,8 +7,16 @@ import { MemoryRouter } from 'react-router-dom'
 import { renderInLocale } from '../../../test/render-in-locale'
 import { AuthTestProvider } from '../../../test/auth-context-fixture'
 import { editorContext } from '../../../../../storefront/tests/fixtures/editor-context'
+import { usePublicationStatus } from './use-publication-status'
 import { EditorReviewPanel } from './review-panel'
 
+if (!window.ResizeObserver) {
+  window.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver
+}
 void React
 const draft = editorContext.draft
 const calls: Array<{ path: string; body: unknown }> = []
@@ -48,6 +56,7 @@ afterEach(() => {
 afterAll(() => server.close())
 function Harness({ approver = false }: { approver?: boolean }) {
   const [dirty, setDirty] = useState(false)
+  const publication = usePublicationStatus(draft.id, draft.id, true)
   return (
     <MemoryRouter>
       <AuthTestProvider
@@ -59,6 +68,19 @@ function Harness({ approver = false }: { approver?: boolean }) {
       >
         <button onClick={() => setDirty(true)}>Edit locally</button>
         <EditorReviewPanel
+          open
+          onClose={() => undefined}
+          onWorking={() => undefined}
+          publication={publication}
+          canWrite={!approver}
+          canPreview
+          canSave={false}
+          save={async () => undefined}
+          sourcesLoaded
+          sourceReady
+          sourceError={null}
+          retrySource={() => undefined}
+          missingReferenceLabel={() => undefined}
           draft={draft}
           releaseId="release-saved"
           dirty={dirty}
@@ -71,23 +93,29 @@ function Harness({ approver = false }: { approver?: boolean }) {
 describe('saved design review identity', () => {
   it('lets a read-only approver retry a failed saved-preview read without writing the draft', async () => {
     let failed = true
-    server.use(http.get('*/admin/storefront-experiences/drafts/:id/preview-context', () => failed ? HttpResponse.json({}, { status: 503 }) : HttpResponse.json({ data: preview })))
+    server.use(
+      http.get('*/admin/storefront-experiences/drafts/:id/preview-context', () =>
+        failed ? HttpResponse.json({}, { status: 503 }) : HttpResponse.json({ data: preview })
+      )
+    )
     renderInLocale(<Harness approver />)
     const retry = await screen.findByRole('button', { name: 'Retry' })
     failed = false
     fireEvent.click(retry)
-    await waitFor(() => expect((screen.getByRole('button', { name: 'Approve saved design' }) as HTMLButtonElement).disabled).toBe(false))
+    await screen.findByRole('button', { name: 'Confirm design' })
     expect(calls).toEqual([])
   })
   it('restores the exact deployed preview for an approver without draft-write permission and blocks approval after an edit', async () => {
     renderInLocale(<Harness approver />)
-    const approve = await screen.findByRole('button', { name: 'Approve saved design' })
-    await waitFor(() => expect((approve as HTMLButtonElement).disabled).toBe(false))
+    const reason = await screen.findByRole('textbox', {
+      name: 'Publication reason (3–500 characters)',
+    })
+    fireEvent.change(reason, { target: { value: 'Review the current design' } })
     expect(
-      (screen.getByRole('button', { name: 'Build formal preview' }) as HTMLButtonElement).disabled
-    ).toBe(true)
+      (screen.getByRole('button', { name: 'Confirm design' }) as HTMLButtonElement).disabled
+    ).toBe(false)
     fireEvent.click(screen.getByRole('button', { name: 'Edit locally' }))
-    expect((approve as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.queryByRole('button', { name: 'Confirm design' })).toBeNull()
     expect(calls).toEqual([])
   })
   it('does not build or approve a later local edit when validation of the saved version returns late', async () => {
@@ -96,6 +124,9 @@ describe('saved design review identity', () => {
       complete = resolve
     })
     server.use(
+      http.get('*/admin/storefront-experiences/drafts/:id/preview-context', () =>
+        HttpResponse.json({ data: null })
+      ),
       http.post('*/admin/storefront-experiences/drafts/:id/validate', async ({ request }) => {
         calls.push({ path: 'validate', body: await request.json() })
         await pending
@@ -103,15 +134,10 @@ describe('saved design review identity', () => {
       })
     )
     renderInLocale(<Harness />)
-    fireEvent.click(screen.getByRole('button', { name: 'Build formal preview' }))
     await waitFor(() => expect(calls).toHaveLength(1))
     fireEvent.click(screen.getByRole('button', { name: 'Edit locally' }))
     complete()
-    await waitFor(() =>
-      expect(
-        (screen.getByRole('button', { name: /Build formal preview/ }) as HTMLButtonElement).disabled
-      ).toBe(true)
-    )
+    await screen.findByText('Save your changes before publishing.')
     expect(calls).toEqual([
       {
         path: 'validate',

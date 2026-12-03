@@ -106,16 +106,17 @@ export const AppShell = ({ routes = [], headerExtra }: AppShellProps) => {
   const [collapsed, setCollapsed] = useState(false)
   const [passwordModalOpen, setPasswordModalOpen] = useState(false)
 
-  const menuRoutes = useMemo(() => {
-    const guide = routes.find(({ path, permission }) => path === '/welcome' && permission === null)
-    return routes.flatMap((route) => {
-      if (!route.inMenu || route.path === '*' || !isMenuVisibleInCurrentEnv(route)) return []
-      if (route.permission === null || hasPermission(role, route.permission, permissions))
-        return [route]
-      if (route.path === '/dashboard' && guide) return [{ ...route, path: guide.path }]
-      return []
-    })
-  }, [permissions, role, routes])
+  const menuRoutes = useMemo(
+    () =>
+      routes.filter(
+        (route) =>
+          route.inMenu &&
+          route.path !== '*' &&
+          isMenuVisibleInCurrentEnv(route) &&
+          (route.permission === null || hasPermission(role, route.permission, permissions))
+      ),
+    [permissions, role, routes]
+  )
 
   const showDevMenuGroup =
     import.meta.env.DEV && menuRoutes.some((route) => route.menuVisibility === 'dev-only')
@@ -183,8 +184,7 @@ export const AppShell = ({ routes = [], headerExtra }: AppShellProps) => {
   const selectedRoute = useMemo(() => {
     const exactMatch = menuRoutes.find((route) => route.path === location.pathname)
     if (exactMatch) return exactMatch
-    if (location.pathname === '/welcome')
-      return menuRoutes.find(({ path }) => path === '/dashboard')
+    if (location.pathname === '/welcome') return menuRoutes.find(({ path }) => path === '/dashboard')
 
     const prefixMatches = menuRoutes
       .filter((route) => route.path !== '/' && location.pathname.startsWith(`${route.path}/`))
@@ -453,10 +453,6 @@ export const AppShell = ({ routes = [], headerExtra }: AppShellProps) => {
           </div>
 
           <div className="flex items-center gap-2">
-            {location.pathname === '/dashboard' &&
-              routes.some(({ path }) => path === '/welcome') && (
-                <Link to="/welcome">{t('Store setup guide')}</Link>
-              )}
             {headerExtra}
             <Dropdown
               menu={{ items: userMenuItems, onClick: handleUserMenuClick, expandIcon: null }}
@@ -498,7 +494,7 @@ export const AppShell = ({ routes = [], headerExtra }: AppShellProps) => {
               selectedKeys={selectedKey ? [selectedKey] : []}
               defaultOpenKeys={collapsed ? [] : activeGroupKey ? [activeGroupKey] : []}
               items={[
-                ...(routes.some((route) => route.path === '/welcome')
+                ...(routes.some((route) => route.path === '/dashboard')
                   ? []
                   : [
                       {

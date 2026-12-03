@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { storefrontEditorPathKey } from "../../../../theme-engine/editor-context";
 import type { ThemeAssetResolver } from "../../../../theme-engine/assets";
 import type { PresentationViewModel } from "../../../../theme-engine/view-models";
 import {
@@ -17,8 +18,9 @@ const properties = defineProps<{
 }>();
 
 const router = useRouter();
+const editorPath = inject(storefrontEditorPathKey, undefined);
 const presentation = computed(() =>
-  normalizeFashionStoreCatalogPresentation(properties.viewModel, router.currentRoute.value.path),
+  normalizeFashionStoreCatalogPresentation(properties.viewModel, editorPath?.value ?? router.currentRoute.value.path),
 );
 
 function sourceAsset(sourcePath: string): string {

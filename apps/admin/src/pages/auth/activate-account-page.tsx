@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react'
-import { Alert, Button, Card, Form, Input, theme } from 'antd'
+import { Alert, Button, Card, Form, Input } from 'antd'
 import { Link, useSearchParams } from 'react-router-dom'
 import { activateAdminAccount } from '../../services/auth/api'
 import { useAuth } from '../../infrastructure/auth/use-auth'
@@ -15,7 +15,6 @@ interface ActivationFields {
 export const ActivateAccountPage = () => {
   const { refreshSession } = useAuth()
   const { t } = useI18n()
-  const { token: themeToken } = theme.useToken()
   const [params] = useSearchParams()
   const token = params.get('token') ?? ''
   const [complete, setComplete] = useState(false)
@@ -41,10 +40,7 @@ export const ActivateAccountPage = () => {
   }
 
   return (
-    <main
-      className="flex min-h-screen items-center justify-center px-4 py-10"
-      style={{ background: themeToken.colorBgLayout }}
-    >
+    <main className="flex min-h-screen items-center justify-center bg-[var(--ant-color-bg-layout)] px-4 py-10">
       <Card className="w-full max-w-md" title={t('Activate admin account')}>
         {!token ? (
           <Alert type="error" showIcon message={t('The activation link is invalid.')} />

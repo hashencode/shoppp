@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import * as ts from 'typescript'
+import { pageTitleCases } from '../../e2e/page-title-cases'
 import { auditPageSource, type ConformanceIssue } from './page-conformance-rules'
 import { auditRouteTitles } from './page-conformance-titles'
 
@@ -93,7 +94,7 @@ export function auditPageConformance(adminRoot: string): ConformanceIssue[] {
   return [
     ...files.flatMap((file) => auditPageSource(file, read(file), policy.exceptions)),
     ...auditMerchantTerms(read(messagesFile), policy),
-    ...auditRouteTitles(adminRoot),
+    ...auditRouteTitles(adminRoot, new Set(pageTitleCases.map((entry) => entry.route))),
   ].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.rule.localeCompare(b.rule))
 }
 
@@ -108,5 +109,5 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   for (const issue of issues)
     console.log(`${issue.file}:${issue.line} [${issue.rule}] ${issue.message}`)
   console.log(`页面规范审计：${issues.length - reviews} 项违规，${reviews} 项标题待人工核对。`)
-  if (flags.includes('--strict') && issues.length > reviews) process.exitCode = 1
+  if (issues.length) process.exitCode = 1
 }

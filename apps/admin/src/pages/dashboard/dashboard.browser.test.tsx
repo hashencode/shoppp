@@ -1,7 +1,7 @@
 import React from 'react'
 import { afterEach, describe, expect, it, rstest } from '@rstest/core'
 import { page } from '@rstest/browser'
-import { cleanup, waitFor } from '@testing-library/react'
+import { cleanup, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { getInstanceByDom } from 'echarts'
 import type { ReportingQuery, TrafficQuery } from '@shoppp/contracts'
@@ -12,7 +12,7 @@ import {
   renderI18nBrowser,
   switchBrowserLocale,
 } from '../../test/i18n-browser-fixture'
-import { DashboardPage } from './dashboard-page'
+import { DashboardReports } from './dashboard-page'
 import { DashboardChart } from './dashboard-chart'
 import { AnalysisPage } from '../templates/dashboard/analysis-page'
 import { THEME_STORAGE_KEY } from '../../shared/contexts/theme-context'
@@ -75,6 +75,26 @@ const install = ({
   })
 
 describe('Commerce analytics in a real browser', () => {
+  it('fits a metric trend when its card shrinks during the first render', async () => {
+    renderI18nBrowser(
+      <div style={{ width: 227 }}>
+        <DashboardChart
+          mini
+          label="Metric trend"
+          series={[
+            { date: '2026-12-01', value: 5 },
+            { date: '2026-12-02', value: 12 },
+          ]}
+        />
+      </div>,
+      ['reporting.read'],
+      'en-US'
+    )
+    const plot = screen.getByRole('img', { name: 'Metric trend' })
+    await waitFor(() => expect(plot.querySelector('svg path')).toBeTruthy())
+    plot.parentElement!.style.width = '192px'
+    await waitFor(() => expect(plot.querySelector('svg')?.getBoundingClientRect().width).toBe(192))
+  })
   it('keeps consecutive daily bars separate and the full date range reachable in a narrow column', async () => {
     for (const [days, width] of [
       [7, 680],
@@ -125,7 +145,7 @@ describe('Commerce analytics in a real browser', () => {
     transport = install()
     renderI18nBrowser(
       <MemoryRouter>
-        <DashboardPage />
+        <DashboardReports />
       </MemoryRouter>,
       ['reporting.read'],
       'en-US'
@@ -176,7 +196,7 @@ describe('Commerce analytics in a real browser', () => {
       transport = install()
       renderI18nBrowser(
         <MemoryRouter>
-          <DashboardPage />
+          <DashboardReports />
         </MemoryRouter>,
         ['reporting.read'],
         'en-US'
@@ -187,9 +207,11 @@ describe('Commerce analytics in a real browser', () => {
       const element = document.querySelector(
         '[aria-label="Daily gross sales"] .echarts-for-react'
       ) as HTMLElement
-      const chart = getInstanceByDom(element)!
-      expect(chart.getWidth()).toBeGreaterThan(0)
-      expect(chart.getOption().textStyle).toMatchObject({ color: expect.any(String) })
+      await waitFor(() => {
+        const chart = getInstanceByDom(element)
+        expect(chart?.getWidth()).toBeGreaterThan(0)
+        expect(chart?.getOption()?.textStyle).toMatchObject({ color: expect.any(String) })
+      })
       assertWithinViewport(element)
       cleanup()
       transport.restore()
@@ -199,7 +221,7 @@ describe('Commerce analytics in a real browser', () => {
     transport = install({ emptyRankings: true })
     renderI18nBrowser(
       <MemoryRouter>
-        <DashboardPage />
+        <DashboardReports />
       </MemoryRouter>,
       ['reporting.read'],
       'en-US'
@@ -226,13 +248,12 @@ describe('Commerce analytics in a real browser', () => {
     transport = install({ noActivity: true })
     renderI18nBrowser(
       <MemoryRouter>
-        <DashboardPage />
+        <DashboardReports />
       </MemoryRouter>,
       ['reporting.read'],
       'en-US'
     )
     await expect.element(page.getByText(noActivityDescription)).toBeVisible()
-    await expect.element(page.getByRole('heading', { name: 'Home', level: 1 })).toBeVisible()
     expect(document.querySelectorAll('[data-metric]')).toHaveLength(4)
     expect(
       Array.from(
@@ -257,13 +278,13 @@ describe('Commerce analytics in a real browser', () => {
       transport = install({ emptyFinancial, emptyTraffic: !emptyFinancial })
       renderI18nBrowser(
         <MemoryRouter>
-          <DashboardPage />
+          <DashboardReports />
         </MemoryRouter>,
         ['reporting.read'],
         'zh-CN'
       )
       await expect.element(page.getByRole('button', { name: '查看明细订单' })).toBeVisible()
-      const emptyMetrics = emptyFinancial ? ['销售总额', '已支付订单', '净销售额'] : ['独立访客']
+      const emptyMetrics = emptyFinancial ? ['销售总额', '已支付订单', '平均订单金额'] : ['独立访客']
       for (const label of emptyMetrics) {
         const card = document.querySelector(`[data-metric="${label}"]`)!
         expect(card.querySelector('[data-testid="metric-value"]')?.textContent).toMatch(/0$/)
@@ -291,7 +312,7 @@ describe('Commerce analytics in a real browser', () => {
     transport = install({ failTraffic: true })
     renderI18nBrowser(
       <MemoryRouter>
-        <DashboardPage />
+        <DashboardReports />
       </MemoryRouter>,
       ['reporting.read'],
       'en-US'

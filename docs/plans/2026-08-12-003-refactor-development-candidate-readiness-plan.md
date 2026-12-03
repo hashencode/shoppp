@@ -75,6 +75,13 @@ cannot become a candidate entry or block the Fashion Store verdict.
 
 ## Pre-DC implementation readiness
 
+**Execution checkpoint (2026-12-03).** The user accepted C7 and closed the
+[admin and theme editor plan](2026-11-27-2307-refactor-admin-conformance-and-theme-editor-rebuild-plan.md).
+REL owns the next product action at `REL-Pre-DC`. Execution remains paused by the user's
+2026-11-27 decision. On resumption, reconcile the intended release capabilities, approved
+deferrals, and their completion evidence, then check which candidate identity fields the validator
+enforces. No candidate has been frozen. DC and PG have not started.
+
 DC is validation-only. DC1 remains blocked until all of the following are true:
 
 - the product-level capability set for the intended release is explicit, including approved

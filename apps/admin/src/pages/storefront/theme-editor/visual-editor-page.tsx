@@ -1,22 +1,36 @@
 import { localizeThemeError } from '../theme-feedback'
-import React, {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useReducer,
-  useRef,
-  useState,
-} from 'react'
-import { App, Alert, Button, Card, Select, Space, Spin, Tree } from 'antd'
-import type { TreeProps } from 'antd'
-import { ArrowLeftOutlined, RedoOutlined, SaveOutlined, UndoOutlined } from '@ant-design/icons'
-import { themePackageSchema, type AdminStorefrontTheme, type ThemePackage } from '@shoppp/contracts'
+import React, { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
+import {
+  App,
+  Alert,
+  Button,
+  Drawer,
+  Popover,
+  Segmented,
+  Select,
+  Space,
+  Spin,
+  Tabs,
+  Tag,
+  Tooltip,
+} from 'antd'
+import {
+  ArrowLeftOutlined,
+  DesktopOutlined,
+  DownOutlined,
+  EllipsisOutlined,
+  MobileOutlined,
+  RedoOutlined,
+  TabletOutlined,
+  UndoOutlined,
+} from '@ant-design/icons'
+import { themePackageSchema, type ThemePackage } from '@shoppp/contracts'
 import { Link, useBlocker, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { hasPermission } from '../../../infrastructure/auth/permissions'
 import { useAuth } from '../../../infrastructure/auth/use-auth'
-import { useCurrentTranslate, useI18n } from '../../../shared/contexts/i18n-context'
-import { CustomPageRecipe } from '../../../shared/template-kit/recipes/custom-page-recipe'
+import { storeIdentityRefreshChannel } from '../../../services/platform/api'
+import { useListRefreshChannel } from '../../../shared/template-kit/hooks/use-list-refresh-channel'
+import { useI18n } from '../../../shared/contexts/i18n-context'
 import {
   fetchStorefrontEditorDefinition,
   fetchFashionStagingOperatorRun,
@@ -24,30 +38,33 @@ import {
   fetchStorefrontExperienceDraft,
   updateStorefrontExperienceDraft,
   createStorefrontExperienceSuccessor,
-  type StorefrontCatalogRelease,
   type StorefrontExperienceDraft,
 } from '../../../services/storefront/api'
 import { EditorSession } from './editor-session'
-import { EditorPreviewPane } from './preview-pane'
-import { WorkspaceInspector } from './workspace-inspector'
+import { EditorPreviewPane, type EditorStore } from './preview-pane'
+import { VersionHistory } from './version-history'
+import { usePublicationStatus } from './use-publication-status'
+import { EditorReviewPanel } from './review-panel'
+import { ThemeStyleSettings, WorkspaceInspector } from './workspace-inspector'
+import { SectionPicker } from './section-picker'
+import { SectionTree } from './section-tree'
+import { isContentGroup } from './settings-inspector'
 import { DraftLibraryActions } from './draft-library-actions'
-import { EditorUpgradePanel } from './upgrade-panel'
 import { useEditorSources } from './use-editor-sources'
 import './workspace.css'
-import { editorPageLabels, editorRegionName } from './editor-labels'
+import { editorInstanceName, editorPageLabels } from './editor-labels'
 
 void React
 const newId = () => `instance-${crypto.randomUUID()}`
 
 export const VisualThemeEditorPage = () => {
-  const currentT = useCurrentTranslate()
   const { draftId = '' } = useParams(),
     navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const guideSearch = searchParams.get('from') === 'setup-guide' ? '?from=setup-guide' : ''
-  const { t } = useI18n(),
+  const { t, locale } = useI18n(),
     { modal, message } = App.useApp(),
-    { role, permissions } = useAuth()
+    { accountName, role, permissions, principalKind } = useAuth()
   const canManage = hasPermission(role, 'themes.write', permissions)
   const canPreview =
     hasPermission(role, 'themes.preview', permissions) &&
@@ -61,7 +78,6 @@ export const VisualThemeEditorPage = () => {
   const [loaded, setLoaded] = useState<{
     draft: StorefrontExperienceDraft
     package: ThemePackage
-    upgradeTargets: AdminStorefrontTheme[]
     session: EditorSession
     operatorRun: FashionStagingOperatorRun | null
     writable?: boolean
@@ -74,11 +90,14 @@ export const VisualThemeEditorPage = () => {
   const [templateId, setTemplateId] = useState(''),
     [selection, setSelection] = useState('')
   const [path, setPath] = useState('/'),
-    [device, setDevice] = useState<'desktop' | 'mobile'>('desktop')
-  const [mode, setMode] = useState<'inspect' | 'browse'>('inspect'),
-    [panel, setPanel] = useState('structure')
+    [device, setDevice] = useState<'desktop' | 'tablet' | 'mobile'>('desktop')
+  const [mode, setMode] = useState<'inspect' | 'browse'>('inspect')
+  const [pagePickerOpen, setPagePickerOpen] = useState(false)
+  const [expandedSections, setExpandedSections] = useState<React.Key[]>()
+  const [tab, setTab] = useState('sections')
+  const [drawer, setDrawer] = useState<'manage' | 'publish' | 'history' | null>(null)
   const [, redraw] = useReducer((value) => value + 1, 0)
-  const generation = useRef(0),
+  const generation = useRef<symbol | null>(null),
     saveLock = useRef(false)
   const session = loaded?.session,
     current = useRef(loaded)
@@ -88,20 +107,60 @@ export const VisualThemeEditorPage = () => {
   const runBound = Boolean(
     loaded?.operatorRun && ['awaiting_operator', 'approved'].includes(loaded.operatorRun.status)
   )
-  const { releases, releaseId, selectRelease, preparing, sourceError, prepare } = useEditorSources({
-    draftId,
-    savedReleaseId:
-      loaded?.draft.id === draftId
-        ? loaded.operatorRun &&
-          ['awaiting_operator', 'approved'].includes(loaded.operatorRun.status)
-          ? loaded.operatorRun.catalogReleaseId
-          : loaded.draft.validations.find(
-              (validation) => validation.status === 'valid' && validation.catalogReleaseId
-            )?.catalogReleaseId
-        : undefined,
-    canPreview,
-    canPrepare: canPrepare && !runBound,
+  const storeScope = JSON.stringify([draftId, accountName, role, permissions])
+  const [storeResult, setStoreResult] = useState<{ scope: string; data: EditorStore } | null>(null)
+  const store = canPreview && storeResult?.scope === storeScope ? storeResult.data : undefined
+  const resources = store?.resources ?? []
+  const [storeRefresh, setStoreRefresh] = useState(0)
+  const refreshStore = useCallback(() => {
+    setStoreResult(null)
+    setStoreRefresh((value) => value + 1)
+  }, [setStoreResult, setStoreRefresh])
+  useListRefreshChannel({
+    ...storeIdentityRefreshChannel,
+    onRefresh:
+      canPreview && hasPermission(role, 'identity.read', permissions) ? refreshStore : undefined,
   })
+  const [publishing, setPublishing] = useState(false)
+  const publishScope = JSON.stringify([storeScope, loaded?.draft.version])
+  const publication = usePublicationStatus(
+    draftId,
+    publishScope,
+    principalKind === 'human' && loaded?.draft.id === draftId
+  )
+  const [requestedScope, setRequestedScope] = useState('')
+  const [formalScope, setFormalScope] = useState('')
+  const openDrawer = (next: 'publish' | 'manage') => {
+    if (next === 'publish') {
+      setFormalScope(storeScope)
+      if (!session?.dirty) setRequestedScope(publishScope)
+      if (principalKind === 'human') void publication.refresh()
+    }
+    setDrawer(next)
+  }
+  const { releases, releaseId, sourcesLoaded, preparing, sourceError, prepare, retry } =
+    useEditorSources({
+      draftId,
+      savedReleaseId:
+        loaded?.draft.id === draftId
+          ? loaded.operatorRun &&
+            ['awaiting_operator', 'approved'].includes(loaded.operatorRun.status)
+            ? loaded.operatorRun.catalogReleaseId
+            : loaded.draft.validations.find(
+                (validation) => validation.status === 'valid' && validation.catalogReleaseId
+              )?.catalogReleaseId
+          : undefined,
+      canPreview:
+        canPreview &&
+        (formalScope === storeScope ||
+          Boolean(
+            loaded?.draft.id === draftId &&
+            loaded.draft.validations.some(
+              (item) => item.draftVersion === loaded.draft.version && item.catalogReleaseId
+            )
+          )),
+      canPrepare: canPrepare && !runBound,
+    })
   const dirty = Boolean(session?.dirty)
   const blocker = useBlocker(dirty)
   useEffect(() => {
@@ -123,7 +182,8 @@ export const VisualThemeEditorPage = () => {
     return () => window.removeEventListener('beforeunload', prevent)
   }, [])
   const load = useCallback(async () => {
-    const request = ++generation.current
+    const request = Symbol()
+    generation.current = request
     setLoading(true)
     setError(null)
     try {
@@ -136,8 +196,13 @@ export const VisualThemeEditorPage = () => {
       if (!preset) throw new Error('The saved theme preset is unavailable.')
       const session = new EditorSession(result.draft, preset.templates)
       setLoaded({ ...result, session, operatorRun })
+      setExpandedSections(undefined)
       setTemplateId(preset.templates[0]!.id)
-      setSelection(preset.templates[0]!.sections[0]?.id ?? '')
+      setSelection('')
+      setTab('sections')
+      setPagePickerOpen(false)
+      setMode('inspect')
+      setDrawer(null)
       setPath('/')
       setConflict(false)
     } catch (cause) {
@@ -146,45 +211,15 @@ export const VisualThemeEditorPage = () => {
       if (request === generation.current) setLoading(false)
     }
   }, [draftId])
-  const loadRef = useRef(load)
-  useLayoutEffect(() => {
-    loadRef.current = load
-  })
   useEffect(() => {
-    const timer = window.setTimeout(() => void loadRef.current(), 0)
+    const timer = window.setTimeout(() => void load(), 0)
     return () => {
       clearTimeout(timer)
-      generation.current++
+      generation.current = null
     }
-  }, [draftId])
+  }, [load])
   const template = session?.document.templates.find(({ id }) => id === templateId)
   const selectedRelease = releases.find(({ id }) => id === releaseId)
-  const resources = useMemo(
-    () =>
-      selectedRelease
-        ? [
-            ...selectedRelease.products.map((product) => ({
-              id: product.id,
-              kind: 'product' as const,
-              label: product.name,
-              path: `/products/${product.slug}`,
-            })),
-            ...selectedRelease.collections.map((collection) => ({
-              id: collection.id,
-              kind: 'collection' as const,
-              label: collection.name,
-              path: `/collections/${collection.slug}`,
-            })),
-            ...(selectedRelease.destinations ?? []).map((item) => ({
-              id: item.id,
-              kind: item.kind,
-              label: item.name,
-              path: item.path,
-            })),
-          ]
-        : [],
-    [selectedRelease]
-  )
   const invalid =
     loaded && session
       ? themePackageSchema.safeParse({
@@ -208,44 +243,6 @@ export const VisualThemeEditorPage = () => {
       )
     }
   }
-  const connectSources = (release: StorefrontCatalogRelease) =>
-    change((session) =>
-      session.change((doc) => {
-        doc.bindings = doc.bindings.filter(({ kind }) => kind !== 'fixture')
-        for (const template of doc.templates)
-          for (const section of template.sections) {
-            const definition = loaded?.package.manifest.componentRegistry.sections.find(
-              ({ type }) => type === section.type
-            )
-            for (const setting of definition?.settings ?? []) {
-              if (
-                !setting.required ||
-                !['product-reference', 'collection-reference'].includes(setting.kind) ||
-                doc.bindings.some(
-                  (binding) =>
-                    binding.kind === 'catalog' &&
-                    binding.instanceId === section.id &&
-                    binding.settingId === setting.id
-                )
-              )
-                continue
-              const kind = setting.kind === 'product-reference' ? 'product' : 'collection'
-              const resource = (kind === 'product' ? release.products : release.collections)[0]
-              if (!resource)
-                throw new Error(
-                  currentT('Publish a collection and its products before connecting this design.')
-                )
-              doc.bindings.push({
-                id: `binding-${crypto.randomUUID()}`,
-                kind: 'catalog',
-                instanceId: section.id,
-                settingId: setting.id,
-                reference: { kind, id: resource.id },
-              })
-            }
-          }
-      })
-    )
   const save = async () => {
     if (
       !loaded ||
@@ -284,95 +281,291 @@ export const VisualThemeEditorPage = () => {
       setSaving(false)
     }
   }
+  const previewPageType = (path: string) => {
+    if (path === '/') return 'home'
+    if (path.startsWith('/cart')) return 'cart'
+    if (path.startsWith('/checkout')) return 'checkout'
+    const kind = resources.find((resource) => resource.path === path)?.kind
+    if (kind === 'product' || path === '/product' || path.startsWith('/products/')) return 'product'
+    if (
+      kind === 'collection' ||
+      path === '/collections' ||
+      path.startsWith('/shop') ||
+      path.startsWith('/search')
+    )
+      return 'collection'
+    return 'content'
+  }
+  const pageResources = (pageType: string) =>
+    resources.filter(
+      ({ kind }) =>
+        kind === pageType || (pageType === 'content' && (kind === 'page' || kind === 'article'))
+    )
   const chooseTemplate = (id: string) => {
-    const template = session?.document.templates.find((template) => template.id === id)
-    if (!template) return
-    const resource = resources.find(
-      (resource) =>
-        resource.kind === template.pageType ||
-        (template.pageType === 'content' && ['page', 'article', 'policy'].includes(resource.kind))
-    )
+    const next = session?.document.templates.find((item) => item.id === id)
+    if (!next) return
+    const objects = pageResources(next.pageType)
+    setExpandedSections(undefined)
     setTemplateId(id)
-    setSelection(template.sections[0]?.id ?? '')
+    setSelection('')
     setPath(
-      template.pageType === 'home'
-        ? '/'
-        : (resource?.path ??
-            (template.pageType === 'collection' ? '/shop' : `/${template.pageType}`))
+      objects[0]?.path ??
+        (next.pageType === 'home'
+          ? '/'
+          : next.pageType === 'collection'
+            ? '/shop'
+            : `/${next.pageType}`)
     )
+    if (!canPreview || !objects.length) setPagePickerOpen(false)
   }
-  const drop: NonNullable<TreeProps['onDrop']> = (info) => {
-    if (!info.dropToGap) return
-    const source = String(info.dragNode.key),
-      target = String(info.node.key)
-    change((session) =>
-      session.change((doc) => {
-        const template = doc.templates.find(({ id }) => id === templateId)!
-        const parent = template.sections.find((section) =>
-          section.blocks.some(({ id }) => id === source)
-        )
-        const items = parent ? parent.blocks : template.sections
-        const from = items.findIndex(({ id }) => id === source),
-          to = items.findIndex(({ id }) => id === target)
-        if (from < 0 || to < 0 || from === to) return
-        const item = items.splice(from, 1)[0]!
-        const after = info.dropPosition - Number(info.node.pos.split('-').at(-1)) > 0
-        items.splice(items.findIndex(({ id }) => id === target) + (after ? 1 : 0), 0, item as never)
-      })
+  const shortcut = (event: KeyboardEvent) => {
+    if (
+      !(event.ctrlKey || event.metaKey) ||
+      event.altKey ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      !session ||
+      loading ||
+      loaded?.draft.id !== draftId ||
+      drawer ||
+      blocker.state === 'blocked'
     )
+      return
+    const target = event.target as HTMLElement | null
+    if (target?.closest?.('[role="dialog"]')) return
+    const key = event.key.toLowerCase()
+    if (key === 's' && !event.shiftKey) {
+      event.preventDefault()
+      if (!event.repeat) void save()
+    } else if (canWrite && (key === 'z' || (key === 'y' && !event.shiftKey))) {
+      if (target?.closest?.('input, textarea, [contenteditable="true"]')) return
+      event.preventDefault()
+      if (key === 'y' || event.shiftKey) change((session) => session.redo())
+      else change((session) => session.undo())
+    }
   }
-  if (loading || (loaded !== null && loaded.draft.id !== draftId && !error))
+  const shortcutRef = useRef(shortcut)
+  useLayoutEffect(() => {
+    shortcutRef.current = shortcut
+  })
+  useEffect(() => {
+    const handleKey = (event: KeyboardEvent) => shortcutRef.current(event)
+    window.addEventListener('keydown', handleKey)
+    return () => window.removeEventListener('keydown', handleKey)
+  }, [])
+  const selectedSection = template?.sections.find(
+    (section) => section.id === selection || section.blocks.some(({ id }) => id === selection)
+  )
+  const inspecting =
+    !loading &&
+    loaded?.draft.id === draftId &&
+    Boolean(template && (selectedSection || selection === '__header'))
+  const back = (
+    <h1>
+      <Tooltip
+        title={inspecting ? undefined : t('Back to theme library')}
+        trigger={['hover', 'focus']}
+      >
+        <Button
+          className="theme-editor-back"
+          type="text"
+          icon={<ArrowLeftOutlined aria-hidden />}
+          onClick={() => {
+            if (inspecting) {
+              setSelection('')
+            } else {
+              navigate(`/storefront/themes${guideSearch}`)
+            }
+          }}
+        >
+          {t(inspecting ? 'Back to section list' : 'Storefront design')}
+        </Button>
+      </Tooltip>
+    </h1>
+  )
+  if (loading || !loaded || loaded.draft.id !== draftId || !session || !template)
     return (
-      <CustomPageRecipe title={t('Store design')}>
-        <Spin />
-      </CustomPageRecipe>
-    )
-  if (!loaded || loaded.draft.id !== draftId || !session || !template)
-    return (
-      <CustomPageRecipe title={t('Store design')}>
-        <Alert
-          type="error"
-          title={t('The design could not be loaded.')}
-          description={localizeThemeError(error, t)}
-          action={<Button onClick={() => void load()}>{t('Retry')}</Button>}
-        />
-      </CustomPageRecipe>
+      <div className="theme-editor-page">
+        <header className="theme-editor-topbar">
+          <div className="theme-editor-name">{back}</div>
+        </header>
+        <main className="theme-editor-load">
+          {loading || !error ? (
+            <Spin />
+          ) : (
+            <Alert
+              type="error"
+              title={t('The design could not be loaded.')}
+              description={localizeThemeError(error, t)}
+              action={<Button onClick={() => void load()}>{t('Retry')}</Button>}
+            />
+          )}
+        </main>
+      </div>
     )
   const issues = invalid && !invalid.success ? invalid.error.issues : []
-  const requiresSourceConnection =
-    session.document.bindings.some(({ kind }) => kind === 'fixture') ||
-    session.document.templates.some((template) =>
-      template.sections.some((section) =>
-        loaded.package.manifest.componentRegistry.sections
-          .find(({ type }) => type === section.type)
-          ?.settings.some(
-            (setting) =>
-              setting.required &&
-              ['product-reference', 'collection-reference'].includes(setting.kind) &&
-              !session.document.bindings.some(
-                (binding) =>
-                  binding.kind === 'catalog' &&
-                  binding.instanceId === section.id &&
-                  binding.settingId === setting.id
-              )
-          )
+  const previewOptions = pageResources(template.pageType).map(({ label, path }) => ({
+    label,
+    value: path,
+  }))
+  if (template.pageType === 'collection' && previewOptions.length)
+    previewOptions.unshift({ label: t('Shop'), value: '/shop' })
+  const objectName = previewOptions.find((option) => option.value === path)?.label
+  const pageName = [t(editorPageLabels[template.pageType]), objectName].filter(Boolean).join(' · ')
+  const expanded = expandedSections ?? template.sections.slice(0, 1).map((item) => item.id)
+  const inspect = (
+    id: string,
+    origin: 'sections' | 'preview',
+    page = session.document.templates.find((item) => item.id === templateId) ?? template
+  ) => {
+    setPagePickerOpen(false)
+    setMode('inspect')
+    setTab('sections')
+    const group = page.sections.find((item) => item.id === id && isContentGroup(item.type))
+    const keys =
+      page.id === template.id ? expanded : page.sections.slice(0, 1).map((item) => item.id)
+    if (group) {
+      setSelection('')
+      setExpandedSections(
+        origin === 'sections' && keys.includes(id)
+          ? keys.filter((key) => key !== id)
+          : [...new Set([...keys, id])]
       )
-    )
+    } else {
+      const parent = page.sections.find((item) => item.blocks.some((block) => block.id === id))
+      if (parent && !keys.includes(parent.id)) setExpandedSections([...keys, parent.id])
+      setSelection(id)
+    }
+  }
+  const findIssueTarget = (path: string) => {
+    for (const page of session.document.templates) {
+      const instance = page.sections
+        .flatMap((section) => [section, ...section.blocks])
+        .find(({ id }) => path === id || path.startsWith(id + '.'))
+      if (instance) return { page, instance }
+    }
+  }
   return (
-    <CustomPageRecipe
-      className="theme-editor-page"
-      title={
-        <Space>
-          <Button
-            aria-label={t('Back')}
-            icon={<ArrowLeftOutlined aria-hidden />}
-            onClick={() => navigate(`/storefront/themes${guideSearch}`)}
+    <div className="theme-editor-page">
+      <header className="theme-editor-topbar">
+        <div className="theme-editor-name">
+          {back}
+          {!canWrite && <Tag>{t('Read only')}</Tag>}
+          {(dirty ||
+            publishing ||
+            (publication.context &&
+              !publication.error &&
+              ['none', 'verified'].includes(publication.context.active.verification))) && (
+            <Tag color={!dirty && !publishing && publication.online ? 'success' : undefined}>
+              {t(
+                dirty
+                  ? 'Unsaved'
+                  : publishing
+                    ? 'Publishing'
+                    : publication.online
+                      ? 'Published'
+                      : 'Saved, unpublished'
+              )}
+            </Tag>
+          )}
+        </div>
+        <div className="theme-editor-view-controls">
+          <Popover
+            trigger="click"
+            placement="bottom"
+            open={pagePickerOpen}
+            onOpenChange={setPagePickerOpen}
+            content={
+              <div className="theme-editor-page-picker">
+                <label htmlFor="editor-page-template">{t('Page template')}</label>
+                <Select
+                  id="editor-page-template"
+                  value={templateId}
+                  options={session.document.templates.map((item) => ({
+                    label: t(editorPageLabels[item.pageType]),
+                    value: item.id,
+                  }))}
+                  onChange={chooseTemplate}
+                />
+                {canPreview && previewOptions.length > 0 && (
+                  <>
+                    <label htmlFor="editor-preview-object">{t('Preview object')}</label>
+                    <Select
+                      id="editor-preview-object"
+                      value={objectName ? path : undefined}
+                      placeholder={t('Choose a preview object')}
+                      showSearch={{ optionFilterProp: 'label' }}
+                      options={previewOptions}
+                      onSelect={(next) => {
+                        setPath(next)
+                        setSelection('')
+                        setPagePickerOpen(false)
+                      }}
+                    />
+                  </>
+                )}
+              </div>
+            }
+          >
+            <Button
+              className="theme-editor-page-trigger"
+              aria-expanded={pagePickerOpen}
+              title={pageName}
+            >
+              <span>{pageName}</span>
+              <DownOutlined aria-hidden />
+            </Button>
+          </Popover>
+          {canPreview && (
+            <Segmented<typeof mode>
+              aria-label={t('Preview mode')}
+              value={mode}
+              options={[
+                { value: 'inspect', label: t(canWrite ? 'Edit content' : 'Inspect') },
+                { value: 'browse', label: t('Browse store') },
+              ]}
+              onChange={(next) => {
+                setMode(next)
+                setSelection('')
+              }}
+            />
+          )}
+          <Segmented
+            aria-label={t('Preview device')}
+            value={device}
+            onChange={setDevice}
+            options={[
+              {
+                value: 'desktop',
+                label: (
+                  <span title={t('Desktop')}>
+                    <DesktopOutlined aria-hidden />
+                    <span className="sr-only">{t('Desktop')}</span>
+                  </span>
+                ),
+              },
+              {
+                value: 'tablet',
+                label: (
+                  <span title={t('Tablet')}>
+                    <TabletOutlined aria-hidden />
+                    <span className="sr-only">{t('Tablet')}</span>
+                  </span>
+                ),
+              },
+              {
+                value: 'mobile',
+                label: (
+                  <span title={t('Mobile')}>
+                    <MobileOutlined aria-hidden />
+                    <span className="sr-only">{t('Mobile')}</span>
+                  </span>
+                ),
+              },
+            ]}
           />
-          {loaded.draft.name ?? t('Store design')}
-        </Space>
-      }
-      extra={
-        <Space wrap>
+        </div>
+        <div className="theme-editor-actions">
           <Button
             icon={<UndoOutlined aria-hidden />}
             disabled={!canWrite || !session.canUndo}
@@ -388,65 +581,172 @@ export const VisualThemeEditorPage = () => {
             {t('Redo')}
           </Button>
           <Button
-            type="primary"
-            icon={<SaveOutlined aria-hidden />}
+            aria-label={t('Save design')}
             loading={saving}
             disabled={!canWrite || !dirty || conflict || issues.length > 0}
             onClick={() => void save()}
           >
-            {t('Save design')}
+            {t('Save')}
           </Button>
-        </Space>
-      }
-    >
-      {loaded.operatorRun ? (
-        <Alert
-          type="info"
-          title={t('Design is bound to an operator run.')}
-          description={`${loaded.operatorRun.status} · ${loaded.operatorRun.runId} · ${loaded.operatorRun.expiresAt}`}
-        />
-      ) : null}
-      <EditorUpgradePanel
-        draft={loaded.draft}
-        targets={loaded.upgradeTargets ?? []}
-        releaseId={releaseId}
-        disabled={!canManage || dirty || saving}
-        canApprove={hasPermission(role, 'themes.approve', permissions)}
-        onCreated={(draft) => {
-          if (!session.dirty) navigate(`/storefront/themes/${draft.id}${guideSearch}`)
-          else
-            void message.success(
-              <Link to={`/storefront/themes/${draft.id}`} target="_blank" rel="noopener">
-                {t('Open upgraded draft')}
-              </Link>
-            )
+          <Button type="primary" onClick={() => openDrawer('publish')}>
+            {t(
+              hasPermission(role, 'themes.publish', permissions) ? 'Publish' : 'Review and publish'
+            )}
+          </Button>
+          <Tooltip title={t('Design options')}>
+            <Button
+              type="text"
+              aria-label={t('Design options')}
+              icon={<EllipsisOutlined aria-hidden />}
+              onClick={() => openDrawer('manage')}
+            />
+          </Tooltip>
+        </div>
+      </header>
+      <Drawer
+        title={
+          loaded.draft.name
+            ? t('Design options · {name}', { name: loaded.draft.name })
+            : t('Design options')
+        }
+        open={drawer === 'manage'}
+        onClose={() => setDrawer(null)}
+        size={720}
+      >
+        <div className="space-y-4">
+          {principalKind === 'human' && (
+            <Button
+              onClick={() => {
+                setDrawer('history')
+                void publication.refresh()
+              }}
+            >
+              {t('Version history')}
+            </Button>
+          )}
+          {canManage ? (
+            <DraftLibraryActions
+              draft={loaded.draft}
+              dirty={dirty}
+              disabled={saving}
+              saveFirst={save}
+              onUpdated={async (kind) => {
+                if (kind === 'remove') {
+                  session.discardDirtyMarker()
+                  navigate(`/storefront/themes${guideSearch}`)
+                  return
+                }
+                if (kind === 'copy') return
+                try {
+                  const draft = await fetchStorefrontExperienceDraft(loaded.draft.id)
+                  if (current.current?.session === session) {
+                    session.acknowledgeMetadata(draft.version)
+                    setLoaded({ ...loaded, draft })
+                  }
+                } catch (cause) {
+                  setError(cause)
+                }
+              }}
+            />
+          ) : null}
+          <Space wrap>
+            <Link to="/catalog/products" target="_blank" rel="noopener">
+              {t('Manage products')}
+            </Link>
+            <Link to="/content/pages" target="_blank" rel="noopener">
+              {t('Manage content')}
+            </Link>
+            <Link to="/storefront/navigation" target="_blank" rel="noopener">
+              {t('Manage navigation')}
+            </Link>
+          </Space>
+        </div>
+      </Drawer>
+      <VersionHistory
+        key={storeScope}
+        open={drawer === 'history'}
+        onClose={() => setDrawer(null)}
+        status={publication}
+        canRestore={
+          principalKind === 'human' &&
+          hasPermission(role, 'themes.publish', permissions) &&
+          !dirty &&
+          !saving
+        }
+        onSubmitted={(item) => {
+          publication.track(item.id)
+          void message.info(t('Version restoration submitted'))
         }}
       />
-      {canManage ? (
-        <DraftLibraryActions
-          draft={loaded.draft}
-          dirty={dirty}
-          disabled={saving}
-          saveFirst={save}
-          onUpdated={async (kind) => {
-            if (kind === 'remove') {
-              session.discardDirtyMarker()
-              navigate(`/storefront/themes${guideSearch}`)
-              return
-            }
-            if (kind === 'copy') return
-            try {
-              const draft = await fetchStorefrontExperienceDraft(loaded.draft.id)
-              if (current.current?.session === session) {
-                session.acknowledgeMetadata(draft.version)
-                setLoaded({ ...loaded, draft })
+      <EditorReviewPanel
+        key={JSON.stringify([storeScope, loaded.draft.version, releaseId])}
+        open={drawer === 'publish'}
+        requested={requestedScope === publishScope}
+        onClose={() => {
+          if (!dirty) setRequestedScope(publishScope)
+          setDrawer(null)
+        }}
+        draft={loaded.draft}
+        releaseId={releaseId}
+        dirty={dirty || saving}
+        canWrite={canWrite}
+        canPreview={canPreview}
+        canSave={canWrite && !saving && !conflict && !issues.length}
+        saveError={error ? localizeThemeError(error, t) : undefined}
+        save={save}
+        publication={publication}
+        onWorking={setPublishing}
+        sourcesLoaded={sourcesLoaded}
+        sourceError={sourceError}
+        retrySource={retry}
+        sourceReady={Boolean(selectedRelease) && !preparing && !sourceError}
+        onPrepare={canPrepare && !runBound ? prepare : undefined}
+        sampleWarning={
+          canWrite &&
+          session.document.bindings.some(({ kind }) => kind === 'fixture') && (
+            <Alert
+              type="warning"
+              title={t('Remove sample content before publishing this draft.')}
+              action={
+                <Button
+                  onClick={() => {
+                    change((session) =>
+                      session.change((doc) => {
+                        doc.bindings = doc.bindings.filter(({ kind }) => kind !== 'fixture')
+                      })
+                    )
+                    setDrawer(null)
+                  }}
+                >
+                  {t('Remove sample content')}
+                </Button>
               }
-            } catch (cause) {
-              setError(cause)
-            }
-          }}
-        />
-      ) : null}
+            />
+          )
+        }
+        missingReferenceLabel={(path) => {
+          const target = findIssueTarget(path)
+          if (!target) return
+          const { instance } = target
+          const registry = loaded.package.manifest.componentRegistry
+          const definition = [...registry.sections, ...registry.blocks].find(
+            ({ type }) => type === instance.type
+          )
+          const field = definition?.settings.find(({ id }) => path === instance.id + '.' + id)
+          if (!field?.label) return
+          return t('Choose {field} for {section}', {
+            field: t(field.label),
+            section: instance.editorName ?? t(editorInstanceName(instance)),
+          })
+        }}
+        onSelect={(path) => {
+          const target = findIssueTarget(path)
+          if (!target) return
+          setDrawer(null)
+          chooseTemplate(target.page.id)
+          inspect(target.instance.id, 'sections', target.page)
+        }}
+      />
       {error ? (
         <Alert
           type="error"
@@ -479,11 +779,11 @@ export const VisualThemeEditorPage = () => {
                         )
                         if (session.revision === captured.revision) {
                           session.discardDirtyMarker(captured.document)
-                          navigate(`/storefront/themes/${successor.id}${guideSearch}`)
+                          navigate(`/storefront/editor/${successor.id}${guideSearch}`)
                         } else
                           void message.success(
                             <Link
-                              to={`/storefront/themes/${successor.id}`}
+                              to={`/storefront/editor/${successor.id}`}
                               target="_blank"
                               rel="noopener"
                             >
@@ -515,275 +815,146 @@ export const VisualThemeEditorPage = () => {
           description={issues.map((issue) => issue.message).join(' ')}
         />
       ) : null}
-      <Card size="small" className="theme-editor-toolbar">
-        <Space wrap>
-          <Select
-            aria-label={t('Page template')}
-            value={templateId}
-            options={session.document.templates.map((template) => ({
-              label: t(editorPageLabels[template.pageType]),
-              value: template.id,
-            }))}
-            onChange={chooseTemplate}
-          />
-          <Select
-            aria-label={t('Preview resource')}
-            className="min-w-48"
-            value={path}
-            options={[
-              { label: t('Home'), value: '/' },
-              { label: t('Shop'), value: '/shop' },
-              { label: t('Cart'), value: '/cart' },
-              { label: t('Checkout'), value: '/checkout' },
-              ...resources.map((resource) => ({ label: resource.label, value: resource.path })),
-            ]}
-            onChange={(next) => {
-              const resource = resources.find((resource) => resource.path === next)
-              const pageType =
-                next === '/'
-                  ? 'home'
-                  : next === '/shop'
-                    ? 'collection'
-                    : next === '/cart'
-                      ? 'cart'
-                      : next === '/checkout'
-                        ? 'checkout'
-                        : resource?.kind === 'product'
-                          ? 'product'
-                          : resource?.kind === 'collection'
-                            ? 'collection'
-                            : 'content'
-              const target = session.document.templates.find(
-                ({ pageType: type }) => type === pageType
-              )
-              if (target) {
-                setTemplateId(target.id)
-                setPath(next)
-                setSelection(target.sections[0]?.id ?? '')
-              }
-            }}
-          />
-          <Select
-            aria-label={t('Preview device')}
-            value={device}
-            options={[
-              { label: t('Desktop'), value: 'desktop' },
-              { label: t('Mobile'), value: 'mobile' },
-            ]}
-            onChange={setDevice}
-          />
-          <Select
-            aria-label={t('Preview mode')}
-            value={mode}
-            options={[
-              { label: t('Inspect'), value: 'inspect' },
-              { label: t('Browse'), value: 'browse' },
-            ]}
-            onChange={setMode}
-          />
-          {canPreview ? (
-            <Select
-              aria-label={t('Published sources')}
-              placeholder={t('Published sources')}
-              value={releaseId || undefined}
-              disabled={runBound}
-              className="min-w-48"
-              options={releases.map((release, index) => ({
-                label: `${release.status === 'private-preview' ? t('Prepared preview sources') : t('Published sources')} · ${index + 1}`,
-                value: release.id,
-              }))}
-              onChange={selectRelease}
-            />
-          ) : null}
-          {canWrite && canPreview && requiresSourceConnection ? (
-            <Button
-              disabled={!selectedRelease}
-              onClick={() => {
-                if (selectedRelease) connectSources(selectedRelease)
-              }}
-            >
-              {t('Connect published resources')}
-            </Button>
-          ) : null}
-          {canPrepare && !runBound ? (
-            <Button loading={preparing} onClick={() => void prepare()}>
-              {t('Refresh preview sources')}
-            </Button>
-          ) : null}
-        </Space>
-      </Card>
-      {sourceError ? (
-        <Alert
-          type="warning"
-          title={t('Preview sources are unavailable.')}
-          description={sourceError}
-          action={
-            <Button onClick={() => void prepare()} disabled={!canPrepare || runBound}>
-              {t('Retry')}
-            </Button>
-          }
-        />
-      ) : null}
       <div className="theme-editor-workspace">
-        <aside className="theme-editor-structure">
-          <Card title={t('Structure')} size="small">
-            <Tree
-              selectedKeys={[selection]}
-              defaultExpandAll
-              blockNode
-              draggable={canWrite}
-              allowDrop={({ dragNode, dropNode, dropPosition }) =>
-                dropPosition !== 0 &&
-                template.sections.some(
-                  (section) =>
-                    (section.id === dragNode.key &&
-                      template.sections.some(({ id }) => id === dropNode.key)) ||
-                    (section.blocks.some(({ id }) => id === dragNode.key) &&
-                      section.blocks.some(({ id }) => id === dropNode.key))
-                )
-              }
-              onDrop={drop}
-              treeData={template.sections.map((section) => ({
-                key: section.id,
-                title: `${section.visible ? '' : '○ '}${t(editorRegionName(section.type))}`,
-                children: section.blocks.map((block) => ({
-                  key: block.id,
-                  title: String(
-                    block.settings.title ?? block.settings.label ?? t(editorRegionName(block.type))
+        {inspecting ? (
+          <WorkspaceInspector
+            key={selection}
+            session={session}
+            themePackage={loaded.package}
+            template={template}
+            templateId={templateId}
+            selectedSection={selectedSection}
+            previewPath={path}
+            onLibraryImageChange={refreshStore}
+            selection={selection}
+            canWrite={canWrite}
+            storeLoaded={Boolean(store)}
+            showStoreDetailsLink={
+              store?.hasStoreIdentity === false &&
+              hasPermission(role, 'identity.read', permissions) &&
+              hasPermission(role, 'identity.write', permissions)
+            }
+            menus={store?.menus}
+            resources={resources}
+            issues={issues}
+            change={change}
+          />
+        ) : (
+          <aside className="theme-editor-structure">
+            <Tabs
+              activeKey={tab}
+              onChange={setTab}
+              items={[
+                {
+                  key: 'sections',
+                  label: t('Sections'),
+                  children: (
+                    <>
+                      <SectionTree
+                        template={template}
+                        themePackage={loaded.package}
+                        session={session}
+                        canWrite={canWrite}
+                        expandedKeys={expanded}
+                        onExpand={setExpandedSections}
+                        onInspect={(id) => inspect(id, 'sections')}
+                        change={change}
+                      />
+                      <Space orientation="vertical" className="mt-3 w-full">
+                        <Button
+                          block
+                          onClick={() => {
+                            inspect('__header', 'sections')
+                          }}
+                        >
+                          {t('Header and footer')}
+                        </Button>
+                        {canWrite && session.schemaVersion >= 4 && (
+                          <SectionPicker
+                            template={template}
+                            registry={loaded.package.manifest.componentRegistry}
+                            preset={session.preset}
+                            onAdd={(source) =>
+                              change((session) => {
+                                const id = newId()
+                                session.change((doc) => {
+                                  const section = structuredClone(source)
+                                  section.id = id
+                                  section.required = false
+                                  section.visible = true
+                                  section.blocks = section.blocks.map((block) => ({
+                                    ...block,
+                                    id: newId(),
+                                  }))
+                                  doc.templates
+                                    .find((page) => page.id === templateId)!
+                                    .sections.push(section)
+                                })
+                                inspect(id, 'sections')
+                              })
+                            }
+                          />
+                        )}
+                      </Space>
+                    </>
                   ),
-                })),
-              }))}
-              onSelect={(keys) => {
-                if (keys[0]) {
-                  setSelection(String(keys[0]))
-                  setPanel('structure')
-                }
-              }}
+                },
+                {
+                  key: 'styles',
+                  label: t('Theme styles'),
+                  children: (
+                    <ThemeStyleSettings
+                      session={session}
+                      template={template}
+                      canWrite={canWrite}
+                      change={change}
+                    />
+                  ),
+                },
+              ]}
             />
-            <Space orientation="vertical" className="mt-3 w-full">
-              <Button
-                block
-                onClick={() => {
-                  setSelection('__styles')
-                  setPanel('structure')
-                }}
-              >
-                {t('Theme styles')}
-              </Button>
-              <Button
-                block
-                onClick={() => {
-                  setSelection('__header')
-                  setPanel('structure')
-                }}
-              >
-                {t('Header and footer')}
-              </Button>
-              <Select
-                aria-label={t('Add section')}
-                placeholder={t('Add section')}
-                className="w-full"
-                value={undefined}
-                disabled={!canWrite || session.schemaVersion < 4}
-                options={loaded.package.manifest.componentRegistry.sections
-                  .filter(
-                    (definition) =>
-                      definition.authoring?.pageTypes.includes(template.pageType) &&
-                      template.sections.filter(({ type }) => type === definition.type).length <
-                        definition.authoring.maxInstances
-                  )
-                  .map((definition) => ({
-                    label: t(editorRegionName(definition.type)),
-                    value: definition.type,
-                  }))}
-                onChange={(type) =>
-                  change((session) => {
-                    const source = session.preset
-                      .flatMap((template) => template.sections)
-                      .find((section) => section.type === type)
-                    if (!source) return
-                    const id = newId()
-                    session.change((doc) => {
-                      const section = structuredClone(source)
-                      section.id = id
-                      section.required = false
-                      section.blocks = section.blocks.map((block) => ({ ...block, id: newId() }))
-                      doc.templates.find(({ id }) => id === templateId)!.sections.push(section)
-                    })
-                    setSelection(id)
-                  })
-                }
-              />
-            </Space>
-          </Card>
-        </aside>
+          </aside>
+        )}
         <main className="theme-editor-preview">
           {canPreview ? (
             <EditorPreviewPane
+              key={`${storeScope}:${locale}:${canWrite}:${storeRefresh}`}
               draftId={draftId}
-              releaseId={releaseId}
+              editable={canWrite}
+              onStore={(data) => setStoreResult(data ? { scope: storeScope, data } : null)}
               revision={session.revision}
               document={session.document}
               templateId={templateId}
               selectedId={selection === '__header' ? 'shared-header' : selection}
               path={path}
               mode={mode}
-              width={device === 'mobile' ? 390 : '100%'}
+              width={device === 'mobile' ? 390 : device === 'tablet' ? 768 : '100%'}
+              onShortcut={shortcut}
               onSelect={(id) => {
-                setSelection(id === 'shared-header' || id === 'shared-footer' ? '__header' : id)
-                setPanel('structure')
+                inspect(
+                  id === 'shared-header' || id === 'shared-footer' ? '__header' : id,
+                  'preview'
+                )
               }}
               onNavigate={(next) => {
+                setPagePickerOpen(false)
                 setPath(next)
-                const resource = resources.find((resource) => resource.path === next)
-                const pageType =
-                  next === '/'
-                    ? 'home'
-                    : resource?.kind === 'product'
-                      ? 'product'
-                      : resource?.kind === 'collection' || next.startsWith('/shop')
-                        ? 'collection'
-                        : next.startsWith('/cart')
-                          ? 'cart'
-                          : next.startsWith('/checkout')
-                            ? 'checkout'
-                            : next.startsWith('/search')
-                              ? 'collection'
-                              : 'content'
+                const pageType = previewPageType(next)
                 const target = session.document.templates.find(
                   ({ pageType: type }) => type === pageType
                 )
-                if (target) setTemplateId(target.id)
+                if (target && templateId !== target.id) {
+                  setExpandedSections(undefined)
+                  setTemplateId(target.id)
+                  setSelection('')
+                }
               }}
             />
           ) : (
-            <Alert
-              type="info"
-              title={t('Your role cannot open a store preview.')}
-            />
+            <Alert type="info" title={t('Your role cannot open a store preview.')} />
           )}
         </main>
-        <WorkspaceInspector
-          session={session}
-          themePackage={loaded.package}
-          draft={loaded.draft}
-          template={template}
-          templateId={templateId}
-          selection={selection}
-          setSelection={setSelection}
-          panel={panel}
-          setPanel={setPanel}
-          canWrite={canWrite}
-          dirty={dirty}
-          saving={saving}
-          sourceReady={!requiresSourceConnection && Boolean(selectedRelease)}
-          releaseId={releaseId}
-          menus={selectedRelease?.menus}
-          resources={resources}
-          issues={issues}
-          change={change}
-        />
       </div>
-    </CustomPageRecipe>
+    </div>
   )
 }

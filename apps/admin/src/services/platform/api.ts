@@ -58,6 +58,10 @@ export type StoreIdentityView = StoreIdentity & { inclusion?: ReleaseInclusion }
 export type PolicyAuthorityView = PolicyAuthority & { inclusion?: ReleaseInclusion }
 
 export const STORE_IDENTITY_UPDATED = 'shoppp:store-identity-updated'
+export const storeIdentityRefreshChannel = {
+  channelName: 'store-identity',
+  eventType: STORE_IDENTITY_UPDATED,
+}
 
 export const fetchStoreIdentity = async (): Promise<StoreIdentityView | null> => {
   const response = await apiClient.get<{ data: StoreIdentityView | null }>(

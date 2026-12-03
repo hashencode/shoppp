@@ -277,6 +277,15 @@ export const storeIdentityMedia = sqliteTable("store_identity_media", {
   createdAt: text("created_at").notNull(),
 });
 
+export const themeMedia = sqliteTable("theme_media", {
+  id: text("id").primaryKey(),
+  r2Key: text("r2_key").notNull().unique(),
+  altText: text("alt_text").notNull(),
+  width: integer("width").notNull(),
+  height: integer("height").notNull(),
+  createdAt: text("created_at").notNull(),
+});
+
 export const storeIdentityLogoAssets = sqliteTable(
   "store_identity_logo_assets",
   {

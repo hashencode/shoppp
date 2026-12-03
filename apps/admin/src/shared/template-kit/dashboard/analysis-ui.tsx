@@ -1,4 +1,5 @@
-import React from 'react'
+import React, { useEffect, useState } from 'react'
+import type { EChartsType } from 'echarts'
 import { Card, theme, type CardProps } from 'antd'
 import ReactECharts from 'echarts-for-react'
 import { useTheme } from '../../contexts/theme-context'
@@ -51,6 +52,25 @@ export const AnalysisChart = ({
 }) => {
   const { token } = theme.useToken()
   const { resolvedTheme } = useTheme()
+  const [chart, setChart] = useState<EChartsType | null>(null)
+  useEffect(() => {
+    if (!chart || chart.isDisposed()) return
+    const container = chart.getDom()
+    // The wrapper skips its first resize, which can coincide with a real card width change.
+    const observer = new ResizeObserver(() => {
+      const { clientWidth: width, clientHeight: height } = container
+      if (
+        !chart.isDisposed() &&
+        width &&
+        height &&
+        (width !== chart.getWidth() || height !== chart.getHeight())
+      ) {
+        chart.resize({ width, height })
+      }
+    })
+    observer.observe(container)
+    return () => observer.disconnect()
+  }, [chart])
   const mini = kind !== 'sales'
   const area = kind === 'area'
   const color = area ? token.colorInfo : token.colorPrimary
@@ -60,6 +80,8 @@ export const AnalysisChart = ({
       className={mini ? undefined : 'overflow-x-auto'}
     >
       <ReactECharts
+        autoResize={false}
+        onChartReady={setChart}
         notMerge
         opts={{ renderer: 'svg' }}
         theme={resolvedTheme === 'dark' ? 'dark' : undefined}

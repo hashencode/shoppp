@@ -34,7 +34,7 @@ describe('merchant navigation contract', () => {
       path: '/dashboard',
       title: 'Home',
       menuMode: 'standalone',
-      permission: 'reporting.read',
+      permission: null,
     })
     expect(menu[0]?.menuGroup).toBeUndefined()
     const groups = new Map<string, string[]>()
@@ -78,7 +78,7 @@ describe('merchant navigation contract', () => {
       '/catalog/collections/form',
       '/content/pages/form',
       '/content/articles/form',
-      '/storefront/themes/:draftId',
+      '/storefront/editor/:draftId',
       '/settings/policies/form',
       '/access/users/:id',
       '/access/roles/:id',

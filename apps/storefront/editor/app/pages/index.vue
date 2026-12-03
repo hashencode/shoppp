@@ -9,11 +9,14 @@ import {
   type CanonicalCatalogRelease,
   type ExperienceSnapshot,
 } from "@shoppp/contracts";
+import EditorEmptySection from "../components/EditorEmptySection.vue";
+import { composeStoreEditorPreview } from "../store-composition";
 import Renderer from "~/theme-engine/renderer.vue";
 import {
   composeEditorExperienceRoute,
   type ComposedExperienceRoute,
 } from "~/theme-engine/composer";
+import { storefrontEditorPathKey, storefrontEditorSelectionKey } from "~/theme-engine/editor-context";
 import { resolveThemeRoute } from "~/theme-engine/routes";
 import { storefrontPresentationShellKey } from "~/theme-engine/presentation-context";
 import { liveCommerceModeKey } from "~/theme-engine/runtime-commerce";
@@ -22,6 +25,7 @@ import { themeRegistry, themeRoutes, themeAssets } from "~/themes/fashion-store/
 import type { PresentationProvider } from "~/theme-engine/providers";
 
 type Context = {
+  dataSource?: "store";
   id: string;
   nonce: string;
   expiresAt: string;
@@ -33,8 +37,13 @@ type Context = {
 const context = shallowRef<Context>();
 const composition = shallowRef<ComposedExperienceRoute>();
 const template = shallowRef<ThemePackage["presets"][number]["templates"][number]>();
-const problem = ref("");
+const storeEditor = { emptySection: EditorEmptySection };
+const editorLocale =
+  new URLSearchParams(window.location.search).get("locale") ?? navigator.language;
+const sessionUnavailable = "The preview session is no longer available.";
 let current: Extract<EditorParentMessage, { kind: "update" }> | undefined;
+const selectedForEditing = ref<string>();
+provide(storefrontEditorSelectionKey, selectedForEditing);
 let initialization = 0;
 let previousSelection: string | undefined;
 const resolveAsset = createThemeAssetResolver("fashion-store", themeAssets);
@@ -54,6 +63,10 @@ provide(
   computed(() => composition.value?.shell),
 );
 provide(liveCommerceModeKey, false);
+provide(
+  storefrontEditorPathKey,
+  computed(() => composition.value?.path),
+);
 
 function reply(value: Record<string, unknown>) {
   window.parent.postMessage(
@@ -72,12 +85,16 @@ async function receive(event: MessageEvent) {
     previousSelection = undefined;
     context.value = undefined;
     composition.value = undefined;
+    let failure = "Store data could not be read.";
     try {
       const response = await fetch(
         `/api/admin/storefront-editor/sessions/${encodeURIComponent(message.sessionId)}`,
         { credentials: "same-origin", cache: "no-store" },
       );
-      if (!response.ok) throw new Error("Reconnect the editor preview to continue.");
+      if (!response.ok) {
+        if ([401, 403, 404, 410].includes(response.status)) failure = sessionUnavailable;
+        throw new Error(failure);
+      }
       const result = (await response.json()).data as Context;
       if (
         generation !== initialization ||
@@ -86,9 +103,8 @@ async function receive(event: MessageEvent) {
       )
         return;
       context.value = result;
-      problem.value = "";
       reply({ kind: "applied", revision: 0 });
-    } catch (error) {
+    } catch {
       if (generation !== initialization) return;
       window.parent.postMessage(
         {
@@ -97,7 +113,7 @@ async function receive(event: MessageEvent) {
           nonce: message.nonce,
           kind: "error",
           revision: 0,
-          message: error instanceof Error ? error.message : "Preview unavailable",
+          message: failure,
         },
         window.location.origin,
       );
@@ -112,9 +128,12 @@ async function receive(event: MessageEvent) {
     message.revision < (current?.revision ?? 0)
   )
     return;
+  if (Date.parse(authorized.expiresAt) <= Date.now()) {
+    reply({ kind: "error", revision: message.revision, message: sessionUnavailable });
+    composition.value = undefined;
+    return;
+  }
   try {
-    if (Date.parse(authorized.expiresAt) <= Date.now())
-      throw new Error("Reconnect the expired editor preview.");
     const preset = authorized.package.presets.find(({ id }) => id === authorized.draft.presetId);
     if (!preset) throw new Error("The selected preset is unavailable.");
     themePackageSchema.parse({
@@ -123,30 +142,47 @@ async function receive(event: MessageEvent) {
     });
     const route = resolveThemeRoute(message.path, themeRoutes, authorized.release, "live");
     const selected = message.document.templates.find(({ id }) => id === message.templateId);
-    if (!route || !selected || route.pageType !== selected.pageType)
-      throw new Error("Choose a published resource for this page.");
-    const result = composeEditorExperienceRoute({
-      experience: {
-        bindings: message.document.bindings,
-        resolvedTemplates: message.document.templates,
-        themeId: authorized.package.manifest.id,
-        themeVersion: authorized.package.manifest.themeVersion,
-        configurationSchemaVersion: authorized.package.manifest.configurationSchemaVersion,
+    if (!selected || (route && route.pageType !== selected.pageType))
+      throw new Error("Invalid preview template.");
+    let result: ComposedExperienceRoute;
+    if (authorized.dataSource === "store" && authorized.release.schemaVersion === 3) {
+      result = composeStoreEditorPreview({
+        adapter: themeRegistry.composition,
         contact: authorized.contact,
-      },
-      release: authorized.release,
-      route,
-      path: message.path,
-      locale: "en",
-      adapter: themeRegistry.composition,
-      sectionComposition: themeRegistry.sectionComposition,
-    });
+        document: message.document,
+        editorLocale,
+        path: message.path,
+        release: authorized.release,
+        route,
+        template: selected,
+      });
+    } else {
+      if (!route) throw new Error("Unavailable preview route.");
+      result = composeEditorExperienceRoute({
+        experience: {
+          bindings: message.document.bindings,
+          resolvedTemplates: message.document.templates,
+          themeId: authorized.package.manifest.id,
+          themeVersion: authorized.package.manifest.themeVersion,
+          configurationSchemaVersion: authorized.package.manifest.configurationSchemaVersion,
+          contact: authorized.contact,
+        },
+        release: authorized.release,
+        route,
+        path: message.path,
+        locale: "en",
+        adapter: themeRegistry.composition,
+        sectionComposition: themeRegistry.sectionComposition,
+      });
+    }
     if (!result.ok) throw new Error(result.diagnostics.map(({ message }) => message).join(" "));
+    const pageChanged = current?.templateId !== message.templateId || current.path !== message.path;
     current = message;
+    selectedForEditing.value = message.mode === "inspect" ? message.selectedId : undefined;
     template.value = selected;
     composition.value = result;
-    problem.value = "";
     await nextTick();
+    if (current !== message) return;
     document
       .querySelectorAll("[data-editor-selected]")
       .forEach((node) => node.removeAttribute("data-editor-selected"));
@@ -155,24 +191,38 @@ async function receive(event: MessageEvent) {
         `[data-editor-instance="${CSS.escape(message.selectedId)}"]`,
       );
       target?.setAttribute("data-editor-selected", "true");
-      if (message.selectedId !== previousSelection) (target?.classList.contains('storefront-editor-region') ? target.firstElementChild : target)?.scrollIntoView({ block: "nearest" });
+      if (pageChanged || message.selectedId !== previousSelection)
+        (target?.classList.contains("storefront-editor-region")
+          ? target.firstElementChild
+          : target
+        )?.scrollIntoView({ block: "nearest" });
       previousSelection = message.selectedId;
+    } else {
+      previousSelection = undefined;
+      if (pageChanged) window.scrollTo({ top: 0, behavior: "instant" });
     }
     reply({ kind: "applied", revision: message.revision });
-  } catch (error) {
-    problem.value = error instanceof Error ? error.message : "Preview unavailable";
-    reply({ kind: "error", revision: message.revision, message: problem.value.slice(0, 2000) });
+  } catch {
+    reply({
+      kind: "error",
+      revision: message.revision,
+      message: "This page could not be rendered.",
+    });
   }
 }
 function click(event: MouseEvent) {
   const target = event.target instanceof Element ? event.target : null;
   if (!target || !current) return;
-  if (current.mode === "inspect") {
+  if (current.mode === "inspect" || target.closest("[data-editor-select]")) {
     event.preventDefault();
     event.stopImmediatePropagation();
     const instanceId =
       target.closest<HTMLElement>("[data-editor-instance]")?.dataset.editorInstance;
-    if (instanceId) reply({ kind: "select", revision: current.revision, instanceId });
+    if (instanceId) {
+      // A carousel can cancel pointer-down and leave keyboard focus in the parent inspector.
+      window.focus();
+      reply({ kind: "select", revision: current.revision, instanceId });
+    }
     return;
   }
   const anchor = target.closest("a");
@@ -200,18 +250,25 @@ onMounted(() => {
   timer = setInterval(async () => {
     if (!context.value) return;
     const identity = context.value;
+    let failure = "Store data could not be read.";
     try {
-      const response = await fetch(`/api/admin/storefront-editor/sessions/${identity.id}`, {
-        credentials: "same-origin",
-        cache: "no-store",
-      });
-      if (!response.ok) throw new Error("Reconnect the editor preview. Your changes are retained.");
+      const response = await fetch(
+        `/api/admin/storefront-editor/sessions/${identity.id}${identity.dataSource === "store" ? "?check=1" : ""}`,
+        {
+          credentials: "same-origin",
+          cache: "no-store",
+        },
+      );
+      if (!response.ok) {
+        if ([401, 403, 404, 410].includes(response.status)) failure = sessionUnavailable;
+        throw new Error(failure);
+      }
     } catch {
       if (context.value !== identity) return;
       reply({
         kind: "error",
         revision: current?.revision ?? 0,
-        message: "Reconnect the editor preview. Your changes are retained.",
+        message: failure,
       });
       context.value = undefined;
       composition.value = undefined;
@@ -228,9 +285,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="problem" class="editor-error">{{ problem }}</div>
   <div v-if="template && composition" :data-editor-mode="current?.mode">
     <Renderer
+      :key="context?.id"
+      :store-editor="context?.dataSource === 'store' ? storeEditor : undefined"
       :template="template"
       :registry="themeRegistry"
       :provider="provider"
@@ -238,26 +296,33 @@ onBeforeUnmount(() => {
       editor
     />
   </div>
-  <p v-else class="editor-waiting">Connect a published source to preview your design.</p>
 </template>
 
 <style>
-.editor-error {
-  position: sticky;
-  top: 0;
-  z-index: 100000;
-  padding: 12px;
-  background: #fff3cd;
-  color: #664d03;
+.storefront-editor-region[data-editor-selected] > * {
+  outline: 2px solid #4f46e5;
+  outline-offset: -2px;
 }
-.editor-waiting {
-  padding: 32px;
-  font: 16px system-ui;
-}
-.storefront-editor-region[data-editor-selected] > * { outline: 2px solid #4f46e5; outline-offset: -2px; }
-[data-editor-mode="inspect"] [data-editor-instance]:hover,
 [data-editor-mode="inspect"] [data-editor-selected] {
   outline: 2px solid #4f46e5;
   outline-offset: -2px;
+}
+.storefront-editor-hover:not([hidden]) {
+  position: fixed;
+  z-index: 2147483647;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 2px #4f46e5;
+}
+.storefront-editor-hover-label {
+  position: fixed;
+  max-width: min(320px, 100vw);
+  padding: 3px 8px;
+  overflow: hidden;
+  color: white;
+  background: #4f46e5;
+  border-radius: 0 0 4px 0;
+  font: 500 13px/20px system-ui, sans-serif;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 </style>

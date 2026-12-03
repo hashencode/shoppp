@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react'
-import { Alert, Button, Card, Form, Input, theme } from 'antd'
+import { Alert, Button, Card, Form, Input } from 'antd'
 import { Link, useSearchParams } from 'react-router-dom'
 import { confirmAdminPasswordReset } from '../../services/auth/api'
 import { useI18n } from '../../shared/contexts/i18n-context'
@@ -13,7 +13,6 @@ interface ResetFields {
 
 export const ResetPasswordPage = () => {
   const { t } = useI18n()
-  const { token: themeToken } = theme.useToken()
   const [params] = useSearchParams()
   const token = params.get('token') ?? ''
   const [complete, setComplete] = useState(false)
@@ -38,10 +37,7 @@ export const ResetPasswordPage = () => {
   }
 
   return (
-    <main
-      className="flex min-h-screen items-center justify-center px-4 py-10"
-      style={{ background: themeToken.colorBgLayout }}
-    >
+    <main className="flex min-h-screen items-center justify-center bg-[var(--ant-color-bg-layout)] px-4 py-10">
       <Card className="w-full max-w-md" title={t('Set a new password')}>
         {!token ? (
           <Alert type="error" showIcon message={t('The reset link is invalid.')} />

@@ -117,6 +117,26 @@ export function resolveLiveHomeData(viewModel: PresentationViewModel): LiveHomeV
   return parsed;
 }
 
+export function homeBlockDestinations(viewModel: PresentationViewModel): Pick<LiveHomeViewModel, "resourceDestinations"> | null {
+  if (viewModel.kind === "theme-section" && Array.isArray(viewModel.data.resourceDestinations)) {
+    return { resourceDestinations: homeViewModelSchema.shape.resourceDestinations.parse(viewModel.data.resourceDestinations) };
+  }
+  return isLiveHomeViewModel(viewModel) ? resolveLiveHomeData(viewModel) : null;
+}
+
+export function homeBlockImage(
+  viewModel: PresentationViewModel,
+  value: SectionInstance["settings"][string] | undefined,
+): string {
+  if (!value || typeof value !== "object" || !("kind" in value)) return "";
+  if (value.kind === "theme") return value.path;
+  if (value.kind !== "catalog" || viewModel.kind !== "theme-section") return "";
+  const media = viewModel.data.blockMedia;
+  if (!media || typeof media !== "object") return "";
+  const src = (media as Record<string, unknown>)[value.key];
+  return typeof src === "string" ? src : "";
+}
+
 function fixtureFoundation(data: FashionStoreHomeData): FashionStoreHomeFoundationPresentation {
   const icons = ["package", "refresh-cw", "credit-card", "phone"] as const;
   return {
@@ -154,23 +174,19 @@ export function resolveFashionStoreHomeFoundation(
   viewModel: PresentationViewModel,
   instance?: SectionInstance,
 ): FashionStoreHomeFoundationPresentation {
-  const fallback = isLiveHomeViewModel(viewModel)
-    ? liveFoundation(resolveLiveHomeData(viewModel))
-    : fixtureFoundation(resolveFixtureHomeData(viewModel));
-  if (!instance || !isLiveHomeViewModel(viewModel)) return fallback;
+  const destinations = homeBlockDestinations(viewModel);
+  if (!instance || !destinations) {
+    return isLiveHomeViewModel(viewModel)
+      ? liveFoundation(resolveLiveHomeData(viewModel))
+      : fixtureFoundation(resolveFixtureHomeData(viewModel));
+  }
   const visible = instance.blocks.filter(({ visible }) => visible);
   const text = (block: (typeof visible)[number], key: string) =>
     typeof block.settings[key] === "string" ? block.settings[key] : "";
-  const assetPath = (block: (typeof visible)[number]) => {
-    const value = block.settings.image;
-    return typeof value === "object" && value !== null && "kind" in value && value.kind === "theme"
-      ? value.path
-      : "";
-  };
   return {
     brands: visible
       .filter(({ type }) => type === "fashion-store.brand")
-      .map((block) => ({ name: text(block, "name"), sourceImage: assetPath(block) })),
+      .map((block) => ({ name: text(block, "name"), sourceImage: homeBlockImage(viewModel, block.settings.image) })),
     marquee: visible
       .filter(({ type }) => type === "fashion-store.marquee-item")
       .map((block) => text(block, "message")),
@@ -180,7 +196,7 @@ export function resolveFashionStoreHomeFoundation(
         ? {
             href:
               resolveFashionStoreBlockReferenceHref(
-                isLiveHomeViewModel(viewModel) ? resolveLiveHomeData(viewModel) : null,
+                destinations,
                 block,
                 "collection",
                 "collection",
@@ -209,7 +225,8 @@ export function resolveFashionStoreHomeEditorial(
   instance?: SectionInstance,
 ): FashionStoreHomeEditorialPresentation {
   if (instance) {
-    if (!isLiveHomeViewModel(viewModel)) {
+    const destinations = homeBlockDestinations(viewModel);
+    if (!destinations) {
       const data = resolveFixtureHomeData(viewModel);
       return {
         categories: data.categories.map((category) => ({
@@ -233,25 +250,16 @@ export function resolveFashionStoreHomeEditorial(
     const visible = instance.blocks.filter(({ visible }) => visible);
     const text = (block: (typeof visible)[number], key: string) =>
       typeof block.settings[key] === "string" ? block.settings[key] : "";
-    const sourceImage = (block: (typeof visible)[number]) => {
-      const value = block.settings.image;
-      return typeof value === "object" &&
-        value !== null &&
-        "kind" in value &&
-        value.kind === "theme"
-        ? value.path
-        : "";
-    };
     const live = isLiveHomeViewModel(viewModel) ? resolveLiveHomeData(viewModel) : null;
     return {
       categories: visible
         .filter(({ type }) => type === "fashion-store.category")
         .map((block) => ({
           href:
-            resolveFashionStoreBlockReferenceHref(live, block, "collection", "collection") ?? "",
+            resolveFashionStoreBlockReferenceHref(destinations, block, "collection", "collection") ?? "",
           name: text(block, "name"),
           resourceId: fashionStoreBlockReferenceId(block, "collection", "collection"),
-          sourceImage: sourceImage(block),
+          sourceImage: homeBlockImage(viewModel, block.settings.image),
         })),
       collection: {
         eyebrow: "Curated for you",
@@ -267,11 +275,11 @@ export function resolveFashionStoreHomeEditorial(
         .filter(({ type }) => type === "fashion-store.editorial-card")
         .map((block) => ({
           articleHref:
-            resolveFashionStoreBlockReferenceHref(live, block, "article", "article") ?? "",
+            resolveFashionStoreBlockReferenceHref(destinations, block, "article", "article") ?? "",
           indexHref: fashionStoreRoutePaths.magazine,
           name: text(block, "title"),
           resourceId: fashionStoreBlockReferenceId(block, "article", "article"),
-          sourceImage: sourceImage(block),
+          sourceImage: homeBlockImage(viewModel, block.settings.image),
         })),
     };
   }
@@ -399,5 +407,6 @@ export function resolveFashionStoreHomeSectionContext(
 }
 
 export function resolveHomeAsset(resolveAsset: ThemeAssetResolver, sourcePath: string): string {
+  if (!sourcePath || sourcePath.startsWith("/") || sourcePath.startsWith("https://")) return sourcePath;
   return resolveAsset(fashionStoreAssetId(sourcePath));
 }

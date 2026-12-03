@@ -1,4 +1,4 @@
-import { themeCompositionDescriptorSchema } from "@shoppp/contracts";
+import { themeCompositionDescriptorSchema, type SectionInstance } from "@shoppp/contracts";
 
 export const fashionStoreHomeSections = [
   { fixtureResource: "home", id: "fashion-store-home", required: true, type: "fashion-store.hero" },
@@ -67,6 +67,26 @@ export const fashionStoreHomeSections = [
 export const fashionStoreHomeSectionTypes = [
   ...new Set(fashionStoreHomeSections.map(({ type }) => type)),
 ];
+
+export const fashionStoreCollectionSectionTypes: ReadonlySet<string> = new Set([
+  "fashion-store.collection-feature",
+  "fashion-store.product-merchandising",
+  "fashion-store.products",
+]);
+
+// Schema 4 retains historical per-section binding fields when a layout does not read them.
+export function fashionStoreSectionReadsBinding(section: SectionInstance, settingId: string) {
+  if (!fashionStoreHomeSections.some(({ type }) => type === section.type)) return true;
+  if (settingId === "featured-collection")
+    return fashionStoreCollectionSectionTypes.has(section.type);
+  if (settingId === "featured-product") {
+    return (
+      section.type === "fashion-store.product-merchandising" ||
+      (section.type === "fashion-store.products" && section.settings["product-layout"] === "featured-products")
+    );
+  }
+  return true;
+}
 
 export const fashionStoreFixtureBindingAliases = Object.fromEntries(
   fashionStoreHomeSections

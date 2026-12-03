@@ -26,6 +26,7 @@ export const activityMessages: Readonly<Record<string, string>> = {
   'iam.roles.update': 'Update role',
   'iam.roles.archive': 'Disable role',
   'iam.users.update': 'Update staff account',
+  'themes.media.upload': 'Upload theme image',
   'identity.media.upload': 'Upload store logo',
   'identity.update': 'Update store profile',
   'navigation.create': 'Create menu',

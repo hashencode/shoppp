@@ -1,111 +1,128 @@
 import { expect, test } from '@playwright/test'
+import type { StorefrontExperienceDraft } from '../src/services/storefront/api'
 import { mockAdminSession } from './support'
+import { editorContext, editorRelease } from '../../storefront/tests/fixtures/editor-context'
 
-const theme = {
-  componentRegistry: {
-    blocks: [],
-    sections: [
-      {
-        allowedBlockTypes: [],
-        capabilities: [],
-        settings: [
-          {
-            default: 'Preset headline',
-            id: 'heading',
-            kind: 'text',
-            maxLength: 80,
-            required: true,
-          },
-          {
-            id: 'featured-product',
-            kind: 'product-reference',
-            required: true,
-          },
-        ],
-        type: 'fashion-store.home',
-      },
-    ],
-  },
-  configurationSchemaVersion: 1,
-  fixtureBindings: [
-    {
-      id: 'catalog-home-featured-product',
-      instanceId: 'home-hero',
-      kind: 'catalog',
-      reference: { id: 'product-stable-e2e', kind: 'product' },
-      settingId: 'featured-product',
-    },
-  ],
-  id: 'fashion-store',
-  platformCompatibility: { maxExclusive: '2.0.0', min: '1.0.0' },
-  platformContractVersion: '1.0.0',
-  presetDefinitions: [
-    {
-      id: 'editorial',
-      label: 'Editorial',
-      templates: [
-        {
-          id: 'fashion-home',
-          pageType: 'home',
-          requiredCapabilities: [],
-          sections: [
-            {
-              blocks: [],
-              capabilities: [],
-              id: 'home-hero',
-              settings: { heading: 'Preset headline' },
-              type: 'fashion-store.home',
-              visible: true,
-            },
-          ],
-        },
-      ],
-    },
-  ],
-  presets: ['editorial'],
-  supportedPageTemplates: ['home'],
-  themeVersion: '1.0.0',
-}
+const draft = editorContext.draft
 
-const draft = {
-  bindings: theme.fixtureBindings,
-  configurationSchemaVersion: 1,
-  createdAt: '2026-07-30T00:00:00.000Z',
-  createdBy: 'theme-admin',
-  experienceId: 'storefront-fashion',
-  id: 'draft-fashion-e2e',
-  overrides: [],
-  presetId: 'editorial',
-  themeId: 'fashion-store',
-  themeVersion: '1.0.0',
-  updatedAt: '2026-07-30T00:00:00.000Z',
-  updatedBy: 'theme-admin',
-  validation: null,
-  validations: [],
-  version: 1,
-}
-
-test('operator saves, validates, previews, and approves one exact theme version', async ({
+test('operator confirms one saved version, resumes publication and restores a previous version', async ({
   context,
   page,
 }) => {
   const sequence: string[] = []
-  let currentDraft = structuredClone(draft)
+  let currentDraft: StorefrontExperienceDraft = structuredClone(draft)
   let previewPost: { body: string | null; url: string } | null = null
   let productionActivationCalls = 0
 
+  const note = 'Reviewed the new storefront design'
+  const identity = {
+    catalogReleaseId: 'release-fashion-e2e',
+    experienceSnapshotId: 'snapshot-approved-e2e',
+    experienceVersion: 2,
+    themeId: 'fashion-store',
+    themeVersion: draft.themeVersion,
+    snapshotDigest: 'd'.repeat(64),
+    contactVersion: 'b'.repeat(64),
+    catalogManifestDigest: 'a'.repeat(64),
+    catalogSourceDigest: null,
+    platformContractVersion: '1.0.0',
+  }
+  let approved = false
+  let previewStatus = 'building'
+  let delivery = ''
+  let restorationStatus = ''
+  const old = {
+    id: 'old',
+    environment: 'staging',
+    operation: 'publish',
+    status: 'succeeded',
+    receipt: {},
+    createdAt: draft.createdAt,
+    reason: 'Previous design',
+    identity: { ...identity, experienceSnapshotId: 'old-design' },
+  }
+  const publication = () => ({
+    ...old,
+    id: delivery === 'failed' ? 'failed-attempt' : 'new',
+    identity,
+    failureCode: delivery === 'failed' ? 'build_hook_failed' : null,
+    reason: note,
+    status: delivery,
+    receipt: delivery === 'succeeded' ? { identity } : null,
+  })
+  const restoredPublication = () => ({
+    ...old,
+    id: 'restoration',
+    operation: 'rollback',
+    reason: 'Return to previous design',
+    status: restorationStatus,
+    receipt: restorationStatus === 'succeeded' ? { identity: old.identity } : null,
+  })
   await page.addInitScript(() => {
     window.localStorage.setItem('shoppp.admin.locale', 'en-US')
   })
   await mockAdminSession(page)
 
+  await page.route('**/admin/storefront-editor/sessions/**', (route) =>
+    route.fulfill({
+      json: { data: { ...editorContext, draft: currentDraft, dataSource: 'store' } },
+    })
+  )
   await page.route('**/admin/storefront-experiences/**', async (route) => {
     const request = route.request()
     const url = new URL(request.url())
-    if (url.pathname.endsWith('/themes') && request.method() === 'GET') {
-      await route.fulfill({ contentType: 'application/json', json: { data: [theme] } })
-      return
+    if (url.pathname.endsWith('/editor-definition')) {
+      return route.fulfill({
+        json: { data: { draft: currentDraft, package: editorContext.package, upgradeTargets: [] } },
+      })
     }
+    if (url.pathname.endsWith('/preview-context'))
+      return route.fulfill({
+        json: {
+          data: sequence.includes('preview')
+            ? {
+                snapshot: { id: 'snapshot-preview-e2e' },
+                build: { id: 'preview-build-e2e', status: previewStatus },
+              }
+            : null,
+        },
+      })
+    if (url.pathname.endsWith('/builds/preview-build-e2e'))
+      return route.fulfill({ json: { data: { id: 'preview-build-e2e', status: previewStatus } } })
+    if (url.pathname.endsWith('/publication-context'))
+      return route.fulfill({
+        json: {
+          data: {
+            environment: 'staging',
+            approval: approved
+              ? {
+                  id: identity.experienceSnapshotId,
+                  identity,
+                  sourceDraftId: draft.id,
+                  sourceDraftVersion: 2,
+                }
+              : null,
+            active: {
+              publication:
+                restorationStatus === 'succeeded'
+                  ? restoredPublication()
+                  : delivery === 'succeeded'
+                    ? publication()
+                    : old,
+              verification: 'verified',
+            },
+            publications: [
+              ...(restorationStatus ? [restoredPublication()] : []),
+              ...(delivery ? [publication()] : []),
+              old,
+            ],
+          },
+        },
+      })
+    if (url.pathname.endsWith('/catalog-releases/release-fashion-e2e'))
+      return route.fulfill({
+        json: { data: { id: 'release-fashion-e2e', products: [], collections: [] } },
+      })
     if (url.pathname.endsWith('/catalog-releases') && request.method() === 'GET') {
       await route.fulfill({
         contentType: 'application/json',
@@ -132,13 +149,27 @@ test('operator saves, validates, previews, and approves one exact theme version'
       })
       return
     }
-    if (url.pathname.endsWith('/catalog-releases/release-fashion-e2e/resources')) {
-      const kind = url.searchParams.get('kind')
-      const data =
-        kind === 'product'
-          ? [{ id: 'product-stable-e2e', kind: 'product', name: 'Stable product', path: '/products/stable-product' }]
-          : []
-      await route.fulfill({ contentType: 'application/json', json: { data, page: 1, pageSize: 12, total: data.length } })
+    if (url.pathname.endsWith('/editor-sessions')) {
+      expect(request.postDataJSON()).toEqual({})
+      await route.fulfill({
+        json: {
+          data: {
+            id: editorContext.id,
+            nonce: editorContext.nonce,
+            expiresAt: editorContext.expiresAt,
+            store: {
+              hasStoreIdentity: true,
+              menus: [],
+              resources: editorRelease.products.map((product) => ({
+                id: product.id,
+                kind: 'product',
+                label: product.name,
+                path: '/products/' + product.slug,
+              })),
+            },
+          },
+        },
+      })
       return
     }
     if (url.pathname.endsWith('/media') && request.method() === 'GET') {
@@ -165,6 +196,17 @@ test('operator saves, validates, previews, and approves one exact theme version'
       sequence.push('validate')
       expect(request.postDataJSON().expectedVersion).toBe(2)
       expect(request.postDataJSON().catalogReleaseId).toBe('release-fashion-e2e')
+      currentDraft.validations = [
+        {
+          catalogReleaseId: 'release-fashion-e2e',
+          createdAt: draft.createdAt,
+          draftVersion: 2,
+          id: 'validation-fashion-e2e',
+          issues: [],
+          status: 'valid',
+          validatedBy: 'theme-admin',
+        },
+      ]
       await route.fulfill({
         contentType: 'application/json',
         json: {
@@ -207,16 +249,16 @@ test('operator saves, validates, previews, and approves one exact theme version'
                 experienceVersion: 2,
                 platformContractVersion: '1.0.0',
                 themeId: 'fashion-store',
-                themeVersion: '1.0.0',
+                themeVersion: draft.themeVersion,
               },
               snapshotId: 'snapshot-preview-e2e',
-              status: 'deployed',
+              status: previewStatus,
               updatedAt: '2026-07-30T00:02:00.000Z',
             },
             snapshot: {
               approvedAt: null,
               approvedBy: null,
-              configurationSchemaVersion: 1,
+              configurationSchemaVersion: draft.configurationSchemaVersion,
               contentDigest: 'c'.repeat(64),
               createdAt: '2026-07-30T00:01:00.000Z',
               createdBy: 'theme-admin',
@@ -227,7 +269,7 @@ test('operator saves, validates, previews, and approves one exact theme version'
               sourceDraftVersion: 2,
               sourceValidationId: 'validation-fashion-e2e',
               themeId: 'fashion-store',
-              themeVersion: '1.0.0',
+              themeVersion: draft.themeVersion,
             },
           },
         },
@@ -253,6 +295,8 @@ test('operator saves, validates, previews, and approves one exact theme version'
     }
     if (url.pathname.endsWith('/approve')) {
       sequence.push('approve')
+      approved = true
+      expect(request.postDataJSON().reason).toBe(note)
       expect(request.postDataJSON()).toMatchObject({
         catalogReleaseId: 'release-fashion-e2e',
         confirm: true,
@@ -264,7 +308,7 @@ test('operator saves, validates, previews, and approves one exact theme version'
           data: {
             approvedAt: '2026-07-30T00:03:00.000Z',
             approvedBy: 'theme-admin',
-            configurationSchemaVersion: 1,
+            configurationSchemaVersion: draft.configurationSchemaVersion,
             contentDigest: 'd'.repeat(64),
             createdAt: '2026-07-30T00:03:00.000Z',
             createdBy: 'theme-admin',
@@ -275,13 +319,36 @@ test('operator saves, validates, previews, and approves one exact theme version'
             sourceDraftVersion: 2,
             sourceValidationId: 'validation-fashion-e2e',
             themeId: 'fashion-store',
-            themeVersion: '1.0.0',
+            themeVersion: draft.themeVersion,
           },
         },
       })
       return
     }
     await route.abort()
+  })
+  await page.route('**/api/admin/storefront-publications', async (route) => {
+    expect(route.request().method()).toBe('POST')
+    expect(route.request().postDataJSON()).toEqual({
+      draftId: draft.id,
+      expectedVersion: 2,
+      identity,
+      expectedActivePublicationId: 'old',
+      reason: note,
+    })
+    sequence.push('publish')
+    delivery = sequence.filter((step) => step === 'publish').length === 1 ? 'failed' : 'queued'
+    await route.fulfill({ status: 202, json: { data: publication() } })
+  })
+  await page.route('**/api/admin/storefront-publications/rollback', async (route) => {
+    expect(route.request().postDataJSON()).toEqual({
+      targetPublicationId: 'old',
+      expectedActivePublicationId: 'new',
+      reason: 'Return to previous design',
+    })
+    sequence.push('rollback')
+    restorationStatus = 'queued'
+    await route.fulfill({ status: 202, json: { data: restoredPublication() } })
   })
   await page.route('**/storefront/activate**', async (route) => {
     productionActivationCalls += 1
@@ -295,43 +362,83 @@ test('operator saves, validates, previews, and approves one exact theme version'
     })
   })
 
-  await page.goto(`/storefront/themes/${draft.id}`)
-  await page.setViewportSize({ width: 768, height: 900 })
-
-  await expect(page.getByText(/release-fashion-e2e · staging/)).toBeVisible()
-  await page.getByRole('textbox', { name: 'home-hero heading' }).fill('E2E headline')
-  await page.getByRole('textbox', { name: 'Change reason' }).fill('Review exact fixture version')
-  await page.getByRole('button', { name: 'Save and preview' }).click()
-  await expect(page.getByText('Ready')).toBeVisible()
-  expect(
-    await page.evaluate(() =>
-      [...document.querySelectorAll<HTMLElement>('*')]
-        .filter((element) => element.getBoundingClientRect().right > window.innerWidth + 1)
-        .slice(0, 20)
-        .map((element) => ({
-          className: element.className,
-          right: Math.round(element.getBoundingClientRect().right),
-          tag: element.tagName,
-          text: element.textContent?.trim().slice(0, 80),
-        }))
-    )
-  ).toEqual([])
-  await expect(page.getByText('c'.repeat(64))).toBeVisible()
-  expect(sequence.slice(0, 3)).toEqual(['save', 'validate', 'preview'])
+  await page.goto(`/storefront/themes/${draft.id}?from=setup-guide#preview`)
+  await expect(page).toHaveURL(
+    new RegExp(`/storefront/editor/${draft.id}\\?from=setup-guide#preview$`)
+  )
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect(page.locator('.ant-layout-sider')).toHaveCount(0)
+  await page.locator('.ant-tree-title').getByText('Featured lounge', { exact: true }).click()
+  const headline = page.getByRole('textbox', { name: 'Title', exact: true })
+  await headline.fill('E2E headline')
+  const topbar = page.getByRole('banner')
+  await topbar.getByRole('button', { name: 'Back to section list', exact: true }).click()
+  await expect(page.locator('.theme-editor-structure')).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await topbar.getByRole('button', { name: 'Storefront design', exact: true }).click()
+  await page.getByRole('button', { name: 'Keep editing' }).click()
+  await expect(page.getByRole('dialog', { name: 'Discard unsaved design changes?' })).toBeHidden()
+  await page
+    .getByText('E2E headline', { exact: true })
+    .and(page.locator('.theme-editor-row-name'))
+    .click()
+  await expect(headline).toHaveValue('E2E headline')
+  await headline.press('Control+s')
+  await expect(page.getByRole('button', { name: 'Save design' })).toBeDisabled()
+  await page.getByRole('button', { name: 'Publish', exact: true }).click()
+  await expect(page.getByText('Generating the preview. You can close this window.')).toBeVisible()
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
+  await expect(topbar.getByText('Publishing', { exact: true })).toBeVisible()
+  await page.reload()
+  await expect(topbar.getByText('Publishing', { exact: true })).toBeVisible()
+  previewStatus = 'deployed'
+  await page.getByRole('button', { name: 'Publish', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'View preview' })).toBeEnabled()
+  expect(sequence).toEqual(['save', 'validate', 'preview'])
 
   const popupPromise = context.waitForEvent('page')
-  await page.getByRole('button', { name: 'Open authenticated preview' }).click()
+  await page.getByRole('button', { name: 'View preview' }).click()
   const popup = await popupPromise
   await popup.waitForLoadState()
   expect(previewPost?.url).toBe('https://preview.example.test/__preview/session')
   expect(previewPost?.url).not.toContain('grant_')
   expect(previewPost?.body).toContain('grant_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789')
 
+  await page.getByLabel('Publication reason (3–500 characters)').fill(note)
+  await page.getByRole('button', { name: 'Confirm publication' }).click()
+  await expect(page.getByRole('button', { name: 'Retry publication' })).toBeVisible()
+  await expect(page.getByLabel('Publication reason (3–500 characters)')).toHaveValue(note)
+  await page.getByRole('button', { name: 'Retry publication' }).click()
+  await expect(
+    page.getByText('The storefront is being published. You can close this window.')
+  ).toBeVisible()
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
+  await page.reload()
+  await expect(topbar.getByText('Publishing', { exact: true })).toBeVisible()
+  delivery = 'succeeded'
+  await expect(topbar.getByText('Published', { exact: true })).toBeVisible()
+  expect(sequence).toEqual([
+    'save',
+    'validate',
+    'preview',
+    'grant',
+    'approve',
+    'publish',
+    'publish',
+  ])
+  await topbar.getByRole('button', { name: 'Design options' }).click()
+  await page.getByRole('button', { name: 'Version history' }).click()
+  await page.getByRole('button', { name: 'Restore this version' }).click()
+  await page.getByLabel('Reason', { exact: true }).fill('Return to previous design')
+  await page.getByRole('button', { name: 'Confirm rollback' }).click()
+  await expect(page.getByText('Version restoration submitted')).toBeVisible()
   await page
-    .getByRole('textbox', { name: 'Approval reason' })
-    .fill('Approved after private fixture review')
-  await page.getByRole('button', { name: 'Approve exact draft v2' }).click()
-  await expect(page.getByText(/snapshot-approved-e2e/)).toBeVisible()
-  expect(sequence).toEqual(['save', 'validate', 'preview', 'grant', 'approve'])
+    .getByRole('dialog', { name: 'Version history' })
+    .getByRole('button', { name: 'Close' })
+    .click()
+  await expect(topbar.getByText('Publishing', { exact: true })).toBeVisible()
+  restorationStatus = 'succeeded'
+  await expect(topbar.getByText('Saved, unpublished', { exact: true })).toBeVisible()
+  expect(sequence.at(-1)).toBe('rollback')
   expect(productionActivationCalls).toBe(0)
 })

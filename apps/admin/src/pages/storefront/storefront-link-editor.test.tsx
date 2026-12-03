@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import type { StorefrontLink } from '@shoppp/contracts'
-import { fireEvent, screen } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it } from '@rstest/core'
 import { useI18n } from '../../shared/contexts/i18n-context'
 import { renderInLocale } from '../../test/render-in-locale'
@@ -55,10 +55,10 @@ describe('StorefrontLinkEditor', () => {
     expect((screen.getByRole('textbox', { name: 'CTA 文字' }) as HTMLInputElement).value).toBe(
       'Merchant CTA 中文'
     )
-    expect(screen.getByText('Shop 中文 · /shop/raw-path')).toBeTruthy()
-    await choose('CTA 资源类型', '文章')
+    expect(screen.getByText('Shop 中文')).toBeTruthy()
+    await choose('CTA 目标', 'Story raw')
     expect(screen.getByRole('status').textContent).toContain('"kind":"article"')
-    await choose('CTA 目标类型', '外部 HTTPS URL')
+    await choose('CTA 目标', '外部网址')
     fireEvent.change(screen.getByRole('textbox', { name: 'CTA 外部 URL' }), {
       target: { value: 'https://example.test/raw/path?q=Merchant' },
     })
@@ -73,9 +73,7 @@ describe('StorefrontLinkEditor', () => {
       (screen.getByRole('textbox', { name: 'CTA external URL' }) as HTMLInputElement).value
     ).toBe('https://example.test/raw/path?q=Merchant')
     expect(screen.getByRole('status').textContent).toBe(before)
-    await choose('CTA open behavior', 'Same window')
-    expect(screen.getByRole('status').textContent).toContain('"targetBehavior":"same-window"')
-    await choose('CTA destination type', 'Internal resource')
+    await choose('CTA destination', 'Shop 中文')
     expect(JSON.parse(screen.getByRole('status').textContent!)).toEqual({
       label: 'Merchant CTA 中文',
       target: { kind: 'internal', reference: { id: 'page-shop', kind: 'page' } },
@@ -84,11 +82,10 @@ describe('StorefrontLinkEditor', () => {
   })
   it('should explain a missing destination and allow a replacement in Chinese', async () => {
     renderInLocale(<Harness missing />, 'zh-CN')
-    expect(screen.getByText('当前版本中缺少所选目标。')).toBeTruthy()
-    expect(screen.getByText('请先选择替代项，再预览或批准。')).toBeTruthy()
+    expect(screen.getByText('所选目标已不可用，请重新选择。')).toBeTruthy()
     expect(screen.getByRole('status').textContent).toContain('missing-id')
-    await choose('CTA 目标', 'Shop 中文 · /shop/raw-path')
-    expect(screen.queryByText('当前版本中缺少所选目标。')).toBeNull()
+    await choose('CTA 目标', 'Shop 中文')
+    await waitFor(() => expect(screen.queryByText('所选目标已不可用，请重新选择。')).toBeNull())
     expect(screen.getByRole('status').textContent).toContain('"id":"page-shop"')
   })
 })

@@ -59,11 +59,12 @@ for (const viewport of [
     page,
   }) => {
     await page.setViewportSize(viewport)
+    const findings = structuredClone(guideSummary)
     await page.route('**/api/admin/settings/setup-guide/destinations', (route) =>
       route.fulfill({ json: { data: guide } })
     )
     await page.route('**/api/admin/settings/setup-guide', (route) =>
-      route.fulfill({ json: { data: guideSummary } })
+      route.fulfill({ json: { data: findings } })
     )
     await page.route('**/api/admin/catalog/products**', (route) =>
       route.fulfill({
@@ -81,65 +82,29 @@ for (const viewport of [
         },
       })
     )
-    await page.goto(path('/welcome'))
-
+    await page.goto(path('/dashboard'))
+    const summary = page.getByRole('link', { name: 'Store setup guide 2 checks need attention' })
+    await expect(summary).toHaveAttribute('href', path('/welcome'))
+    await summary.click()
+    await expect(page).toHaveURL(path('/welcome'))
     await expect(page.getByRole('heading', { name: 'Store setup guide' })).toBeVisible()
     await expect(page.locator('.ant-statistic-content')).toHaveText('11/13')
-    await expect(
-      page.getByText(
-        'Default configuration has not been confirmed. Review and save commercial settings.'
-      )
-    ).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Go to Commercial settings' })).toHaveAttribute(
+    await expect(page.getByRole('link', { name: 'Go to Business settings' })).toHaveAttribute(
       'href',
-      `${appBase}/settings/launch?from=setup-guide#sales`
-    )
-    await expect(page.getByRole('link', { name: 'Go to Commercial settings' })).toHaveCSS(
-      'color',
-      'rgb(29, 78, 216)'
-    )
-    await expect(page.getByRole('link', { name: 'Go to Store identity' })).toHaveAttribute(
-      'href',
-      `${appBase}/settings/identity?from=setup-guide`
-    )
-    await page.getByText('5. Storefront and policies').click()
-    await expect(page.getByRole('link', { name: 'Go to Policies' })).toHaveAttribute(
-      'href',
-      `${appBase}/settings/policies?from=setup-guide`
-    )
-    await expect(page.getByRole('link', { name: 'Go to Navigation' })).toHaveAttribute(
-      'href',
-      `${appBase}/storefront/navigation?from=setup-guide`
-    )
-    await expect(page.getByRole('link', { name: 'Go to Themes and preview' })).toHaveAttribute(
-      'href',
-      `${appBase}/storefront/themes?from=setup-guide`
-    )
-    await expect(page.getByRole('link', { name: 'Go to Themes and preview' })).toHaveCSS(
-      'color',
-      'rgb(29, 78, 216)'
-    )
-    await expect(
-      page.getByText('Review storefront presentation and commercial policy accuracy.')
-    ).toBeVisible()
-    const previewTask = page
-      .getByText('Storefront preview and policy content')
-      .locator('..')
-      .locator('..')
-    await expect(previewTask.getByText('Manual check')).toBeVisible()
-    await expect(previewTask.getByRole('link', { name: 'Go to Themes and preview' })).toBeVisible()
-    await page.getByText('6. Review before launch').click()
-    const testOrderTask = page.getByText('Complete shopping journey').locator('..').locator('..')
-    await expect(testOrderTask.getByText('Manual check')).toBeVisible()
-    await expect(testOrderTask.getByRole('link', { name: 'Go to Orders' })).toHaveAttribute(
-      'href',
-      `${appBase}/orders?from=setup-guide`
+      path('/settings/launch?from=setup-guide#sales')
     )
     await page.getByRole('link', { name: 'Go to Products' }).click()
-    await expect(page.getByRole('heading', { name: 'Catalog' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Setup guide product' })).toBeVisible()
+    const productCheck = findings.checks.find((check) => check.id === 'sellable_sku')!
+    productCheck.status = 'passed'
+    productCheck.reasons = []
     await page.getByRole('link', { name: 'Back to store setup guide' }).click()
-    await expect(page.getByRole('heading', { name: 'Store setup guide' })).toBeVisible()
+    await expect(page).toHaveURL(path('/welcome'))
+    await expect(page.locator('.ant-statistic-content')).toHaveText('12/13')
+    await page.getByRole('menuitem').filter({ hasText: /^Home$/ }).click()
+    await expect(
+      page.getByRole('link', { name: 'Store setup guide 1 check needs attention' })
+    ).toBeVisible()
   })
 }
 
@@ -159,7 +124,7 @@ test('setup index recovers from an unavailable destination response', async ({ p
   await expect(page.getByText('Setup destinations could not be loaded')).toBeVisible()
   await page.getByRole('button', { name: 'Retry' }).click()
   await expect(page.getByText('Setup destinations could not be loaded')).toHaveCount(0)
-  await expect(page.getByRole('link', { name: 'Go to Store identity' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Go to Store details' })).toBeVisible()
 })
 
 test('recheck keeps the current guide visible until checks and destinations are ready', async ({
@@ -240,4 +205,36 @@ test('recheck keeps the current guide visible until checks and destinations are 
     releaseDestinations()
   }
   await expect(page.locator('.ant-statistic-content')).toHaveText('13/13')
+})
+
+test('opens the same home from the root for a catalog-only employee', async ({ page }) => {
+  await mockAdminSession(page, ['catalog.read'])
+  const privateReads: string[] = []
+  page.on('request', (req) => {
+    if (/\/admin\/(reporting\/|settings\/setup-guide$|settings\/identity$)/.test(req.url()))
+      privateReads.push(req.url())
+  })
+  await page.route('**/api/admin/settings/setup-guide/destinations', (route) =>
+    route.fulfill({
+      json: { data: { destinations: guide.destinations.filter((d) => d.id === 'products') } },
+    })
+  )
+  await page.goto(path('/'))
+  await expect(page).toHaveURL(/\/dashboard$/)
+  const guideLink = page.getByRole('link', { name: 'Store setup guide', exact: true })
+  await expect(guideLink).toBeVisible()
+  await guideLink.click()
+  await expect(page.getByRole('link', { name: 'Go to Products' })).toBeVisible()
+  await expect(page.getByText('Setup checks are not authorized.')).toBeVisible()
+  expect(privateReads).toEqual([])
+})
+
+test('opens the guide from the former home checklist bookmark', async ({ page }) => {
+  await mockAdminSession(page, [])
+  await page.route('**/api/admin/settings/setup-guide/destinations', (route) =>
+    route.fulfill({ json: { data: { destinations: [] } } })
+  )
+  await page.goto(path('/dashboard#setup-guide'))
+  await expect(page).toHaveURL(path('/welcome'))
+  await expect(page.getByRole('heading', { name: 'Store setup guide' })).toBeVisible()
 })

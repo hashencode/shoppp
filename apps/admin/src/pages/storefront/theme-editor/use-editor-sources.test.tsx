@@ -38,6 +38,30 @@ afterAll(() => server.close())
 const wrapper = ({ children }: PropsWithChildren) => <I18nProvider>{children}</I18nProvider>
 
 describe('editor source identity', () => {
+  it('ignores a prepared source that arrives after the editor unmounts', async () => {
+    let finish!: () => void
+    const response = new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    server.use(
+      http.get('*/admin/storefront-experiences/catalog-releases/prepared-source', async () => {
+        await response
+        return HttpResponse.json({ data: release('prepared-source') })
+      })
+    )
+    const { result, unmount } = renderHook(
+      () => useEditorSources({ draftId: 'draft', canPreview: true, canPrepare: true }),
+      { wrapper }
+    )
+    let preparation!: ReturnType<typeof result.current.prepare>
+    act(() => {
+      preparation = result.current.prepare()
+    })
+    unmount()
+    finish()
+    expect(await preparation).toBeUndefined()
+  })
+
   it('does not replace a newly prepared exact source with a late initial list', async () => {
     let releaseList!: () => void
     const response = new Promise<void>((resolve) => {

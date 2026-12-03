@@ -7,6 +7,7 @@ import {
   type ExperienceSnapshot,
 } from "@shoppp/contracts";
 
+import { editorBindings } from "../../../storefront/tests/fixtures/editor-context";
 import { fashionStoreSuccessorPackage } from "../../../storefront/app/themes/fashion-store/package-registry";
 
 import { createApp } from "../../src/http/app";
@@ -2378,4 +2379,285 @@ describe("private candidate builder integration", () => {
     exerciseExactSparseTuple,
     180_000,
   );
+
+  test("uses the published product revision for choosing, saving, and freezing a theme image", async () => {
+    const app = appFor();
+    const original = "catalog/candidate.webp",
+      replacement = "catalog/theme-revision-replacement.webp";
+    const listing = async (path: string) => {
+      const response = await app.fetch(adminRequest(path), env);
+      expect(response.status).toBe(200);
+      return (await response.json<{ data: { key: string }[] }>()).data.map(({ key }) => key);
+    };
+    const source = await env.DB.prepare("SELECT product_id FROM product_media WHERE r2_key = ?")
+      .bind(original)
+      .first<string>("product_id");
+    expect(source).toBeTruthy();
+    expect(await listing("/admin/storefront-experiences/media")).toContain(original);
+    const created = await app.fetch(
+      adminRequest("/admin/storefront-experiences/drafts", {
+        method: "POST",
+        body: JSON.stringify({
+          draft: {
+            themeId: "fashion-store",
+            themeVersion: "1.3.0",
+            presetId: "source-parity",
+            experienceId: "c3-media-revision",
+            bindings: editorBindings,
+            overrides: [],
+          },
+          reason: "Start theme image draft",
+        }),
+      }),
+      env,
+    );
+    expect(created.status).toBe(201);
+    const {
+      data: { id },
+    } = await created.json<{ data: { id: string } }>();
+    const save = async (version: number, key?: string) =>
+      app.fetch(
+        adminRequest(`/admin/storefront-experiences/drafts/${id}`, {
+          method: "PUT",
+          body: JSON.stringify({
+            expectedVersion: version,
+            reason: "Choose artwork",
+            bindings: editorBindings,
+            overrides: key
+              ? [
+                  {
+                    templateId: "fashion-store-home",
+                    presetId: "source-parity",
+                    schemaVersion: 4,
+                    operations: [
+                      {
+                        kind: "set-setting",
+                        instanceId: "hero-slide-1",
+                        settingId: "product-image",
+                        value: { kind: "catalog", key, alt: "Campaign", width: 100, height: 100 },
+                      },
+                    ],
+                  },
+                ]
+              : [],
+          }),
+        }),
+        env,
+      );
+    const freeze = async () =>
+      app.fetch(
+        adminRequest("/admin/catalog/releases/preview-candidates", {
+          method: "POST",
+          body: JSON.stringify({ draftId: id, reason: "Freeze draft image" }),
+        }),
+        env,
+      );
+    expect((await save(1, original)).status).toBe(200);
+    expect((await freeze()).status).toBe(201);
+    expect((await save(2)).status).toBe(200);
+    const imageId = crypto.randomUUID(),
+      revisionId = "c3-image-change";
+    const now = new Date().toISOString();
+    const content = {
+      name: product.name,
+      description: product.description,
+      seoTitle: product.seoTitle,
+      seoDescription: product.seoDescription,
+      presentation: null,
+      media: [{ id: imageId, r2Key: replacement, altText: "Replacement", width: 100, height: 100 }],
+    };
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO product_media_assets (id, product_id, r2_key, created_at) VALUES (?, ?, ?, ?)",
+      ).bind(imageId, source, replacement, now),
+      env.DB.prepare(
+        "INSERT INTO product_revisions (id,product_id,base_product_version,version,status,content_json,created_by,created_at,updated_at,published_at) VALUES (?, ?, 1,1,'published',?,'admin-candidate',?,?,?)",
+      ).bind(revisionId, source, JSON.stringify(content), now, now, now),
+    ]);
+    try {
+      await env.MEDIA.put(replacement, "revised artwork");
+      const choices = await listing("/admin/storefront-experiences/media");
+      expect(choices).not.toContain(original);
+      expect(choices).toContain(replacement);
+      expect(await listing("/admin/storefront-experiences/media?selectedKey=" + original)).toEqual(
+        [],
+      );
+      expect(await listing("/admin/settings/store-identity/media")).toContain(original);
+      expect((await save(3, original)).status).toBe(422);
+      expect((await save(3, replacement)).status).toBe(200);
+      const built = await freeze();
+      expect(built.status, await built.clone().text()).toBe(201);
+      const {
+        data: { id: releaseId },
+      } = await built.json<{ data: { id: string } }>();
+      const detail = await app.fetch(
+        adminRequest(`/admin/catalog/releases/preview-candidates/${releaseId}`),
+        env,
+      );
+      const {
+        data: { manifest },
+      } = await detail.json<{
+        data: { manifest: { themeMedia: { key: string; src: string }[] } };
+      }>();
+      expect(manifest.themeMedia.map(({ key }) => key)).toEqual([replacement]);
+      expect(
+        await (await env.MEDIA.get(new URL(manifest.themeMedia[0]!.src).pathname.slice(1)))?.text(),
+      ).toBe("revised artwork");
+    } finally {
+      await env.DB.prepare("DELETE FROM product_revisions WHERE id = ?").bind(revisionId).run();
+      await env.DB.prepare("DELETE FROM product_media_assets WHERE id = ?").bind(imageId).run();
+      await env.MEDIA.delete(replacement);
+    }
+  });
+
+  test("freezes only theme images used by the chosen draft and protects uploaded bytes", async () => {
+    const app = appFor();
+    const png = Uint8Array.from(
+      atob(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jNXsAAAAASUVORK5CYII=",
+      ),
+      (c) => c.charCodeAt(0),
+    );
+    const headers = { "Content-Type": "image/png", "Content-Length": String(png.byteLength) };
+    const upload = async (name: string) => {
+      const result = await app.fetch(
+        adminRequest(`/admin/storefront-experiences/media?name=${name}&width=1&height=1`, {
+          method: "POST",
+          headers,
+          body: png,
+        }),
+        env,
+      );
+      expect(result.status, await result.clone().text()).toBe(201);
+      return (await result.json<{ data: { key: string } }>()).data.key;
+    };
+    const used = await upload("campaign.png"),
+      unused = await upload("unused.png");
+    const overwrite = await app.fetch(
+      adminRequest(`/admin/media/${used}`, { method: "PUT", headers, body: png }),
+      env,
+    );
+    expect(overwrite.status).toBe(422);
+    const collectionId = await env.DB.prepare(
+      "SELECT id FROM collections WHERE slug = 'travel'",
+    ).first<string>("id");
+    const bindings = editorBindings.map((binding) =>
+      binding.kind === "catalog"
+        ? { ...binding, reference: { kind: "collection", id: collectionId! } }
+        : binding,
+    );
+    const draft = {
+      themeId: "fashion-store",
+      themeVersion: "1.3.0",
+      presetId: "source-parity",
+      experienceId: "c3-theme-artwork",
+      bindings,
+      overrides: [],
+    };
+    const draftRes = await app.fetch(
+      adminRequest("/admin/storefront-experiences/drafts", {
+        method: "POST",
+        body: JSON.stringify({ draft, reason: "Start an image draft" }),
+      }),
+      env,
+    );
+    expect(draftRes.status, await draftRes.clone().text()).toBe(201);
+    const {
+      data: { id },
+    } = await draftRes.json<{ data: { id: string } }>();
+    const write = await app.fetch(
+      adminRequest(`/admin/storefront-experiences/drafts/${id}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          expectedVersion: 1,
+          reason: "Replace artwork",
+          bindings,
+          overrides: [
+            {
+              templateId: "fashion-store-home",
+              presetId: "source-parity",
+              schemaVersion: 4,
+              operations: [
+                {
+                  kind: "set-setting",
+                  instanceId: "hero-slide-1",
+                  settingId: "product-image",
+                  value: { kind: "catalog", key: used, alt: "Campaign", width: 1, height: 1 },
+                },
+              ],
+            },
+          ],
+        }),
+      }),
+      env,
+    );
+    expect(write.status, await write.clone().text()).toBe(200);
+    // Saved validation records pin the candidates until this final test's database is discarded.
+    preserveExactTupleReceipt = true;
+    const oldCandidate = await app.fetch(
+      adminRequest("/admin/catalog/releases/preview-candidates", {
+        method: "POST",
+        body: JSON.stringify({ reason: "Prepare store sources without draft media" }),
+      }),
+      env,
+    );
+    expect(oldCandidate.status).toBe(201);
+    const {
+      data: { id: oldId },
+    } = await oldCandidate.json<{ data: { id: string } }>();
+    const oldValidation = await app.fetch(
+      adminRequest(`/admin/storefront-experiences/drafts/${id}/validate`, {
+        method: "POST",
+        body: JSON.stringify({
+          expectedVersion: 2,
+          catalogReleaseId: oldId,
+          reason: "Validate against an older catalog",
+        }),
+      }),
+      env,
+    );
+    expect(oldValidation.status).toBe(200);
+    expect(await oldValidation.json()).toMatchObject({
+      data: {
+        status: "invalid",
+        issues: [{ code: "theme_image_missing", path: "hero-slide-1.product-image" }],
+      },
+    });
+    const candidate = await app.fetch(
+      adminRequest("/admin/catalog/releases/preview-candidates", {
+        method: "POST",
+        body: JSON.stringify({ reason: "Freeze selected artwork", draftId: id }),
+      }),
+      env,
+    );
+    expect(candidate.status, await candidate.clone().text()).toBe(201);
+    const {
+      data: { id: candidateId },
+    } = await candidate.json<{ data: { id: string } }>();
+    const validated = await app.fetch(
+      adminRequest(`/admin/storefront-experiences/drafts/${id}/validate`, {
+        method: "POST",
+        body: JSON.stringify({
+          expectedVersion: 2,
+          catalogReleaseId: candidateId,
+          reason: "Validate the frozen image",
+        }),
+      }),
+      env,
+    );
+    expect(validated.status, await validated.clone().text()).toBe(200);
+    expect(await validated.json()).toMatchObject({ data: { status: "valid", issues: [] } });
+    const detail = await app.fetch(
+      adminRequest(`/admin/catalog/releases/preview-candidates/${candidateId}`),
+      env,
+    );
+    const {
+      data: { manifest },
+    } = await detail.json<{ data: { manifest: { themeMedia: { key: string; src: string }[] } } }>();
+    expect(manifest.themeMedia.map((m) => m.key)).toEqual([used]);
+    expect(JSON.stringify(manifest)).not.toContain(unused);
+    const frozenKey = new URL(manifest.themeMedia[0]!.src).pathname.slice(1);
+    expect(frozenKey).toMatch(/^catalog-release-media\/sha256\//);
+    expect(new Uint8Array(await (await env.MEDIA.get(frozenKey))!.arrayBuffer())).toEqual(png);
+  });
 });

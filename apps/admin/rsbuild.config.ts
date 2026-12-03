@@ -107,6 +107,9 @@ export default defineConfig(({ command, envMode }) => {
             })
           },
           proxy: {
+            ...(envMode === 'development'
+              ? { '/media/': { target: apiProxyTarget, changeOrigin: true } }
+              : {}),
             '/api': {
               target: apiProxyTarget,
               changeOrigin: true,

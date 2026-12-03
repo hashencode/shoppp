@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { storefrontEditorPathKey } from "../../../../theme-engine/editor-context";
 import type { Component } from "vue";
 
 import type { ThemeAssetResolver } from "../../../../theme-engine/assets";
@@ -29,6 +30,7 @@ const properties = defineProps<{
 }>();
 
 const router = useRouter();
+const editorPath = inject(storefrontEditorPathKey, undefined);
 const contentPages = {
   "/account": { component: FashionStoreAccountPage, route: "account" },
   "/about": { component: FashionStoreAboutPage, route: "about" },
@@ -42,7 +44,7 @@ const contentPages = {
   "/wishlist": { component: FashionStoreWishlistPage, route: "wishlist" },
 } as const;
 const routePresentation = computed(() => {
-  const path = normalizeThemeRoutePath(router.currentRoute.value.path);
+  const path = normalizeThemeRoutePath(editorPath?.value ?? router.currentRoute.value.path);
   const releasedContent = resolveFashionStoreReleasedContentPresentation(properties.viewModel);
   if (releasedContent) {
     const releasedRoute = releasedContent.route === "/contact" ? "contact" : "article";

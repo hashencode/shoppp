@@ -15,9 +15,9 @@ export const revenueFixture = (query: ReportingQuery): RevenueReport => ({
     metrics: {
       grossSales: 2000,
       netSales: -100,
-      orderCount: 0,
+      orderCount: 1,
       refundTotal: 2100,
-      averageOrderValue: 0,
+      averageOrderValue: 2000,
     },
   },
   current: {
@@ -26,13 +26,13 @@ export const revenueFixture = (query: ReportingQuery): RevenueReport => ({
     metrics: {
       grossSales: 3500,
       netSales: -500,
-      orderCount: 2,
+      orderCount: 3,
       refundTotal: 4000,
-      averageOrderValue: 1750,
+      averageOrderValue: 1167,
     },
     series: [
       { date: query.startDate, grossSales: 1000, netSales: 1000, orderCount: 1, refundTotal: 0 },
-      { date: query.endDate, grossSales: 2500, netSales: -1500, orderCount: 1, refundTotal: 4000 },
+      { date: query.endDate, grossSales: 2500, netSales: -1500, orderCount: 2, refundTotal: 4000 },
     ],
   },
   definitions: { grossSales: 'Paid orders', refundTotal: 'Completed refunds' },

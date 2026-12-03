@@ -62,7 +62,8 @@ export const AuthProvider = ({ children }: PropsWithChildren) => {
 
   const refreshSession = useCallback(async () => {
     const request = ++sessionRequest.current
-    setStatus('loading')
+    // Keep public forms mounted while verifying a newly activated account.
+    setStatus((current) => (current === 'authenticated' ? 'loading' : current))
     setSessionError(null)
     try {
       const nextSession = await fetchAdminSession()
@@ -88,7 +89,6 @@ export const AuthProvider = ({ children }: PropsWithChildren) => {
 
   const login = useCallback(async (email: string, password: string) => {
     const request = ++sessionRequest.current
-    setStatus('loading')
     setSessionError(null)
     try {
       const nextSession = await loginAdmin({ email, password })

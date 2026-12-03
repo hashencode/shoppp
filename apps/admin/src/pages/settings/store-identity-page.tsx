@@ -8,6 +8,7 @@ import { normalizeApiError, type ApiError } from '../../infrastructure/http/api-
 import {
   fetchStoreIdentity,
   STORE_IDENTITY_UPDATED,
+  storeIdentityRefreshChannel,
   updateStoreIdentity,
   type StoreIdentityView,
 } from '../../services/platform/api'
@@ -19,6 +20,7 @@ import { FormSubmitToolbar } from '../../shared/components/form-submit-toolbar'
 import { QueryStateBlock } from '../../shared/components/query-state-block'
 import { FORM_CARD_BODY_WIDTH_CLASS_NAME } from '../../shared/template-kit/form/form-content-width'
 import { FORM_ERROR_SCROLL_OPTIONS } from '../../shared/template-kit/form/form-validation-scroll'
+import { useListRefreshChannel } from '../../shared/template-kit/hooks/use-list-refresh-channel'
 import { ForbiddenPage } from '../forbidden-page'
 
 void React
@@ -45,6 +47,7 @@ export const StoreIdentityPage = () => {
   const translateNow = useCurrentTranslate()
   const { message } = App.useApp()
   const { permissions, role } = useAuth()
+  const { publishRefresh } = useListRefreshChannel(storeIdentityRefreshChannel)
   const canRead = hasPermission(role, 'identity.read', permissions)
   const canWrite = hasPermission(role, 'identity.write', permissions)
   const [form] = Form.useForm<Values>()
@@ -164,6 +167,7 @@ export const StoreIdentityPage = () => {
         storefrontName: values.storefrontName,
         tagline: values.tagline,
       })
+      publishRefresh()
       if (!alive.current) return
       apply(saved)
       window.dispatchEvent(

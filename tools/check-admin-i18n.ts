@@ -182,10 +182,6 @@ export const dynamicCatalogs = [
     variable: "resourceKindMessages",
   },
   {
-    filePath: "apps/admin/src/pages/storefront/storefront-link-editor.tsx",
-    variable: "targetBehaviorLabels",
-  },
-  {
     filePath: "packages/contracts/src/admin.ts",
     variable: "ADMIN_PERMISSION_CATALOG",
     fields: ["category", "label", "description"],

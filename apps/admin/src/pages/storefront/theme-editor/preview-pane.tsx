@@ -1,19 +1,30 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Alert, Button, Space, Tag } from 'antd'
+import { Button, Empty, Spin } from 'antd'
 import {
   editorChildMessageSchema,
   isEditorMessageSource,
   type EditorDocument,
   type EditorParentMessage,
 } from '@shoppp/contracts'
+import { attachCanvasHover } from './canvas-hover'
+import { editorBlockTitle, editorSectionTitle } from './editor-labels'
 import { apiClient } from '../../../infrastructure/http/api-client'
 import { useI18n } from '../../../shared/contexts/i18n-context'
+import { localizeThemeError } from '../theme-feedback'
+import type { StorefrontEditorResource } from '../storefront-link-editor'
+import type { StorefrontCatalogRelease } from '../../../services/storefront/api'
 
 void React
 type Identity = { id: string; nonce: string; expiresAt: string }
+export type EditorStore = {
+  resources: StorefrontEditorResource[]
+  menus: NonNullable<StorefrontCatalogRelease['menus']>
+  hasStoreIdentity: boolean
+}
 type Props = {
   draftId: string
-  releaseId: string
+  editable: boolean
+  onStore: (store: EditorStore | null) => void
   revision: number
   document: EditorDocument
   templateId: string
@@ -21,25 +32,58 @@ type Props = {
   path: string
   mode: 'inspect' | 'browse'
   width: number | '100%'
+  onShortcut: (event: KeyboardEvent) => void
   onSelect: (id: string) => void
   onNavigate: (path: string) => void
 }
 
 export const EditorPreviewPane = (props: Props) => {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const frame = useRef<HTMLIFrameElement>(null)
   const latest = useRef(props)
   useLayoutEffect(() => {
     latest.current = props
   })
-  const connection = useRef<{ identity: Identity; scope: string; initialized: boolean } | null>(
-    null
-  )
+  const connection = useRef<{ identity: Identity; initialized: boolean } | null>(null)
   const generation = useRef(0)
-  const [ready, setReady] = useState(0)
-  const [applied, setApplied] = useState<{ scope: string; revision: number } | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const scope = `${props.draftId}:${props.releaseId}`
+  const [attempt, setAttempt] = useState(0)
+  const [applied, setApplied] = useState<number | null>(null)
+  const [failure, setFailure] = useState('')
+  const hasPreview = applied !== null && !failure
+  const handleFrameKey = useCallback((event: KeyboardEvent) => latest.current.onShortcut(event), [])
+  const hover = useRef<ReturnType<typeof attachCanvasHover> | null>(null)
+  useEffect(() => {
+    const node = frame.current
+    let frameDocument: Document | null = null
+    function detach() {
+      frameDocument?.removeEventListener('keydown', handleFrameKey)
+      hover.current?.dispose()
+      hover.current = null
+    }
+    const attach = () => {
+      detach()
+      frameDocument = node?.contentDocument ?? null
+      if (!frameDocument?.body) return
+      frameDocument.addEventListener('keydown', handleFrameKey)
+      hover.current = attachCanvasHover(frameDocument, (id) => {
+        const { document, templateId, mode } = latest.current
+        if (mode !== 'inspect') return
+        if (id === 'shared-header' || id === 'shared-footer') return t('Header and footer')
+        for (const section of document.templates.find((page) => page.id === templateId)?.sections ??
+          []) {
+          if (section.id === id) return editorSectionTitle(section, t)
+          const index = section.blocks.findIndex((block) => block.id === id)
+          if (index >= 0) return editorBlockTitle(section.blocks[index]!, index, t)
+        }
+      })
+    }
+    attach()
+    node?.addEventListener('load', attach)
+    return () => {
+      node?.removeEventListener('load', attach)
+      detach()
+    }
+  }, [handleFrameKey, attempt, t])
   const post = useCallback(
     (message: EditorParentMessage) =>
       frame.current?.contentWindow?.postMessage(message, window.location.origin),
@@ -48,7 +92,7 @@ export const EditorPreviewPane = (props: Props) => {
   const send = useCallback(() => {
     const current = connection.current,
       value = latest.current
-    if (!current?.initialized || current.scope !== `${value.draftId}:${value.releaseId}`) return
+    if (!current?.initialized) return
     post({
       kind: 'update',
       protocol: 1,
@@ -62,39 +106,37 @@ export const EditorPreviewPane = (props: Props) => {
       mode: value.mode,
     })
   }, [post])
-  const connect = useCallback(async () => {
-    const value = latest.current,
-      request = ++generation.current
-    connection.current = null
-    if (!value.releaseId) return
-    try {
-      const response = await apiClient.post<{ data: Identity }>(
-        `/admin/storefront-experiences/drafts/${value.draftId}/editor-sessions`,
-        { catalogReleaseId: value.releaseId }
-      )
-      if (request !== generation.current) return
-      connection.current = {
-        identity: response.data.data,
-        scope: `${value.draftId}:${value.releaseId}`,
-        initialized: false,
-      }
-      setError(null)
-      post({
-        kind: 'initialize',
-        protocol: 1,
-        sessionId: response.data.data.id,
-        nonce: response.data.data.nonce,
-      })
-    } catch (cause) {
-      if (request === generation.current)
-        setError(cause instanceof Error ? cause.message : t('Preview unavailable'))
-    }
-  }, [post, t])
-  const connectRef = useRef(connect)
-  useLayoutEffect(() => {
-    connectRef.current = connect
-  })
   useEffect(() => {
+    let active = true
+    let timeout: number
+    const waitForFrame = () => {
+      window.clearTimeout(timeout)
+      timeout = window.setTimeout(() => {
+        setFailure('The preview did not respond.')
+      }, 20_000)
+    }
+    waitForFrame()
+    const connect = async () => {
+      const request = ++generation.current
+      connection.current = null
+      waitForFrame()
+      try {
+        const { data } = await apiClient.post<{ data: Identity & { store: EditorStore } }>(
+          `/admin/storefront-experiences/drafts/${latest.current.draftId}/editor-sessions`,
+          {}
+        )
+        if (!active || request !== generation.current) return
+        const { id, nonce } = data.data
+        latest.current.onStore(data.data.store)
+        connection.current = { identity: data.data, initialized: false }
+        post({ kind: 'initialize', protocol: 1, sessionId: id, nonce })
+      } catch (cause) {
+        if (!active || request !== generation.current) return
+        window.clearTimeout(timeout)
+        latest.current.onStore(null)
+        setFailure(localizeThemeError(cause, t))
+      }
+    }
     const receive = (event: MessageEvent) => {
       if (
         !isEditorMessageSource(event, window.location.origin, frame.current?.contentWindow ?? null)
@@ -104,7 +146,7 @@ export const EditorPreviewPane = (props: Props) => {
       if (!parsed.success) return
       const message = parsed.data
       if (message.kind === 'ready') {
-        setReady((value) => value + 1)
+        void connect()
         return
       }
       const current = connection.current
@@ -119,32 +161,44 @@ export const EditorPreviewPane = (props: Props) => {
         send()
         return
       }
-      if (message.kind === 'error' && message.revision === 0 && !current.initialized) {
-        setError(message.message)
-        return
-      }
-      if (message.revision !== latest.current.revision) return
+      const initializing = message.revision === 0 && !current.initialized
+      const sessionFailure =
+        message.kind === 'error' &&
+        ['Store data could not be read.', 'The preview session is no longer available.'].includes(
+          message.message
+        )
+      if (!initializing && !sessionFailure && message.revision !== latest.current.revision) return
       if (message.kind === 'applied') {
-        setApplied({ scope: current.scope, revision: message.revision })
-        setError(null)
-      } else if (message.kind === 'error') setError(message.message)
-      else if (message.kind === 'select') latest.current.onSelect(message.instanceId)
+        window.clearTimeout(timeout)
+        hover.current?.refresh()
+        setApplied(message.revision)
+        setFailure('')
+      } else if (message.kind === 'error') {
+        window.clearTimeout(timeout)
+        if (initializing || sessionFailure) {
+          connection.current = null
+          latest.current.onStore(null)
+        }
+        setFailure(
+          [
+            'Store data could not be read.',
+            'The preview session is no longer available.',
+            'This page could not be rendered.',
+          ].includes(message.message)
+            ? message.message
+            : 'Store preview could not be loaded.'
+        )
+      } else if (message.kind === 'select') latest.current.onSelect(message.instanceId)
       else if (message.kind === 'navigate') latest.current.onNavigate(message.path)
     }
     window.addEventListener('message', receive)
     return () => {
-      generation.current++
+      active = false
+      window.clearTimeout(timeout)
       connection.current = null
       window.removeEventListener('message', receive)
     }
-  }, [send])
-  useEffect(() => {
-    if (ready) void connectRef.current()
-    return () => {
-      generation.current++
-      connection.current = null
-    }
-  }, [scope, ready])
+  }, [send, post, attempt, t])
   useEffect(() => {
     send()
   }, [
@@ -157,44 +211,40 @@ export const EditorPreviewPane = (props: Props) => {
     send,
   ])
   return (
-    <section className="flex min-w-0 flex-col gap-3" aria-label={t('Design preview')}>
-      <Space wrap>
-        <Tag
-          color={
-            applied?.scope === scope && applied.revision === props.revision && !error
-              ? 'success'
-              : 'default'
-          }
-        >
-          {t(
-            applied?.scope === scope && applied.revision === props.revision && !error
-              ? 'Preview updated'
-              : 'Preview not updated'
+    <section className="theme-editor-preview-panel" aria-label={t('Design preview')}>
+      <div className="theme-editor-canvas">
+        <div className="theme-editor-device" style={{ width: props.width }}>
+          {hasPreview && applied !== props.revision && (
+            <span className="theme-editor-preview-pending">{t('Preview not updated')}</span>
           )}
-        </Tag>
-        <Button size="small" onClick={() => void connect()} disabled={!props.releaseId}>
-          {t('Reconnect preview')}
-        </Button>
-      </Space>
-      {error ? <Alert type="warning" title={t('Preview unavailable')} description={error} /> : null}
-      {!props.releaseId ? (
-        <Alert type="info" title={t('Choose published sources to preview the store.')} />
-      ) : null}
-      <div
-        className="min-w-0 overflow-auto rounded-lg border border-solid p-2"
-        style={{
-          background: 'var(--ant-color-fill-tertiary)',
-          borderColor: 'var(--ant-color-border)',
-        }}
-      >
-        <iframe
-          ref={frame}
-          title={t('Design preview')}
-          src="/theme-editor/"
-          sandbox="allow-scripts allow-same-origin"
-          className="block min-h-[640px] max-w-none border-0 bg-white"
-          style={{ width: props.width, marginInline: 'auto' }}
-        />
+          {!hasPreview && (
+            <div className="theme-editor-empty">
+              {failure ? (
+                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t(failure)}>
+                  <Button
+                    onClick={() => {
+                      setFailure('')
+                      setApplied(null)
+                      setAttempt((value) => value + 1)
+                    }}
+                  >
+                    {t('Retry')}
+                  </Button>
+                </Empty>
+              ) : (
+                <Spin aria-label={t('Loading preview…')} />
+              )}
+            </div>
+          )}
+          <iframe
+            ref={frame}
+            key={attempt}
+            title={t('Design preview')}
+            src={`/theme-editor/?locale=${locale}&editable=${props.editable ? 1 : 0}`}
+            sandbox="allow-scripts allow-same-origin"
+            hidden={!hasPreview}
+          />
+        </div>
       </div>
     </section>
   )

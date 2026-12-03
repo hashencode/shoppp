@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { Component } from "vue";
+import { liveCommerceModeKey } from "./runtime-commerce";
 import type { PageTemplate } from "@shoppp/contracts";
 import { themeStyleCss } from "./styles";
 import EditorRegion from './editor-region.vue';
@@ -20,28 +22,37 @@ const properties = defineProps<{
   template: PageTemplate;
   checkoutAdapter?: StorefrontCheckoutAdapter;
   editor?: boolean;
+  storeEditor?: { emptySection: Component };
 }>();
 
 if (properties.actionAdapter) provide(storefrontActionAdapterKey, properties.actionAdapter);
 provide(storefrontEditorModeKey, properties.editor ?? false);
+if (properties.storeEditor) provide(liveCommerceModeKey, true);
 if (properties.checkoutAdapter) provide(storefrontCheckoutAdapterKey, properties.checkoutAdapter);
 
 const registry = computed(() => composeThemeRegistries(coreThemeRegistry, properties.registry));
 const tree = computed(() => renderThemeTreePlan(properties.template, registry.value));
 const inheritedShellViewModel = inject(storefrontPresentationShellKey, undefined);
 const plan = computed(() =>
-  tree.value.sections.map((section) => ({
-    ...section,
-    blocks: section.blocks.map((block) => ({
-      ...block,
-      viewModel: properties.provider.resolve({ instanceId: block.instance.id }),
-    })),
-    viewModel: properties.provider.resolve({
+  tree.value.sections.map((section) => {
+    const viewModel = properties.provider.resolve({
       expectedKind: section.expectedViewModelKind,
       instanceId: section.instance.id,
       settings: section.instance.settings,
-    }),
-  })),
+    });
+    return {
+      ...section,
+      component:
+        properties.storeEditor && viewModel.kind === "theme-section" && viewModel.data.editorEmpty
+          ? properties.storeEditor.emptySection
+          : section.component,
+      blocks: section.blocks.map((block) => ({
+        ...block,
+        viewModel: properties.provider.resolve({ instanceId: block.instance.id }),
+      })),
+      viewModel,
+    };
+  }),
 );
 const rendererShellViewModel = computed(() => {
   if (!tree.value.shell) return inheritedShellViewModel?.value;
