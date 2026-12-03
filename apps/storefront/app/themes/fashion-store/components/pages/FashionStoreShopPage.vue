@@ -29,6 +29,7 @@ const sort = ref<CatalogSort>("featured");
 const availability = shallowRef<RuntimeCatalogVariant[]>();
 const availabilityStatus = ref<"idle" | "loading" | "failed">("idle");
 const retryCount = ref(0);
+const catalogControls = ref<HTMLElement | null>(null);
 const hasLiveSelection = computed(() => Boolean(properties.presentation.availableOptions &&
   (activeFilters.color || activeFilters.size || sort.value !== "featured")));
 const currency = computed(() => properties.presentation.items[0]?.product.commerce?.currency);
@@ -63,11 +64,24 @@ const visibleProducts = computed(() => {
     ),
   );
 });
-function clearSelection() {
+function restoreFilterFocus(event: MouseEvent): void {
+  if (document.activeElement === event.currentTarget) {
+    catalogControls.value?.querySelector("select")?.focus();
+  }
+}
+
+function clearSelection(event: MouseEvent): void {
+  restoreFilterFocus(event);
   delete activeFilters.color;
   delete activeFilters.size;
   sort.value = "featured";
 }
+
+function retryAvailability(event: MouseEvent): void {
+  restoreFilterFocus(event);
+  retryCount.value += 1;
+}
+
 const currentPage = ref(2);
 const actionCount = ref(0);
 const arrivalIndex = ref(0);
@@ -149,7 +163,7 @@ function recordProductIntent(kind: "cart" | "quickView" | "wishlist"): void {
           <p v-if="presentation.description" class="text-center mb-45px">
             {{ presentation.description }}
           </p>
-          <div v-if="hydrated && commerce?.availableVariants && presentation.availableOptions && presentation.items.length" class="catalog-controls">
+          <div v-if="hydrated && commerce?.availableVariants && presentation.availableOptions && presentation.items.length" ref="catalogControls" class="catalog-controls">
             <label v-if="presentation.availableOptions.color.length">Color
               <select v-model="activeFilters.color" class="form-select">
                 <option :value="undefined">All colors</option>
@@ -174,7 +188,7 @@ function recordProductIntent(kind: "cart" | "quickView" | "wishlist"): void {
           <p v-if="availabilityStatus === 'loading'" role="status">Checking availability…</p>
           <p v-if="availabilityStatus === 'failed'" role="status">
             Couldn’t check availability. Showing the full collection.
-            <button type="button" class="text-decoration-underline" @click="retryCount++">Try again</button>
+            <button type="button" class="catalog-retry text-decoration-underline" @click="retryAvailability">Try again</button>
           </p>
           <div :class="rowClass">
             <div :class="gridColumnClass">
@@ -387,6 +401,11 @@ function recordProductIntent(kind: "cart" | "quickView" | "wishlist"): void {
   border: 0;
   color: inherit;
   padding: 6px 0;
+}
+.catalog-controls :is(select, button):focus-visible,
+.catalog-retry:focus-visible {
+  outline: 2px solid #232323;
+  outline-offset: 2px;
 }
 @media (max-width: 575px) {
   .catalog-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }

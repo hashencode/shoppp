@@ -156,7 +156,10 @@ defineExpose({ closeTransient });
     >
       <div class="container-fluid">
         <div class="col-auto col-xxl-3 col-lg-2 menu-logo">
-          <div :class="liveMode ? 'header-icon d-none d-xxl-flex' : 'header-icon d-none d-lg-flex'">
+          <div
+            class="header-icon d-none"
+            :class="liveMode ? 'fashion-store-public-contact d-xxl-flex' : 'd-lg-flex'"
+          >
             <div v-if="publicContact?.supportEmail" class="widget-text icon alt-font">
               <a :href="`mailto:${publicContact.supportEmail}`">{{ publicContact.supportEmail }}</a>
             </div>
@@ -236,7 +239,7 @@ defineExpose({ closeTransient });
           <a
             v-if="configuration?.logoPresentation?.visible !== false"
             class="navbar-brand"
-            :class="{ 'd-none d-lg-flex': configuration?.logoPresentation?.mobileVisible === false }"
+            :class="{ 'd-none d-lg-grid': configuration?.logoPresentation?.mobileVisible === false }"
             href="/"
             data-fashion-store-route
             :data-logo-asset-id="configuration?.logoPresentation?.assetId"
@@ -249,7 +252,9 @@ defineExpose({ closeTransient });
                 : undefined,
             }"
           >
-            <span v-if="liveMode && !configuredLogo()" class="fashion-store-brand-name">{{ configuredBrandName }}</span>
+            <span v-if="liveMode && !configuredLogo()" class="fashion-store-brand-name">{{
+              configuredBrandName
+            }}</span>
             <template v-else>
               <img
                 :alt="configuration?.logo?.alt ?? ''"
@@ -405,6 +410,8 @@ defineExpose({ closeTransient });
   font-size: 20px;
   font-weight: 600;
   line-height: 1.3;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .fashion-store-header-surface-transparent-overlay {
   position: absolute;
@@ -437,11 +444,33 @@ defineExpose({ closeTransient });
 .fashion-store-header-canonical .menu-logo {
   display: flex;
   align-items: center;
+  min-width: 0;
+}
+.fashion-store-header-canonical .fashion-store-public-contact {
+  flex: none;
+  max-width: 50%;
+  margin-inline-end: 10px;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.fashion-store-public-contact .widget-text {
+  min-width: 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.fashion-store-public-contact .widget-text > a {
+  padding-left: 0;
+  font-size: 14px;
 }
 .fashion-store-header-canonical .navbar-brand {
   display: flex;
+  min-width: 0;
   max-width: 167px;
   margin: 0;
+}
+.fashion-store-header-canonical .navbar-brand:has(.fashion-store-brand-name) {
+  max-width: 100%;
+  padding-block: 0;
 }
 .fashion-store-header-canonical .navbar-brand img {
   max-width: 100%;
@@ -453,6 +482,31 @@ defineExpose({ closeTransient });
   padding-left: 20px;
   font-size: 17px;
   font-weight: 600;
+}
+.fashion-store-header-canonical [data-released-header-navigation] .dropdown-toggle {
+  display: inline-grid;
+  place-items: center;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+.fashion-store-header-canonical [data-released-header-navigation] .dropdown-toggle::after {
+  content: none;
+}
+.fashion-store-header-canonical [data-released-header-navigation] .dropdown-toggle[aria-expanded="true"] > .fashion-store-icon {
+  transform: rotate(180deg);
+}
+@media (min-width: 992px) {
+  .fashion-store-header-canonical .navbar-brand[data-logo-asset-id] {
+    display: grid;
+    width: 167px;
+  }
+  .fashion-store-header-canonical .navbar-brand[data-logo-asset-id] img {
+    grid-area: 1 / 1;
+  }
 }
 @media (max-width: 1599px) {
   .fashion-store-header-canonical .fashion-store-header-social {
@@ -478,6 +532,9 @@ defineExpose({ closeTransient });
     padding-left: 15px;
     flex-wrap: nowrap;
   }
+  .fashion-store-header-canonical .menu-logo {
+    flex-shrink: 1;
+  }
   .fashion-store-header-canonical .menu-order {
     order: 3;
     margin-left: 0;
@@ -488,10 +545,11 @@ defineExpose({ closeTransient });
   }
   .fashion-store-header-canonical .navbar > .container-fluid > .text-end {
     margin-left: auto;
+    flex-shrink: 0;
   }
   .fashion-store-header-canonical .navbar-collapse {
     position: absolute;
-    top: 80px;
+    top: 100%;
     right: 0;
     left: 0;
     background: #fff;
@@ -507,7 +565,7 @@ defineExpose({ closeTransient });
     padding-left: 0;
   }
   .fashion-store-header-canonical .menu-order {
-    margin-left: 12px;
+    margin-left: 21px;
   }
   .fashion-store-header-canonical .navbar-toggler {
     left: auto;

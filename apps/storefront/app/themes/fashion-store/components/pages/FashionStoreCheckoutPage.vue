@@ -791,7 +791,7 @@ onBeforeUnmount(() => {
                 <table class="w-100 total-price-table your-order-table">
                   <tbody>
                     <tr>
-                      <th class="w-60 lg-w-55 xs-w-50 fw-600 text-dark-gray alt-font">Product</th>
+                      <th class="fw-600 text-dark-gray alt-font">Product</th>
                       <td class="fw-600 text-dark-gray alt-font">Total</td>
                     </tr>
                     <tr v-if="editingStore && !displayedLines.length">
@@ -799,22 +799,21 @@ onBeforeUnmount(() => {
                     </tr>
                     <tr v-for="line in displayedLines" :key="line.variantId" class="product">
                       <td class="product-thumbnail">
-                        <img v-if="line.image"
-                          :src="line.image" alt="" width="48" height="56"
-                          style="object-fit: cover" />
-                        <a v-if="line.href"
-                          :href="line.href"
-                          data-fashion-store-route
-                          class="text-dark-gray fw-500 d-block lh-initial"
-                          >{{ line.name }} x {{ line.quantity }}</a
-                        >
-                        <span v-else class="text-dark-gray fw-500 d-block">{{ line.name }} x {{ line.quantity }}</span>
-                        <span class="fs-14 d-block">{{ line.options }}</span>
+                        <div class="order-item">
+                          <img v-if="line.image" :src="line.image" alt="" width="40" height="48" />
+                          <div>
+                            <a v-if="line.href" :href="line.href" data-fashion-store-route
+                              class="text-dark-gray fw-500">{{ line.name }}</a>
+                            <span v-else class="text-dark-gray fw-500">{{ line.name }}</span>
+                            <span class="fs-14 d-block">{{ line.options }}</span>
+                            <span class="order-quantity">× {{ line.quantity }}</span>
+                          </div>
+                        </div>
                       </td>
                       <td class="product-price" data-title="Price">{{ line.total }}</td>
                     </tr>
                     <tr>
-                      <th class="w-50 fw-600 text-dark-gray alt-font">Subtotal</th>
+                      <th class="fw-600 text-dark-gray alt-font">Subtotal</th>
                       <td class="text-dark-gray fw-600">{{ displayedTotals.subtotal }}</td>
                     </tr>
                     <tr class="shipping">
@@ -867,9 +866,10 @@ onBeforeUnmount(() => {
                     </tr>
                   </tbody>
                 </table>
-                <div v-if="shippingError" class="form-error">
+                <div v-if="shippingError" class="delivery-error">
                   <p role="alert">{{ shippingError }}</p>
-                  <button type="button" class="btn btn-small" @click="requestShipping()">Retry delivery options</button>
+                  <button type="button" class="btn btn-small btn-transparent-light-gray btn-round-edge text-transform-none"
+                    @click="requestShipping()">Retry delivery options</button>
                 </div>
 
                 <div
@@ -981,3 +981,71 @@ onBeforeUnmount(() => {
     </main>
   </FashionStoreShell>
 </template>
+
+<style scoped>
+.order-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding-inline-end: 10px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.order-item img {
+  flex: none;
+  width: 40px;
+  height: 48px;
+  object-fit: cover;
+}
+
+.order-quantity {
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+@media (max-width: 575px) {
+  .your-order-table,
+  .your-order-table tbody {
+    display: block;
+  }
+
+  .your-order-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content;
+  }
+
+  .your-order-table tr.shipping,
+  .your-order-table tr.total-amount {
+    grid-template-columns: max-content minmax(0, 1fr);
+  }
+
+}
+
+@media (min-width: 576px) {
+  .your-order-table tr:first-child th {
+    width: 60%;
+  }
+}
+
+.your-order-table td:last-child {
+  text-align: end;
+}
+
+.your-order-table .shipping-methods li {
+  justify-content: flex-end;
+}
+
+.delivery-error {
+  margin-block: 0 16px;
+  padding: 10px 14px;
+  border-inline-start: 3px solid #956d00;
+  background: #fff8e3;
+}
+
+.delivery-error p {
+  margin: 0 0 6px;
+  color: var(--dark-gray);
+  line-height: 1.45;
+}
+</style>

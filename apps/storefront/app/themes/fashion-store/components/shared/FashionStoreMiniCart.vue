@@ -138,7 +138,7 @@ defineExpose({ closeCart });
         <li
           v-for="line in liveCart?.lines ?? []"
           :key="line.variantId"
-          class="cart-item align-items-center"
+          class="cart-item align-items-center live-cart-line"
         >
           <button
             type="button"
@@ -249,6 +249,21 @@ defineExpose({ closeCart });
   padding-left: 14px;
   color: var(--dark-gray);
   font-size: 17px;
+}
+
+.header-cart .cart-item-list {
+  line-height: 1.5;
+}
+
+.header-cart-icon .header-cart .cart-item-list .live-cart-line .product-detail {
+  width: 100%;
+  padding: 0 40px 0 0;
+  color: var(--dark-gray);
+  overflow-wrap: anywhere;
+}
+
+.live-cart-line .product-detail > span {
+  display: block;
 }
 
 .cart-item .fashion-store-source-action.close {

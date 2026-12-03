@@ -129,44 +129,52 @@ defineExpose({ closeSearch, openSearch });
           <h2 class="text-dark-gray text-center mb-4 fw-600 alt-font ls-minus-1px">
             What are you looking for?
           </h2>
-          <input
-            ref="searchInput"
-            v-model="searchQuery"
-            class="search-input alt-font"
-            :class="{ 'search-error': searchError }"
-            id="search-form-input5e219ef164995"
-            placeholder="Enter your keywords..."
-            name="s"
-            type="text"
-            autocomplete="off"
-            @input="resetSearchResults"
-            @keydown.down.prevent="moveResult(1)"
-            @keydown.up.prevent="moveResult(-1)"
-            @keydown.enter.prevent="openActiveResult"
-          />
-          <button type="submit" class="search-button">
-            <FashionStoreIcon name="search" aria-hidden="true" />
-          </button>
+          <div class="search-input-row">
+            <input
+              ref="searchInput"
+              v-model="searchQuery"
+              class="search-input alt-font"
+              :class="{ 'search-error': searchError }"
+              id="search-form-input5e219ef164995"
+              placeholder="Enter your keywords..."
+              name="s"
+              type="text"
+              autocomplete="off"
+              @input="resetSearchResults"
+              @keydown.down.prevent="moveResult(1)"
+              @keydown.up.prevent="moveResult(-1)"
+              @keydown.enter.prevent="openActiveResult"
+            />
+            <button type="submit" class="search-button" aria-label="Search catalog">
+              <FashionStoreIcon name="search" aria-hidden="true" />
+            </button>
+          </div>
+          <p v-if="searchStatus === 'loading'" class="search-feedback" role="status">
+            Searching published catalog…
+          </p>
+          <p v-else-if="searchStatus === 'empty'" class="search-feedback" role="status">
+            No published catalog results match this search.
+          </p>
+          <p v-else-if="searchStatus === 'unavailable'" class="search-feedback" role="status">
+            Catalog search is unavailable. Browse the published catalog instead.
+          </p>
+          <ul
+            v-else-if="searchStatus === 'results'"
+            class="search-feedback search-results"
+            aria-label="Catalog search results"
+          >
+            <li v-for="(result, index) in searchResults" :key="`${result.kind}:${result.id}`">
+              <a
+                :href="result.href"
+                data-fashion-store-route
+                :aria-current="index === activeResult ? 'true' : undefined"
+                @focus="activeResult = index"
+              >
+                {{ result.label }} <span class="visually-hidden">({{ result.kind }})</span>
+              </a>
+            </li>
+          </ul>
         </div>
-        <p v-if="searchStatus === 'loading'" role="status">Searching published catalog…</p>
-        <p v-else-if="searchStatus === 'empty'" role="status">
-          No published catalog results match this search.
-        </p>
-        <p v-else-if="searchStatus === 'unavailable'" role="status">
-          Catalog search is unavailable. Browse the published catalog instead.
-        </p>
-        <ul v-else-if="searchStatus === 'results'" aria-label="Catalog search results">
-          <li v-for="(result, index) in searchResults" :key="`${result.kind}:${result.id}`">
-            <a
-              :href="result.href"
-              data-fashion-store-route
-              :aria-current="index === activeResult ? 'true' : undefined"
-              @focus="activeResult = index"
-            >
-              {{ result.label }} <span class="visually-hidden">({{ result.kind }})</span>
-            </a>
-          </li>
-        </ul>
       </form>
     </div>
   </div>
@@ -179,5 +187,42 @@ defineExpose({ closeSearch, openSearch });
   min-height: 24px;
   align-items: center;
   justify-content: center;
+}
+
+.search-form-box {
+  max-height: 100%;
+  overflow-y: auto;
+}
+
+.search-input-row {
+  position: relative;
+}
+
+.search-feedback {
+  margin: 12px 0 0;
+  line-height: 1.5;
+  color: var(--dark-gray);
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.search-results {
+  padding: 0;
+  list-style: none;
+}
+
+.search-results a {
+  display: block;
+  padding: 8px 12px;
+  color: inherit;
+}
+
+.search-results a[aria-current="true"] {
+  background-color: var(--very-light-gray);
+  font-weight: 600;
+}
+
+.search-results a:focus-visible {
+  outline-offset: -2px;
 }
 </style>

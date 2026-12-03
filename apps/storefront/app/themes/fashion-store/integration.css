@@ -747,6 +747,18 @@ body[data-fashion-store-shell="true"] {
   }
 }
 
+@media (min-width: 1024px) {
+  .fashion-store-home .fashion-store-decor-hero__slide--custom .fashion-store-decor-hero__copy {
+    width: clamp(315px, 30vw, 375px);
+  }
+
+  .fashion-store-home .fashion-store-decor-hero__slide--custom .fashion-store-decor-hero__copy :is(h1, h2) {
+    font-size: clamp(48px, 5.8vw, 72px);
+    line-height: 1;
+    overflow-wrap: anywhere;
+  }
+}
+
 @media (max-width: 778px) {
   .fashion-store-home .fashion-store-decor-hero__shape {
     width: round(nearest, calc(100vw * 600 / 778), 1px);

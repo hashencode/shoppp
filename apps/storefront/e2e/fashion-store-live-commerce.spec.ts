@@ -1,4 +1,5 @@
 import { mkdir, readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page, type Route } from "@playwright/test";
@@ -949,7 +950,9 @@ test("live Product requires a valid grouped option combination and stays truthfu
   }
 });
 
-test("live Product retains matched desktop and mobile composition geometry", async ({ page }) => {
+test("live Product keeps the title, price, and gallery on the first screen across breakpoints", async ({
+  page,
+}) => {
   const requestedProductIds: string[] = [];
   let submitted: Record<string, unknown> | undefined;
   await installLiveCommerce(page, async (route) => {
@@ -1006,35 +1009,72 @@ test("live Product retains matched desktop and mobile composition geometry", asy
     liveProductCompositionIdentity.selectedVariantId,
   );
 
-  const captureDirectory = "test-results/fs-f11-u7/20260917T-live-revalidated";
+  const runDate = new Date().toISOString().slice(0, 10);
+  const captureDirectory = fileURLToPath(
+    new URL(`../../../.artifacts/screenshots/${runDate}-fashion-store-product-layout/`, import.meta.url),
+  );
   await mkdir(captureDirectory, { recursive: true });
 
-  for (const [viewport, size] of [
-    ["desktop", { height: 1_000, width: 1_440 }],
-    ["mobile", { height: 844, width: 390 }],
+  for (const [viewport, width, height] of [
+    ["desktop", 1_440, 1_000],
+    ["desktop", 992, 844],
+    ["tablet", 991, 844],
+    ["tablet", 768, 844],
+    ["released-mobile", 767, 844],
+    ["released-mobile", 390, 844],
   ] as const) {
-    await page.setViewportSize(size);
-    await page.goto(liveProductCompositionIdentity.route, { waitUntil: "networkidle" });
-    await expectFashionStoreProductComposition(page, {
-      assurance: "canonical-partial",
-      expectedSwatches: ["#d4af37", "#5881bf", "#87a968"],
-      name: "Relaxed corduroy shirt",
-      relatedProductCount: 4,
-      secondaryActionCount: 2,
-      viewport,
+    await test.step(`Product layout at ${width}px`, async () => {
+      await page.setViewportSize({ width, height });
+      await page.goto(liveProductCompositionIdentity.route, { waitUntil: "networkidle" });
+      await expectFashionStoreProductComposition(page, {
+        assurance: "canonical-partial",
+        expectedSwatches: ["#d4af37", "#5881bf", "#87a968"],
+        name: "Relaxed corduroy shirt",
+        relatedProductCount: 4,
+        secondaryActionCount: 0,
+        viewport,
+      });
+      const product = page.locator("[data-fashion-store-product]");
+      const heading = product.getByRole("heading", { name: "Relaxed corduroy shirt", level: 1 });
+      const price = product.locator("[data-live-product-price]");
+      const mainImage = product
+        .getByRole("button", { name: "Open product image preview" })
+        .locator("img");
+      await expect(heading).toBeInViewport({ ratio: 1 });
+      await expect(price).toBeInViewport({ ratio: 1 });
+      await expect(price).toContainText(/\$\d+\.\d{2}/);
+      await expect(mainImage).toBeInViewport({ ratio: 0.5 });
+      await expect
+        .poll(() => mainImage.evaluate((image: HTMLImageElement) => image.naturalWidth))
+        .toBeGreaterThan(0);
+      await expect(product.getByRole("group", { name: "Color" })).toBeVisible();
+      await expect(product.getByRole("group", { name: "Size" })).toBeVisible();
+      await expect(product.locator("button.wishlist")).toHaveCount(0);
+      if (width === 1_440 || width === 390) {
+        await page.screenshot({
+          path: `${captureDirectory}/live-revalidated-product-${width}.png`,
+          fullPage: true,
+        });
+      }
     });
-    await expect(page.getByRole("group", { name: "Color" })).toBeVisible();
-    await expect(page.getByRole("group", { name: "Size" })).toBeVisible();
-    await expect(page.locator("[data-fashion-store-product]")).toHaveAttribute(
-      "data-runtime-status",
-      "ready",
-    );
-    await page.screenshot({ path: `${captureDirectory}/product-${viewport}.png`, fullPage: true });
   }
+
+  const imagePreview = page.getByRole("button", { name: "Open product image preview" });
+  await imagePreview.focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await expect(dialog).toContainText(/2 of /);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(page.locator("[data-gallery-index]")).toHaveAttribute("data-gallery-index", "1");
+  await expect(imagePreview).toBeFocused();
 
   expect(new Set(requestedProductIds)).toEqual(new Set([liveProductCompositionIdentity.productId]));
   await page.getByRole("radio", { name: "Green" }).check();
   await page.getByRole("radio", { name: "XL" }).check();
+  await expect(page.locator("[data-live-product-price]")).toContainText("$67.00");
   await page.locator("[data-fashion-store-product] button.btn-cart").click();
   await expect(page.locator("[data-live-product-status]")).toContainText("was added to your cart");
   expect(submitted).toMatchObject({
@@ -1666,6 +1706,49 @@ test("a delivery estimate carries only the buyer's destination into checkout", a
   });
 });
 
+test("price confirmation keeps a retry with the affected item and restores checkout", async ({ page }) => {
+  const key = `price_changed:${variantId}:USD:6500`;
+  const changedPrice = {
+    key, code: "price_changed", message: "Price changed", requiresAcknowledgement: true, variantId,
+    previousUnitPrice: { amount: 6000, currency: "USD" },
+    currentUnitPrice: { amount: 6500, currency: "USD" },
+  };
+  const items = cart();
+  items.lines.unshift(...cart({ variantId: texturedVariantId }).lines);
+  items.totals.subtotal = items.totals.grandTotal = 25_400;
+  let accepted = false;
+  let attempts = 0;
+  const currentCart = () => ({
+    ...items, adjustments: accepted ? [] : [changedPrice], canCheckout: accepted,
+  });
+  await installLiveCommerce(page, async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/cart") return route.fulfill({ json: { data: currentCart() } });
+    if (path === "/api/cart/adjustments/acknowledge") {
+      expect(route.request().postDataJSON()).toMatchObject({ codes: [key] });
+      if (++attempts === 1) {
+        return route.fulfill({ status: 503, json: { error: { code: "temporary_unavailable", message: "Try again." } } });
+      }
+      accepted = true;
+      return route.fulfill({ json: { data: currentCart() } });
+    }
+    return route.abort();
+  });
+  await page.goto("/cart");
+  const shirt = page.getByRole("row").filter({ hasText: "Relaxed corduroy shirt" });
+  const accept = shirt.getByRole("button", { name: "Accept new price" });
+  await expect(shirt).toContainText("Price changed from $60.00 to $65.00.");
+  await expect(page.getByRole("link", { name: "Proceed to checkout" })).toHaveCount(0);
+  await accept.focus();
+  await accept.press("Enter");
+  await expect(shirt.getByRole("alert")).toContainText("try again");
+  await expect(accept).toBeFocused();
+  await accept.press("Enter");
+  await expect(accept).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Proceed to checkout" })).toBeVisible();
+  expect(attempts).toBe(2);
+});
+
 test("a cart with a retired delivery destination can change its address before paying", async ({ page }) => {
   const blocked = { code: "destination_changed", key: "destination_changed", message: "Change your delivery address.", requiresAcknowledgement: false };
   const price = { code: "price_changed", key: "price_changed:current", variantId, message: "Review the current price.", requiresAcknowledgement: true };
@@ -1814,7 +1897,10 @@ test("live MiniCart stays mounted and reflects cart-page mutations in both direc
   await expect(removeLine).toHaveClass(/\bclose\b/);
   await removeLine.click();
   await expect(page.locator(".cart-products tbody tr")).toHaveCount(0);
-  await expect(page.locator(".total-price-table")).toContainText("$0.00");
+  const cartPage = page.locator("[data-fashion-store-cart]");
+  await expect(cartPage.getByText("Your shopping cart is empty.")).toBeVisible();
+  await expect(cartPage.getByRole("link", { name: "Continue shopping" })).toHaveAttribute("href", "/shop");
+  await expect(cartPage.getByText("Cart totals")).toHaveCount(0);
   await expect(headerCart.locator(".cart-count")).toHaveText("0");
   await expect(headerCart.locator(".cart-item-list")).toContainText("Your cart is empty.");
 });

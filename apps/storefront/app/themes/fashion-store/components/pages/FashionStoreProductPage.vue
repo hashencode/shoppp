@@ -374,6 +374,12 @@ function showGallery(index: number): void {
   productGallery.value?.select(galleryIndex.value);
 }
 
+function handleGalleryClosed(): void {
+  galleryPaused.value = false;
+  const hiddenPreview = document.activeElement?.closest(".fashion-product-lightbox[aria-hidden='true']");
+  productGallery.value?.restoreImageFocus(hiddenPreview ?? null);
+}
+
 async function showSpecifications() {
   activeTab.value = "information";
   await nextTick();
@@ -1380,7 +1386,7 @@ watch(
         @previous="showGallery(galleryIndex - 1)"
         @next="showGallery(galleryIndex + 1)"
         @opened="galleryPaused = true"
-        @closed="galleryPaused = false"
+        @closed="handleGalleryClosed"
         @unavailable="galleryPaused = false"
       />
     </main>
@@ -1392,6 +1398,18 @@ watch(
   font-size: var(--h4-font-size, 2rem);
   line-height: 1.2;
   margin-bottom: 5px;
+}
+@media (min-width: 768px) and (max-width: 991px) {
+  .released-product .fashion-product-gallery {
+    width: 54%;
+  }
+  .released-product .product-info {
+    width: 46%;
+  }
+  .released-product [data-product-purchase-region] {
+    flex-wrap: wrap;
+    row-gap: 12px;
+  }
 }
 @media (max-width: 767px) {
   .released-product .fashion-product-detail > .container > .row {

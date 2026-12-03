@@ -12,6 +12,8 @@ import { useFashionStoreMotionViewport } from "../composables/useFashionStoreMot
 import plusJakartaFontUrl from "../assets/hero/plus-jakarta-sans-latin.woff2?url";
 import FashionStoreIcon from "./shared/FashionStoreIcon.vue";
 
+type HeroSlide = FashionStoreDecorHeroSlide & { customContent?: boolean };
+
 useHead({
   link: [
     {
@@ -27,9 +29,9 @@ useHead({
 
 const properties = defineProps<{
   resolveAsset: ThemeAssetResolver;
-  slides?: readonly FashionStoreDecorHeroSlide[];
+  slides?: readonly HeroSlide[];
 }>();
-const slides = computed<readonly FashionStoreDecorHeroSlide[]>(() =>
+const slides = computed<readonly HeroSlide[]>(() =>
   properties.slides ?? fashionStoreDecorHeroSlides.map((slide) => ({
     ...slide,
     product: properties.resolveAsset(slide.product),
@@ -170,6 +172,7 @@ watch([motion.ready, motion.phase], syncInputBoundary, { flush: "sync" });
       >
         <article
           class="fashion-store-decor-hero__slide"
+          :class="{ 'fashion-store-decor-hero__slide--custom': slide.customContent }"
           :data-editor-instance="editorMode ? slide.id : undefined"
           :data-hero-slide="index + 1"
           :style="{ backgroundColor: slide.background, color: slide.foreground }"

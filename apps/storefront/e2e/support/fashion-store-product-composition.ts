@@ -8,7 +8,7 @@ interface FashionStoreProductCompositionExpectation {
   name: string;
   relatedProductCount: number;
   secondaryActionCount: number;
-  viewport: "desktop" | "mobile";
+  viewport: "desktop" | "mobile" | "released-mobile" | "tablet";
 }
 
 export async function expectFashionStoreProductComposition(
@@ -24,7 +24,7 @@ export async function expectFashionStoreProductComposition(
     ),
   ).toHaveCount(1);
   const secondaryActions = product.locator(".product-info .fashion-product-secondary-actions");
-  await expect(secondaryActions).toHaveCount(1);
+  await expect(secondaryActions).toHaveCount(expectation.secondaryActionCount > 0 ? 1 : 0);
   await expect(secondaryActions.locator(".icon-with-text-style-08 .feature-box")).toHaveCount(
     expectation.secondaryActionCount,
   );
@@ -89,7 +89,7 @@ export async function expectFashionStoreProductComposition(
     await expect(product.locator(".fashion-product-payments img")).toHaveCount(0);
   } else if (expectation.assurance === "canonical-partial") {
     await expect(product.locator("[data-product-assurance]")).toContainText(
-      "Delivery timing: Not available",
+      "Delivery timing: Shipping options are confirmed for your destination at checkout.",
     );
     await expect(product.locator("[data-product-assurance]")).toContainText(
       "Shipping & returns: See Shipping policy and Returns policy.",
@@ -108,20 +108,39 @@ export async function expectFashionStoreProductComposition(
     await expect(product.locator(".fashion-product-payments img")).toHaveCount(6);
   }
 
-  const [breadcrumb, gallery, info, overflow] = await Promise.all([
+  const [breadcrumb, gallery, overflow] = await Promise.all([
     product.locator("section:nth-of-type(1)").boundingBox(),
     product.locator(".fashion-product-gallery .row.overflow-hidden").boundingBox(),
-    product.locator(".product-info").boundingBox(),
     page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
   ]);
   expect(breadcrumb).not.toBeNull();
   expect(gallery).not.toBeNull();
-  expect(info).not.toBeNull();
   expect(Math.round(breadcrumb!.y)).toBe(expectation.viewport === "desktop" ? 96 : 80);
   expect(overflow).toBeLessThanOrEqual(geometryTolerancePx);
-  if (expectation.viewport === "desktop") {
+
+  if (expectation.viewport === "released-mobile") {
+    const [title, price, options] = await Promise.all([
+      product.locator("h1").boundingBox(),
+      product.locator("[data-live-product-price]").boundingBox(),
+      product.getByRole("group", { name: "Color" }).boundingBox(),
+    ]);
+    expect(title).not.toBeNull();
+    expect(price).not.toBeNull();
+    expect(options).not.toBeNull();
+    expect(title!.y + title!.height).toBeLessThanOrEqual(price!.y + geometryTolerancePx);
+    expect(price!.y + price!.height).toBeLessThanOrEqual(gallery!.y + geometryTolerancePx);
+    expect(gallery!.y + gallery!.height).toBeLessThanOrEqual(options!.y + geometryTolerancePx);
+    return;
+  }
+
+  const info = await product.locator(".product-info").boundingBox();
+  expect(info).not.toBeNull();
+  if (expectation.viewport === "desktop" || expectation.viewport === "tablet") {
     expect(gallery!.x).toBeLessThan(info!.x);
     expect(gallery!.width).toBeGreaterThan(info!.width);
+    if (expectation.viewport === "tablet") {
+      expect(Math.abs(gallery!.y - info!.y)).toBeLessThanOrEqual(geometryTolerancePx);
+    }
   } else {
     expect(Math.abs(gallery!.x - info!.x)).toBeLessThanOrEqual(geometryTolerancePx);
     expect(gallery!.y).toBeLessThan(info!.y);

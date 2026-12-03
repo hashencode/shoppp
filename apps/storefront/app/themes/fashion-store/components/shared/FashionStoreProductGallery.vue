@@ -144,6 +144,24 @@ function select(index: number): void {
   else swiper.slideTo(normalizedIndex);
 }
 
+function restoreImageFocus(hiddenPreview: Element | null): void {
+  // Swiper selects a looped slide on the next frame. Its previous opener can then become inert.
+  requestAnimationFrame(async () => {
+    await nextTick();
+    const slides = mainSwiper.value?.slidesEl;
+    const focused = document.activeElement;
+    const inactiveSlide = focused?.closest(".gallery-box[inert]");
+    const canRestoreFocus =
+      focused === document.body ||
+      hiddenPreview?.contains(focused) ||
+      slides?.contains(inactiveSlide ?? null);
+    if (!slides || !canRestoreFocus) return;
+    slides
+      .querySelector<HTMLButtonElement>(".gallery-box:not([inert]) > button")
+      ?.focus();
+  });
+}
+
 function handleVisibility(): void {
   setPause("document-hidden", document.hidden);
 }
@@ -196,7 +214,7 @@ onBeforeUnmount(() => {
   document.removeEventListener("visibilitychange", handleVisibility);
 });
 
-defineExpose({ select });
+defineExpose({ restoreImageFocus, select });
 </script>
 
 <template>
@@ -297,3 +315,10 @@ defineExpose({ select });
     </div>
   </div>
 </template>
+
+<style scoped>
+.gallery-box > button:focus-visible {
+  outline: 2px solid #232323;
+  outline-offset: -4px;
+}
+</style>

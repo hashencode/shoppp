@@ -43,7 +43,7 @@ function change(event: Event): void {
     :disabled="disabled"
     @change="change"
   />
-  <div v-else class="quantity">
+  <div v-else class="quantity" :class="{ 'cart-quantity': variant === 'cart' }">
     <button
       type="button"
       class="qty-minus"
@@ -51,7 +51,7 @@ function change(event: Event): void {
       :disabled="disabled || (variant === 'cart' && modelValue <= min)"
       @click="commit(modelValue - 1)"
     >
-      -
+      {{ variant === "product" ? "-" : "" }}
     </button>
     <input
       :id="id"
@@ -73,10 +73,41 @@ function change(event: Event): void {
       type="button"
       class="qty-plus"
       :aria-label="incrementLabel"
-      :disabled="disabled"
+      :disabled="disabled || (variant === 'cart' && modelValue >= max)"
       @click="commit(modelValue + 1)"
     >
-      +
+      {{ variant === "product" ? "+" : "" }}
     </button>
   </div>
 </template>
+
+<style scoped>
+.cart-quantity button {
+  margin: 0;
+  transform: translateY(-50%);
+}
+
+.cart-quantity button:disabled {
+  opacity: 0.45;
+}
+
+.cart-quantity button::before,
+.cart-quantity .qty-plus::after {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  content: "";
+  background: currentColor;
+}
+
+.cart-quantity button::before {
+  width: 10px;
+  height: 2px;
+}
+
+.cart-quantity .qty-plus::after {
+  width: 2px;
+  height: 10px;
+}
+</style>

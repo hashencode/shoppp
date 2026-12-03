@@ -5,8 +5,12 @@ import type { FashionStoreHomeSectionProperties } from "./home-section-context";
 import { homeBlockDestinations, homeBlockImage, resolveHomeAsset } from "./home-section-context";
 import { campaignPresentation } from "../../contracts/block-destinations";
 import { fashionStoreAssetId } from "../../resources";
+import { fashionStorePreset } from "../../successor/presets/source-parity";
 
 const properties = defineProps<FashionStoreHomeSectionProperties>();
+const presetSlides = fashionStorePreset.templates
+  .find(({ pageType }) => pageType === "home")
+  ?.sections.find(({ type }) => type === "fashion-store.hero")?.blocks ?? [];
 const destinations = computed(() => homeBlockDestinations(properties.viewModel));
 const slides = computed(() =>
   properties.instance.blocks
@@ -31,17 +35,23 @@ const slides = computed(() =>
         ink: "#232323",
         white: "#ffffff",
       };
+      const product = homeBlockImage(properties.viewModel, block.settings["product-image"]);
+      const title = typeof block.settings.title === "string" ? block.settings.title : "";
       return {
         background: backgroundColors[String(block.settings["background-color"])] ?? "#e5eff3",
         foreground: foregroundColors[String(block.settings["foreground-color"])] ?? "#232323",
         ...campaignPresentation(block, destinations.value),
+        customContent: !presetSlides.some(({ settings }) =>
+          settings.title === title &&
+          homeBlockImage(properties.viewModel, settings["product-image"]) === product,
+        ),
         id: block.id,
         patternDesktop: asset("pattern-desktop"),
         patternMobile: asset("pattern-mobile"),
-        product: resolveHomeAsset(properties.resolveAsset, homeBlockImage(properties.viewModel, block.settings["product-image"])),
+        product: resolveHomeAsset(properties.resolveAsset, product),
         buttonLabel: typeof block.settings["button-label"] === "string" ? block.settings["button-label"] : undefined,
         thumb: asset("thumbnail"),
-        title: typeof block.settings.title === "string" ? block.settings.title : "",
+        title,
       };
     }),
 );

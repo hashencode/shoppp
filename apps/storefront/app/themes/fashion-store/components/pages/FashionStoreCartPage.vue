@@ -44,6 +44,9 @@ const lines = ref<FashionStoreLegacyCartLine[]>([]);
 const totals = reactive({ subtotal: "$0.00", tax: "(Includes $0.00 tax)", total: "$0.00" });
 const cartStatus = ref<"error" | "loading" | "ready">("loading");
 const cartLoadError = ref("");
+const continueShopping = ref<HTMLAnchorElement | null>(null);
+const secondaryActionClass =
+  "cart-secondary-action btn btn-small border-1 btn-round-edge btn-transparent-light-gray text-transform-none";
 const sourceByVariant = new Map(
   (initialFixtureData?.lines ?? []).map((line) => [line.variantId, line]),
 );
@@ -71,6 +74,7 @@ const displayedLines = computed(() => {
     };
   });
 });
+const cartIsEmpty = computed(() => cartStatus.value === "ready" && !displayedLines.value.length);
 const displayedTotals = computed(() =>
   ownerCart?.value
     ? {
@@ -94,7 +98,8 @@ const needsShippingAddress = computed(() => {
   );
 });
 const cartAnnouncements = ref<string[]>([]);
-const pendingPrices = ref<Record<string, { key: string; label: string }>>({});
+const pendingPrices = ref<Record<string, { key: string; label: string; failed: boolean }>>({});
+const acceptingVariantId = ref("");
 
 const shippingOpen = ref(false);
 const countryCode = ref(countryOptions.length === 1 ? countryOptions[0]!.code : "");
@@ -143,6 +148,7 @@ function applyOwnerCart(cart: StorefrontCart): void {
       byVariant[line.variantId] = {
         key: change.key,
         label: previous ? `Price changed from ${money(previous.amount, previous.currency)} to ${price}.` : `Current price: ${price}.`,
+        failed: pendingPrices.value[line.variantId]?.failed ?? false,
       };
     } else {
       notices.push(change.message);
@@ -159,18 +165,27 @@ function applyFixtureCart(): void {
   cartStatus.value = "ready";
 }
 
-async function acceptPrice(key: string) {
-  if (busy.value || !actionAdapter || !checkoutAdapter) return;
+async function acceptPrice(variantId: string): Promise<void> {
+  const pending = pendingPrices.value[variantId];
+  if (!pending || busy.value || liveTransactionDisabled.value || !actionAdapter || !checkoutAdapter) return;
   busy.value = true;
+  acceptingVariantId.value = variantId;
+  pending.failed = false;
   cartLoadError.value = "";
   try {
-    applyOwnerCart(await actionAdapter({ kind: "cart.acknowledge", key, context: "fashion-store.cart.price" }));
+    applyOwnerCart(await actionAdapter({
+      kind: "cart.acknowledge",
+      key: pending.key,
+      context: "fashion-store.cart.price",
+    }));
   } catch {
     try {
       applyOwnerCart(await checkoutAdapter.ensure());
     } catch { /* Keep the last displayed price available for retry. */ }
-    cartLoadError.value = "Review the latest price and try again.";
+    const latest = pendingPrices.value[variantId];
+    if (latest) latest.failed = true;
   } finally {
+    acceptingVariantId.value = "";
     busy.value = false;
   }
 }
@@ -206,6 +221,12 @@ async function updateQuantity(line: FashionStoreLegacyCartLine, quantity: number
   }
 }
 
+function focusAfterLineRemoval(removedIndex: number): void {
+  const buttons = document.querySelectorAll<HTMLButtonElement>(".cart-products .product-remove button");
+  const nextRemove = buttons[Math.min(removedIndex, buttons.length - 1)];
+  (nextRemove ?? continueShopping.value)?.focus();
+}
+
 async function removeLine(line: FashionStoreLegacyCartLine): Promise<void> {
   if (busy.value) return;
   const removedIndex = displayedLines.value.findIndex(
@@ -217,10 +238,7 @@ async function removeLine(line: FashionStoreLegacyCartLine): Promise<void> {
     mutationCount.value += 1;
     cartAnnouncements.value = [];
     await nextTick();
-    const nextRemove = document.querySelectorAll<HTMLButtonElement>(
-      ".cart-products .product-remove button",
-    )[Math.min(removedIndex, displayedLines.value.length - 1)];
-    (nextRemove ?? document.querySelector<HTMLButtonElement>("[data-empty-cart]"))?.focus();
+    focusAfterLineRemoval(removedIndex);
     return;
   }
   if (!actionAdapter) return;
@@ -245,10 +263,7 @@ async function removeLine(line: FashionStoreLegacyCartLine): Promise<void> {
   }
   if (restoreFocus) {
     await nextTick();
-    const nextRemove = document.querySelectorAll<HTMLButtonElement>(
-      ".cart-products .product-remove button",
-    )[Math.min(removedIndex, displayedLines.value.length - 1)];
-    (nextRemove ?? document.querySelector<HTMLButtonElement>("[data-empty-cart]"))?.focus();
+    focusAfterLineRemoval(removedIndex);
   }
 }
 
@@ -410,7 +425,18 @@ onMounted(async () => {
                   >
                     <li v-for="message in cartAnnouncements" :key="message">{{ message }}</li>
                   </ul>
-                  <table class="table cart-products">
+                  <div v-if="cartIsEmpty">
+                    <p class="text-dark-gray mb-15px">Your shopping cart is empty.</p>
+                    <a
+                      ref="continueShopping"
+                      :href="fashionStoreRoutePaths['shop-left']"
+                      data-fashion-store-route
+                      :class="secondaryActionClass"
+                    >
+                      Continue shopping
+                    </a>
+                  </div>
+                  <table v-else class="table cart-products">
                     <thead>
                       <tr>
                         <th scope="col"></th>
@@ -422,9 +448,6 @@ onMounted(async () => {
                       </tr>
                     </thead>
                     <tbody>
-                      <tr v-if="editingStore && !displayedLines.length">
-                        <td colspan="6">Your shopping cart is empty.</td>
-                      </tr>
                       <tr
                         v-for="line in displayedLines"
                         :key="line.variantId"
@@ -475,9 +498,23 @@ onMounted(async () => {
                           <span class="fs-14">{{ line.options }}</span>
                           <div v-if="pendingPrices[line.variantId]" class="mt-10px fs-14">
                             <span class="d-block">{{ pendingPrices[line.variantId]?.label }}</span>
-                            <button type="button" class="text-decoration-underline fw-600"
-                              :disabled="liveTransactionDisabled || busy"
-                              @click="acceptPrice(pendingPrices[line.variantId]!.key)">Accept new price</button>
+                            <p
+                              v-if="pendingPrices[line.variantId]?.failed"
+                              class="price-error mb-0"
+                              role="alert"
+                            >
+                              Review the latest price and try again.
+                            </p>
+                            <button
+                              type="button"
+                              :class="secondaryActionClass"
+                              class="mt-5px"
+                              :disabled="liveTransactionDisabled"
+                              :aria-disabled="busy || undefined"
+                              @click="acceptPrice(line.variantId)"
+                            >
+                              {{ acceptingVariantId === line.variantId ? "Accepting price…" : "Accept new price" }}
+                            </button>
                           </div>
                         </td>
                         <td class="product-price" data-title="Price">{{ line.price }}</td>
@@ -500,7 +537,7 @@ onMounted(async () => {
                   </table>
                 </div>
               </div>
-              <div class="row mt-20px">
+              <div v-if="!cartIsEmpty" class="row mt-20px">
                 <div v-if="initialFixtureData && !editingStore" class="col-xl-6 col-xxl-7 col-md-6">
                   <div class="coupon-code-panel">
                     <FashionStoreIcon name="ticket" class="fashion-coupon-icon" />
@@ -527,7 +564,8 @@ onMounted(async () => {
                   <button
                     type="button"
                     data-empty-cart
-                    class="btn btn-small border-1 btn-round-edge btn-transparent-light-gray text-transform-none me-15px lg-me-5px"
+                    :class="secondaryActionClass"
+                    class="me-15px lg-me-5px"
                     :disabled="liveTransactionDisabled || busy"
                     @click="emptyCart"
                   >
@@ -537,7 +575,7 @@ onMounted(async () => {
                     type="button"
                     v-if="initialFixtureData && !editingStore"
                     data-local-cart-action="update-presentation"
-                    class="btn btn-small border-1 btn-round-edge btn-transparent-light-gray text-transform-none"
+                    :class="secondaryActionClass"
                     :disabled="liveTransactionDisabled"
                     @click="updateCartPresentation"
                   >
@@ -547,7 +585,7 @@ onMounted(async () => {
               </div>
             </div>
 
-            <div class="col-lg-4">
+            <div v-if="!cartIsEmpty" class="col-lg-4">
               <div class="bg-very-light-gray border-radius-6px p-50px xl-p-30px lg-p-25px">
                 <span class="fs-26 alt-font fw-600 text-dark-gray mb-5px d-block">Cart totals</span>
                 <table class="w-100 total-price-table">
@@ -692,3 +730,21 @@ onMounted(async () => {
     </main>
   </FashionStoreShell>
 </template>
+
+<style scoped>
+.cart-secondary-action {
+  appearance: none;
+  font-family: "Outfit", sans-serif;
+  font-weight: 600;
+  line-height: 24px;
+}
+
+.cart-secondary-action[aria-disabled="true"] {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.price-error {
+  color: #bb3333;
+}
+</style>
