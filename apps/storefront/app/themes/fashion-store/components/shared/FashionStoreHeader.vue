@@ -156,7 +156,7 @@ defineExpose({ closeTransient });
     >
       <div class="container-fluid">
         <div class="col-auto col-xxl-3 col-lg-2 menu-logo">
-          <div class="header-icon d-none d-lg-flex">
+          <div :class="liveMode ? 'header-icon d-none d-xxl-flex' : 'header-icon d-none d-lg-flex'">
             <div v-if="publicContact?.supportEmail" class="widget-text icon alt-font">
               <a :href="`mailto:${publicContact.supportEmail}`">{{ publicContact.supportEmail }}</a>
             </div>
@@ -236,6 +236,7 @@ defineExpose({ closeTransient });
           <a
             v-if="configuration?.logoPresentation?.visible !== false"
             class="navbar-brand"
+            :class="{ 'd-none d-lg-flex': configuration?.logoPresentation?.mobileVisible === false }"
             href="/"
             data-fashion-store-route
             :data-logo-asset-id="configuration?.logoPresentation?.assetId"
@@ -248,40 +249,43 @@ defineExpose({ closeTransient });
                 : undefined,
             }"
           >
-            <img
-              :alt="configuration?.logo?.alt ?? ''"
-              class="default-logo"
-              :src="configuredLogo() ?? fallbackLogo()"
-              :style="
-                configuration?.logoPresentation
-                  ? { width: `${configuration.logoPresentation.width}px` }
-                  : undefined
-              "
-              v-bind:data-at2x="configuredLogo() ?? fallbackLogoAt2x()"
-            />
-            <img
-              :alt="configuration?.logo?.alt ?? ''"
-              class="alt-logo"
-              :src="configuredLogo() ?? fallbackLogo()"
-              :style="
-                configuration?.logoPresentation
-                  ? { width: `${configuration.logoPresentation.width}px` }
-                  : undefined
-              "
-              v-bind:data-at2x="configuredLogo() ?? fallbackLogoAt2x()"
-            />
-            <img
-              :alt="configuration?.logo?.alt ?? ''"
-              class="mobile-logo"
-              v-if="configuration?.logoPresentation?.mobileVisible !== false"
-              :src="configuredLogo() ?? fallbackLogo()"
-              :style="
-                configuration?.logoPresentation
-                  ? { width: `${configuration.logoPresentation.width}px` }
-                  : undefined
-              "
-              v-bind:data-at2x="configuredLogo() ?? fallbackLogoAt2x()"
-            />
+            <span v-if="liveMode && !configuredLogo()" class="fashion-store-brand-name">{{ configuredBrandName }}</span>
+            <template v-else>
+              <img
+                :alt="configuration?.logo?.alt ?? ''"
+                class="default-logo"
+                :src="configuredLogo() ?? fallbackLogo()"
+                :style="
+                  configuration?.logoPresentation
+                    ? { width: `${configuration.logoPresentation.width}px` }
+                    : undefined
+                "
+                v-bind:data-at2x="configuredLogo() ?? fallbackLogoAt2x()"
+              />
+              <img
+                :alt="configuration?.logo?.alt ?? ''"
+                class="alt-logo"
+                :src="configuredLogo() ?? fallbackLogo()"
+                :style="
+                  configuration?.logoPresentation
+                    ? { width: `${configuration.logoPresentation.width}px` }
+                    : undefined
+                "
+                v-bind:data-at2x="configuredLogo() ?? fallbackLogoAt2x()"
+              />
+              <img
+                :alt="configuration?.logo?.alt ?? ''"
+                class="mobile-logo"
+                v-if="configuration?.logoPresentation?.mobileVisible !== false"
+                :src="configuredLogo() ?? fallbackLogo()"
+                :style="
+                  configuration?.logoPresentation
+                    ? { width: `${configuration.logoPresentation.width}px` }
+                    : undefined
+                "
+                v-bind:data-at2x="configuredLogo() ?? fallbackLogoAt2x()"
+              />
+            </template>
           </a>
         </div>
         <div class="col-auto col-xxl-6 col-lg-8 menu-order position-static">
@@ -396,6 +400,12 @@ defineExpose({ closeTransient });
 </template>
 
 <style scoped>
+.fashion-store-brand-name {
+  color: #232323;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+}
 .fashion-store-header-surface-transparent-overlay {
   position: absolute;
   inset: 0 0 auto;

@@ -289,6 +289,10 @@ export function fashionStoreLiveBuildInput(
     : [];
   const catalogRelease = catalogReleaseV3Schema.parse({
     ...canonicalRelease,
+    commerce: {
+      payment: { brands: [], enabled: true, provider: "stripe" },
+      shippingMethods: [{ amount: 1200, currency: "USD", id: "ship_01J00000000000000000000000", name: "Tracked delivery", countryCodes: ["US", "CA"] }],
+    },
     content: releasedContent,
     environment: "development",
     identity: {

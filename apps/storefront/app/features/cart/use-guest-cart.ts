@@ -165,6 +165,11 @@ export function useGuestCart() {
     queueCartOperation((value) => api.removeCartLine(value, variantId));
   const acknowledge = (codes: string[]) =>
     queueCartOperation((value) => api.acknowledgeCartAdjustments(value, codes));
+  const estimate = async (input: Parameters<typeof api.estimateShipping>[1]) => {
+    const cartToken = token();
+    if (!cartToken) throw new Error("Cart token unavailable");
+    return (await api.estimateShipping(cartToken, input)).data.shippingMethods;
+  };
   const shipping = (input: ShippingQuoteRequest) =>
     queueCartOperation((value) => api.quoteShipping(value, input));
   const beginCheckout = async (input: CheckoutRequest, turnstileToken?: string) => {
@@ -189,6 +194,7 @@ export function useGuestCart() {
     busy,
     cart,
     ensure,
+    estimate,
     error,
     notice,
     remove,

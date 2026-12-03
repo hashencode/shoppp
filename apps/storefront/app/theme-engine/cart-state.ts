@@ -1,4 +1,4 @@
-import type { DeepReadonly, InjectionKey, Ref } from "vue";
+import type { ComputedRef, DeepReadonly, InjectionKey, Ref } from "vue";
 
 export interface StorefrontMoney {
   amount: number;
@@ -17,7 +17,15 @@ export interface StorefrontShippingAddress {
 }
 
 export interface StorefrontCart {
-  adjustments: readonly { message: string }[];
+  adjustments: readonly {
+    code: string;
+    key: string;
+    message: string;
+    requiresAcknowledgement: boolean;
+    variantId?: string;
+    previousUnitPrice?: StorefrontMoney;
+    currentUnitPrice?: StorefrontMoney;
+  }[];
   canCheckout: boolean;
   currency: string;
   id: string;
@@ -48,3 +56,12 @@ export type StorefrontCartState = DeepReadonly<Ref<StorefrontCart | null>>;
 export const storefrontCartStateKey = Symbol(
   "storefront-cart-state",
 ) as InjectionKey<StorefrontCartState>;
+
+export interface ReleasedCartProduct {
+  href: string;
+  image?: string;
+  options: string;
+}
+
+export const releasedCartProductsKey = Symbol("released-cart-products") as
+  InjectionKey<ComputedRef<Map<string, ReleasedCartProduct>>>;

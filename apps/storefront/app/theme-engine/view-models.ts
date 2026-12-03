@@ -168,7 +168,7 @@ const shellContactSchema = z
     logo: editorMediaSchema.optional(),
     logoPresentation: z
       .object({
-        assetId: z.string().min(1).max(160),
+        assetId: z.string().min(1).max(160).optional(),
         mobileVisible: z.boolean(),
         placement: z.enum(["start", "center", "end"]),
         spacing: z.number().int().min(0).max(80),
@@ -348,7 +348,8 @@ export const homeViewModelSchema = z
           .object({
             href: z.string().startsWith("/"),
             id: z.string().min(1).max(160),
-            kind: z.enum(["article", "collection"]),
+            kind: z.enum(["article", "collection", "product"]),
+            startingPrice: z.string().optional(),
           })
           .strict(),
       )
@@ -378,7 +379,8 @@ const collectionGridViewModelSchema = z
     heading: headingSchema,
     description: copySchema.optional(),
     kind: z.literal("collection-grid"),
-    products: z.array(presentationProductCardSchema).max(24).default([]),
+    optionValues: z.object({ color: z.array(z.string()), size: z.array(z.string()) }).optional(),
+    products: z.array(presentationProductCardSchema).max(5_000).default([]),
     resource: presentationCollectionSchema.optional(),
   })
   .strict();
@@ -550,6 +552,7 @@ const cartViewModelSchema = z
     heading: headingSchema,
     helpCopy: copySchema.optional(),
     kind: z.literal("cart"),
+    shippingCountries: z.array(z.object({ code: z.string(), label: z.string() })).optional(),
     lines: z
       .array(
         z
@@ -575,6 +578,7 @@ const checkoutViewModelSchema = z
     heading: headingSchema,
     helpCopy: copySchema.optional(),
     kind: z.literal("checkout"),
+    shippingCountries: z.array(z.object({ code: z.string(), label: z.string() })).optional(),
     steps: z.array(z.string().trim().min(1).max(100)).min(1).max(6),
     summaryLines: z.array(z.string().trim().min(1).max(160)).min(1).max(20),
     policyLink: presentationLinkSchema.optional(),

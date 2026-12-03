@@ -37,7 +37,13 @@ export interface StorefrontShippingQuoteRequest {
   shippingMethodId?: string;
 }
 
+export type ShippingDestination = Pick<
+  StorefrontShippingAddress,
+  "city" | "countryCode" | "postalCode" | "region"
+>;
+
 export interface StorefrontCheckoutAdapter {
+  estimate(input: ShippingDestination): Promise<StorefrontShippingMethodQuote[]>;
   begin(
     input: StorefrontCheckoutRequest,
     turnstileToken?: string,

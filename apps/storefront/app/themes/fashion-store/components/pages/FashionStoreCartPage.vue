@@ -1,11 +1,13 @@
 <script setup lang="ts">
+import { regionLabel, rememberEstimate } from "../../../../features/checkout/destination";
+import { storefrontEditorModeKey } from "../../../../theme-engine/editor-context";
 import FashionStoreIcon from "../shared/FashionStoreIcon.vue";
 import { recordPreviewIntent, storefrontActionAdapterKey } from "../../../../theme-engine/actions";
 import type { ThemeAssetResolver } from "../../../../theme-engine/assets";
-import { storefrontCartStateKey, type StorefrontCart } from "../../../../theme-engine/cart-state";
+import { releasedCartProductsKey, storefrontCartStateKey, type StorefrontCart } from "../../../../theme-engine/cart-state";
 import { storefrontCheckoutAdapterKey } from "../../../../theme-engine/checkout";
 import type { PresentationViewModel } from "../../../../theme-engine/view-models";
-import { formatCommerceMoney as money } from "../../../../theme-engine/runtime-commerce";
+import { formatCommerceMoney as money, liveCommerceModeKey } from "../../../../theme-engine/runtime-commerce";
 import type { FashionStoreLegacyCartData, FashionStoreLegacyCartLine } from "../../contracts/cart";
 import { fashionStoreRoutePaths } from "../../page-contracts";
 import { fashionStoreAssetId } from "../../resources";
@@ -19,6 +21,9 @@ const properties = defineProps<{
   viewModel: PresentationViewModel;
 }>();
 
+const editorMode = inject(storefrontEditorModeKey, false);
+const commerceMode = inject(liveCommerceModeKey, false);
+const editingStore = editorMode && commerceMode;
 const isLive = computed(() => properties.viewModel.kind === "cart");
 const initialFixtureData =
   properties.viewModel.kind === "theme-section"
@@ -33,6 +38,7 @@ const data = computed<FashionStoreLegacyCartData>(() => {
 const actionAdapter = inject(storefrontActionAdapterKey);
 const checkoutAdapter = inject(storefrontCheckoutAdapterKey);
 const ownerCart = inject(storefrontCartStateKey);
+const releasedProducts = inject(releasedCartProductsKey);
 const previewCart = useFashionStorePreviewCart(initialFixtureData?.lines ?? []);
 const lines = ref<FashionStoreLegacyCartLine[]>([]);
 const totals = reactive({ subtotal: "$0.00", tax: "(Includes $0.00 tax)", total: "$0.00" });
@@ -53,13 +59,18 @@ function presentLine(line: StorefrontCart["lines"][number]): FashionStoreLegacyC
     variantId: line.variantId,
   };
 }
-const displayedLines = computed(() =>
-  ownerCart?.value
-    ? ownerCart.value.lines.map(presentLine)
-    : initialFixtureData
-      ? previewCart.lines.value
-      : lines.value,
-);
+const displayedLines = computed(() => {
+  const rows = ownerCart?.value?.lines.map(presentLine) ?? (initialFixtureData ? previewCart.lines.value : lines.value);
+  return rows.map((line) => {
+    const product = releasedProducts?.value.get(line.variantId);
+    return {
+      ...line,
+      href: product?.href ?? (initialFixtureData && line.sourceImage ? fashionStoreRoutePaths.product : undefined),
+      image: product?.image ?? (line.sourceImage ? sourceAsset(line.sourceImage) : undefined),
+      options: initialFixtureData ? `Color: ${line.color}` : product?.options || line.color,
+    };
+  });
+});
 const displayedTotals = computed(() =>
   ownerCart?.value
     ? {
@@ -70,43 +81,40 @@ const displayedTotals = computed(() =>
     : totals,
 );
 const selectedShipping = ref(initialFixtureData?.shipping[0]?.id ?? "");
-watch(
-  () => ownerCart?.value?.selectedShippingMethodId,
-  (methodId) => {
-    if (methodId !== undefined) selectedShipping.value = methodId ?? "";
-  },
-  { immediate: true },
-);
-const shippingOptions = ref<{ id: string; label: string }[]>(
-  initialFixtureData?.shipping.map(({ id, label }) => ({ id, label })) ?? [],
-);
-const displayedShippingOptions = computed(() =>
-  ownerCart?.value
-    ? ownerCart.value.shippingMethods.map((method) => ({
-        id: method.id,
-        label: `${method.name} — ${money(method.amount, method.currency)}`,
-      }))
-    : shippingOptions.value,
-);
-const countryOptions = initialFixtureData?.countries ?? [
-  { code: "US", label: "United States" },
-  { code: "CA", label: "Canada" },
-  { code: "GB", label: "United Kingdom" },
-];
+const fixtureShippingOptions = initialFixtureData?.shipping ?? [];
+const countryOptions = initialFixtureData?.countries ??
+  (properties.viewModel.kind === "cart" ? properties.viewModel.shippingCountries ?? [] : []);
 const canCheckout = ref(false);
 const displayedCanCheckout = computed(() => ownerCart?.value?.canCheckout ?? canCheckout.value);
+const needsShippingAddress = computed(() => {
+  const cart = ownerCart?.value;
+  return Boolean(
+    cart?.lines.length && cart.adjustments.length &&
+    cart.adjustments.every((item) => item.code === "destination_changed"),
+  );
+});
 const cartAnnouncements = ref<string[]>([]);
+const pendingPrices = ref<Record<string, { key: string; label: string }>>({});
+
 const shippingOpen = ref(false);
-const countryCode = ref("");
+const countryCode = ref(countryOptions.length === 1 ? countryOptions[0]!.code : "");
 const region = ref("");
 const city = ref("");
 const postalCode = ref("");
 const coupon = ref("");
 const couponInvalid = ref(false);
 const shippingInvalid = ref(false);
+const estimatedMethods = ref<{ id: string; label: string }[]>([]);
+const estimateError = ref("");
+let estimateVersion = 0;
+watch([countryCode, region, city, postalCode, () => ownerCart?.value], () => {
+  estimateVersion++;
+  estimatedMethods.value = [];
+  estimateError.value = "";
+});
 const busy = ref(false);
 const hydrated = ref(false);
-const liveTransactionDisabled = computed(() => isLive.value && !hydrated.value);
+const liveTransactionDisabled = computed(() => editingStore || (isLive.value && !hydrated.value));
 const noScriptNavigation =
   '<div class="container pt-15px pb-15px"><a href="/shop">Browse the published catalog</a></div>';
 const mutationCount = ref(0);
@@ -122,14 +130,26 @@ function applyOwnerCart(cart: StorefrontCart): void {
     totals.subtotal = money(cart.totals.subtotal, cart.currency);
     totals.total = money(cart.totals.grandTotal, cart.currency);
     totals.tax = `(Includes ${money(cart.totals.taxTotal, cart.currency)} tax)`;
-    shippingOptions.value = cart.shippingMethods.map((method) => ({
-      id: method.id,
-      label: `${method.name} — ${money(method.amount, method.currency)}`,
-    }));
     canCheckout.value = cart.canCheckout;
   }
-  cartAnnouncements.value = cart.adjustments.map(({ message }) => message);
-  if (cart.selectedShippingMethodId) selectedShipping.value = cart.selectedShippingMethodId;
+  const byVariant: typeof pendingPrices.value = {};
+  const notices: string[] = [];
+  for (const change of cart.adjustments) {
+    const line = cart.lines.find((item) => item.variantId === change.variantId);
+    if (change.code === "price_changed" && change.requiresAcknowledgement && line) {
+      const current = change.currentUnitPrice ?? line.unitPrice;
+      const price = money(current.amount, current.currency);
+      const previous = change.previousUnitPrice;
+      byVariant[line.variantId] = {
+        key: change.key,
+        label: previous ? `Price changed from ${money(previous.amount, previous.currency)} to ${price}.` : `Current price: ${price}.`,
+      };
+    } else {
+      notices.push(change.message);
+    }
+  }
+  pendingPrices.value = byVariant;
+  cartAnnouncements.value = notices;
 }
 
 function applyFixtureCart(): void {
@@ -137,6 +157,22 @@ function applyFixtureCart(): void {
   lines.value = data.value.lines.map((line) => ({ ...line }));
   Object.assign(totals, data.value.totals);
   cartStatus.value = "ready";
+}
+
+async function acceptPrice(key: string) {
+  if (busy.value || !actionAdapter || !checkoutAdapter) return;
+  busy.value = true;
+  cartLoadError.value = "";
+  try {
+    applyOwnerCart(await actionAdapter({ kind: "cart.acknowledge", key, context: "fashion-store.cart.price" }));
+  } catch {
+    try {
+      applyOwnerCart(await checkoutAdapter.ensure());
+    } catch { /* Keep the last displayed price available for retry. */ }
+    cartLoadError.value = "Review the latest price and try again.";
+  } finally {
+    busy.value = false;
+  }
 }
 
 async function updateQuantity(line: FashionStoreLegacyCartLine, quantity: number): Promise<void> {
@@ -249,31 +285,31 @@ async function updateShipping(): Promise<void> {
     cartAnnouncements.value = [];
     return;
   }
-  if (!actionAdapter) return;
+  if (!checkoutAdapter || !ownerCart?.value) return;
   busy.value = true;
-  cartLoadError.value = "";
+  estimateError.value = "";
+  const version = ++estimateVersion;
+  const destination = {
+    city: city.value.trim(),
+    countryCode: countryCode.value,
+    postalCode: postalCode.value.trim(),
+    ...(region.value.trim() ? { region: region.value.trim() } : {}),
+  };
   try {
-    applyOwnerCart(
-      await actionAdapter({
-        context: "fashion-store.cart.shipping",
-        input: {
-          shippingAddress: {
-            city: city.value.trim(),
-            countryCode: countryCode.value,
-            line1: city.value.trim(),
-            name: "Guest",
-            postalCode: postalCode.value.trim(),
-            ...(region.value.trim() ? { region: region.value.trim() } : {}),
-          },
-          ...(selectedShipping.value ? { shippingMethodId: selectedShipping.value } : {}),
-        },
-        kind: "cart.shipping",
-      }),
-    );
+    const methods = await checkoutAdapter.estimate(destination);
+    if (estimateVersion !== version) return;
+    estimatedMethods.value = methods.map((method) => ({
+      id: method.id,
+      label: `${method.name} — ${money(method.amount, method.currency)}`,
+    }));
+    if (methods.length) rememberEstimate(ownerCart.value.id, destination);
+    else estimateError.value = "No delivery options. Choose a different destination.";
     mutationCount.value += 1;
   } catch {
-    cartLoadError.value =
-      checkoutAdapter?.status().error ?? "Delivery options are unavailable. Try again.";
+    if (estimateVersion === version) {
+      estimatedMethods.value = [];
+      estimateError.value = "Delivery could not be estimated. Check the destination and try again.";
+    }
   } finally {
     busy.value = false;
   }
@@ -281,6 +317,10 @@ async function updateShipping(): Promise<void> {
 
 onMounted(async () => {
   hydrated.value = true;
+  if (editingStore) {
+    cartStatus.value = "ready";
+    return;
+  }
   if (!checkoutAdapter) {
     if (isLive.value) {
       cartLoadError.value = "Cart is unavailable.";
@@ -382,6 +422,9 @@ onMounted(async () => {
                       </tr>
                     </thead>
                     <tbody>
+                      <tr v-if="editingStore && !displayedLines.length">
+                        <td colspan="6">Your shopping cart is empty.</td>
+                      </tr>
                       <tr
                         v-for="line in displayedLines"
                         :key="line.variantId"
@@ -402,13 +445,13 @@ onMounted(async () => {
                         </td>
                         <td class="product-thumbnail">
                           <a
-                            v-if="line.sourceImage"
-                            :href="fashionStoreRoutePaths.product"
+                            v-if="line.href && line.image"
+                            :href="line.href"
                             data-fashion-store-route
                           >
                             <img
                               class="cart-product-image"
-                              :src="sourceAsset(line.sourceImage)"
+                              :src="line.image"
                               :alt="line.name"
                             />
                           </a>
@@ -420,8 +463,8 @@ onMounted(async () => {
                         </td>
                         <td class="product-name">
                           <a
-                            v-if="line.sourceImage"
-                            :href="fashionStoreRoutePaths.product"
+                            v-if="line.href"
+                            :href="line.href"
                             data-fashion-store-route
                             class="text-dark-gray fw-500 d-block lh-initial"
                             >{{ line.name }}</a
@@ -429,7 +472,13 @@ onMounted(async () => {
                           <span v-else class="text-dark-gray fw-500 d-block lh-initial">{{
                             line.name
                           }}</span>
-                          <span class="fs-14">Color: {{ line.color }}</span>
+                          <span class="fs-14">{{ line.options }}</span>
+                          <div v-if="pendingPrices[line.variantId]" class="mt-10px fs-14">
+                            <span class="d-block">{{ pendingPrices[line.variantId]?.label }}</span>
+                            <button type="button" class="text-decoration-underline fw-600"
+                              :disabled="liveTransactionDisabled || busy"
+                              @click="acceptPrice(pendingPrices[line.variantId]!.key)">Accept new price</button>
+                          </div>
                         </td>
                         <td class="product-price" data-title="Price">{{ line.price }}</td>
                         <td class="product-quantity" data-title="Quantity">
@@ -452,7 +501,7 @@ onMounted(async () => {
                 </div>
               </div>
               <div class="row mt-20px">
-                <div class="col-xl-6 col-xxl-7 col-md-6">
+                <div v-if="initialFixtureData && !editingStore" class="col-xl-6 col-xxl-7 col-md-6">
                   <div class="coupon-code-panel">
                     <FashionStoreIcon name="ticket" class="fashion-coupon-icon" />
                     <input
@@ -486,6 +535,7 @@ onMounted(async () => {
                   </button>
                   <button
                     type="button"
+                    v-if="initialFixtureData && !editingStore"
                     data-local-cart-action="update-presentation"
                     class="btn btn-small border-1 btn-round-edge btn-transparent-light-gray text-transform-none"
                     :disabled="liveTransactionDisabled"
@@ -506,16 +556,17 @@ onMounted(async () => {
                       <th class="w-45 fw-600 text-dark-gray alt-font">Subtotal</th>
                       <td class="text-dark-gray fw-600">{{ displayedTotals.subtotal }}</td>
                     </tr>
-                    <tr class="shipping">
-                      <th class="fw-600 text-dark-gray alt-font">Shipping</th>
+                    <tr v-if="!isLive || estimatedMethods.length" class="shipping">
+                      <th class="fw-600 text-dark-gray alt-font">{{ isLive ? "Estimated shipping" : "Shipping" }}</th>
                       <td data-title="Shipping">
                         <ul class="p-0 m-0">
                           <li
-                            v-for="option in displayedShippingOptions"
+                            v-for="option in isLive ? estimatedMethods : fixtureShippingOptions"
                             :key="option.id"
                             class="d-flex align-items-center"
                           >
                             <input
+                              v-if="!isLive"
                               :id="option.id"
                               v-model="selectedShipping"
                               type="radio"
@@ -524,9 +575,9 @@ onMounted(async () => {
                               :value="option.id"
                               :disabled="liveTransactionDisabled"
                             />
-                            <label class="md-line-height-18px" :for="option.id">{{
+                            <component :is="isLive ? 'span' : 'label'" class="md-line-height-18px" :for="isLive ? undefined : option.id">{{
                               option.label
-                            }}</label>
+                            }}</component>
                           </li>
                         </ul>
                       </td>
@@ -552,9 +603,12 @@ onMounted(async () => {
                           class="address-block collapse"
                           :class="{ show: shippingOpen }"
                         >
-                          <div class="mt-15px">
+                          <p v-if="isLive && !countryOptions.length">Delivery destinations are unavailable. Refresh the page or contact the store.</p>
+                          <div v-else class="mt-15px">
                             <select
                               v-model="countryCode"
+                              aria-label="Country"
+                              @change="region = ''"
                               class="form-select select-small mb-15px"
                               :aria-invalid="shippingInvalid && !countryCode"
                             >
@@ -567,13 +621,15 @@ onMounted(async () => {
                                 {{ country.label }}
                               </option>
                             </select>
-                            <select v-model="region" class="form-select select-small mb-15px">
+                            <input v-if="isLive" v-model="region" class="input-small border-radius-4px mb-15px" :aria-label="regionLabel(countryCode)" :placeholder="regionLabel(countryCode)" autocomplete="address-level1" />
+                            <select v-else v-model="region" class="form-select select-small mb-15px">
                               <option value="">Select state</option>
                             </select>
                             <input
                               v-model="city"
                               type="text"
                               name="city"
+                              aria-label="Town/City"
                               class="input-small border-radius-4px mb-15px"
                               placeholder="Town/City"
                               :aria-invalid="shippingInvalid && !city.trim()"
@@ -583,7 +639,8 @@ onMounted(async () => {
                               type="text"
                               name="zip"
                               class="input-small border-radius-4px mb-15px"
-                              placeholder="ZIP"
+                              aria-label="Postal code"
+                              :placeholder="isLive && countryCode !== 'US' ? 'Postal code' : 'ZIP'"
                               :aria-invalid="shippingInvalid && !postalCode.trim()"
                             />
                             <button
@@ -592,8 +649,9 @@ onMounted(async () => {
                               :disabled="liveTransactionDisabled || busy"
                               @click="updateShipping"
                             >
-                              Update
+                              {{ isLive ? "Estimate shipping" : "Update" }}
                             </button>
+                            <p v-if="estimateError" class="form-error" role="alert">{{ estimateError }}</p>
                           </div>
                         </div>
                       </th>
@@ -621,6 +679,8 @@ onMounted(async () => {
                     ></span
                   >
                 </a>
+                <a v-else-if="needsShippingAddress" :href="fashionStoreRoutePaths.checkout"
+                  data-fashion-store-route class="btn btn-dark-gray btn-round-edge w-100 mt-25px">Change delivery address</a>
                 <span v-else class="d-block mt-20px" role="status">
                   Checkout is unavailable until cart changes are resolved.
                 </span>

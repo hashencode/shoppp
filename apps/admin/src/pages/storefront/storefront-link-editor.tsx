@@ -1,10 +1,5 @@
-import {
-  storefrontLinkTargetBehaviorSchema,
-  storefrontResourceKindSchema,
-  type StorefrontLink,
-  type StorefrontResourceReference,
-} from '@shoppp/contracts'
-import { Alert, Form, Input, Select } from 'antd'
+import { type StorefrontLink, type StorefrontResourceReference } from '@shoppp/contracts'
+import { Form, Input, Select } from 'antd'
 import React, { useId } from 'react'
 import { useI18n } from '../../shared/contexts/i18n-context'
 import { resourceKindMessages } from './theme-feedback'
@@ -15,182 +10,173 @@ void React
 export type StorefrontEditorResource = StorefrontResourceReference & {
   label: string
   path: string
+  thumbnail?: string
 }
 
-const targetBehaviorLabels = {
-  'new-window': 'New window',
-  'same-window': 'Same window',
-} as const
+export function editorResourceOption(resource: StorefrontEditorResource, value = resource.id) {
+  return {
+    value,
+    title: resource.label,
+    label: resource.thumbnail ? (
+      <span className="inline-flex max-w-full items-center gap-2 align-middle">
+        <img src={resource.thumbnail} alt="" className="size-5 shrink-0 rounded object-cover" />
+        <span className="truncate">{resource.label}</span>
+      </span>
+    ) : (
+      resource.label
+    ),
+  }
+}
 
 export const StorefrontLinkEditor = ({
+  id,
   disabled,
   label,
   onChange,
+  onClear,
   allowedTargets,
   resources,
+  storeLoaded = true,
   showLabel = true,
+  editLabel = true,
   value,
 }: {
+  id?: string
   disabled: boolean
   label: string
   onChange: (value: StorefrontLink) => void
+  onClear?: () => void
   allowedTargets: Array<StorefrontResourceReference['kind'] | 'external'>
   resources: StorefrontEditorResource[]
+  storeLoaded?: boolean
   showLabel?: boolean
-  value: StorefrontLink
+  editLabel?: boolean
+  value?: StorefrontLink
 }) => {
   const { t } = useI18n()
   const fieldId = useId()
-  const reference = value.target.kind === 'internal' ? value.target.reference : null
-  const allowedResources = resources.filter(({ kind }) => allowedTargets.includes(kind))
-  const matchingResources = reference
-    ? allowedResources.filter(({ kind }) => kind === reference.kind)
-    : []
-  const missingReference = reference && !matchingResources.some(({ id }) => id === reference.id)
-
-  const setInternalKind = (kind: StorefrontResourceReference['kind']) => {
-    const first = allowedResources.find((resource) => resource.kind === kind)
-    if (!first) return
-    onChange({
-      ...value,
-      target: { kind: 'internal', reference: { id: first.id, kind: first.kind } },
+  const reference = value?.target.kind === 'internal' ? value.target.reference : undefined
+  const allowed = resources.filter(({ kind }) => allowedTargets.includes(kind))
+  const selected =
+    reference && allowed.find(({ kind, id }) => kind === reference.kind && id === reference.id)
+  const missing = storeLoaded && reference && !selected
+  const externalOnly = allowedTargets.length === 1 && allowedTargets[0] === 'external'
+  const external = value?.target.kind === 'external' || externalOnly
+  const selectId = id ?? `${fieldId}-destination`
+  const urlId = externalOnly && id ? id : `${fieldId}-url`
+  const canChoose = allowedTargets.includes('external') || (storeLoaded && allowed.length > 0)
+  const canClear = Boolean(onClear && reference && storeLoaded)
+  const choices = allowedTargets
+    .filter((kind) => kind !== 'external')
+    .flatMap((kind) => {
+      const options = allowed
+        .filter((item) => item.kind === kind)
+        .map((item) => editorResourceOption(item, `${kind}:${item.id}`))
+      return options.length ? [{ label: t(resourceKindMessages[kind]), options }] : []
     })
-  }
 
   return (
     <StorefrontFieldGroup label={label} showLabel={showLabel}>
-      <div>
-        <Form.Item layout="vertical" label={t('Link label')} htmlFor={`${fieldId}-label`}>
-          <Input
-            id={`${fieldId}-label`}
-            aria-label={t('{label} label', { label })}
-            disabled={disabled}
-            maxLength={120}
-            value={value.label}
-            onChange={(event) => onChange({ ...value, label: event.target.value })}
-          />
-        </Form.Item>
-        <Form.Item layout="vertical" label={t('Destination type')} htmlFor={`${fieldId}-type`}>
-          <Select
-            id={`${fieldId}-type`}
-            aria-label={t('{label} destination type', { label })}
-            className="w-full"
-            disabled={disabled}
-            value={value.target.kind}
-            options={[
-              ...(allowedResources.length > 0
-                ? [{ label: t('Internal resource'), value: 'internal' }]
-                : []),
-              ...(allowedTargets.includes('external')
-                ? [{ label: t('External HTTPS URL'), value: 'external' }]
-                : []),
-            ]}
-            onChange={(kind) => {
-              if (kind === 'external') {
-                onChange({
-                  ...value,
-                  target: { kind: 'external', url: 'https://example.com' },
-                  targetBehavior: 'new-window',
-                })
-                return
+      <div className="grid gap-2">
+        {!externalOnly && (
+          <Form.Item
+            layout="vertical"
+            className="!mb-0"
+            label={showLabel ? t('Destination') : undefined}
+            htmlFor={selectId}
+            validateStatus={missing ? 'error' : undefined}
+            help={
+              missing ? t('The selected destination is unavailable. Choose another.') : undefined
+            }
+          >
+            <Select
+              id={selectId}
+              aria-label={showLabel ? t('{label} destination', { label }) : label}
+              className="w-full"
+              disabled={disabled || (!canChoose && !canClear)}
+              placeholder={
+                canChoose
+                  ? undefined
+                  : t(storeLoaded ? 'No available destinations' : 'Preview unavailable')
               }
-              const first = allowedResources[0]
-              if (first) {
-                onChange({
-                  ...value,
-                  target: { kind: 'internal', reference: { id: first.id, kind: first.kind } },
-                  targetBehavior: 'same-window',
-                })
+              allowClear={Boolean(onClear)}
+              showSearch={{ optionFilterProp: 'title' }}
+              value={
+                external
+                  ? 'external'
+                  : reference && storeLoaded
+                    ? `${reference.kind}:${reference.id}`
+                    : undefined
               }
-            }}
-          />
-        </Form.Item>
-        {value.target.kind === 'internal' && reference ? (
-          <>
-            <Form.Item
-              layout="vertical"
-              label={t('Resource type')}
-              htmlFor={`${fieldId}-resource-kind`}
-            >
-              <Select
-                id={`${fieldId}-resource-kind`}
-                aria-label={t('{label} resource type', { label })}
-                className="w-full"
-                disabled={disabled}
-                value={reference.kind}
-                options={storefrontResourceKindSchema.options
-                  .filter((kind) => allowedTargets.includes(kind))
-                  .map((kind) => ({
-                    label: Object.hasOwn(resourceKindMessages, kind)
-                      ? t(resourceKindMessages[kind])
-                      : kind,
-                    value: kind,
-                  }))}
-                onChange={setInternalKind}
-              />
-            </Form.Item>
-            <Form.Item
-              layout="vertical"
-              label={t('Destination')}
-              htmlFor={`${fieldId}-destination`}
-            >
-              <Select
-                id={`${fieldId}-destination`}
-                aria-label={t('{label} destination', { label })}
-                className="w-full"
-                disabled={disabled || matchingResources.length === 0}
-                showSearch
-                optionFilterProp="label"
-                value={missingReference ? undefined : reference.id}
-                options={matchingResources.map((resource) => ({
-                  label: `${resource.label} · ${resource.path}`,
-                  value: resource.id,
-                }))}
-                onChange={(id) =>
+              labelRender={({ label }) => (missing ? t('Selected resource unavailable') : label)}
+              options={[
+                ...choices,
+                ...(allowedTargets.includes('external')
+                  ? [{ value: 'external', label: t('External URL'), title: t('External URL') }]
+                  : []),
+              ]}
+              onChange={(next) => {
+                if (!next) return onClear?.()
+                if (next === 'external') {
                   onChange({
-                    ...value,
-                    target: { kind: 'internal', reference: { id, kind: reference.kind } },
+                    label: value?.label ?? '',
+                    targetBehavior: 'new-window',
+                    target: { kind: 'external', url: '' },
                   })
+                  return
                 }
-              />
-            </Form.Item>
-            {missingReference ? (
-              <Alert
-                type="error"
-                showIcon
-                title={t('The selected destination is missing from the current release.')}
-                description={t('Choose a replacement before preview or approval.')}
-              />
-            ) : null}
-          </>
-        ) : value.target.kind === 'external' ? (
-          <Form.Item layout="vertical" label={t('HTTPS URL')} htmlFor={`${fieldId}-url`}>
-            <Input
-              id={`${fieldId}-url`}
-              aria-label={t('{label} external URL', { label })}
-              disabled={disabled}
-              value={value.target.url}
-              placeholder="https://example.com"
-              onChange={(event) =>
-                onChange({ ...value, target: { kind: 'external', url: event.target.value.trim() } })
-              }
+                const resource = allowed.find((item) => `${item.kind}:${item.id}` === next)
+                if (resource)
+                  onChange({
+                    label: value?.label || resource.label,
+                    targetBehavior:
+                      value?.target.kind === 'internal' ? value.targetBehavior : 'same-window',
+                    target: {
+                      kind: 'internal',
+                      reference: { kind: resource.kind, id: resource.id },
+                    },
+                  })
+              }}
             />
           </Form.Item>
-        ) : null}
-        <Form.Item layout="vertical" label={t('Open behavior')} htmlFor={`${fieldId}-behavior`}>
-          <Select
-            id={`${fieldId}-behavior`}
-            aria-label={t('{label} open behavior', { label })}
-            className="w-full"
-            disabled={disabled}
-            value={value.targetBehavior}
-            options={storefrontLinkTargetBehaviorSchema.options.map((targetBehavior) => ({
-              label: t(targetBehaviorLabels[targetBehavior]),
-              value: targetBehavior,
-            }))}
-            onChange={(targetBehavior) => onChange({ ...value, targetBehavior })}
-          />
-        </Form.Item>
+        )}
+        {external && (
+          <Form.Item layout="vertical" className="!mb-0" label={t('HTTPS URL')} htmlFor={urlId}>
+            <Input
+              id={urlId}
+              aria-label={t('{label} external URL', { label })}
+              disabled={disabled}
+              placeholder="https://"
+              value={value?.target.kind === 'external' ? value.target.url : ''}
+              onChange={(event) => {
+                const url = event.target.value.trim()
+                if (!url && externalOnly && onClear) return onClear()
+                onChange({
+                  label: value?.label ?? '',
+                  targetBehavior: value?.targetBehavior ?? 'new-window',
+                  target: { kind: 'external', url },
+                })
+              }}
+            />
+          </Form.Item>
+        )}
+        {value && editLabel && (
+          <Form.Item
+            layout="vertical"
+            className="!mb-0"
+            label={t('Link label')}
+            htmlFor={`${fieldId}-label`}
+          >
+            <Input
+              id={`${fieldId}-label`}
+              aria-label={t('{label} label', { label })}
+              disabled={disabled}
+              maxLength={120}
+              value={value.label}
+              onChange={(event) => onChange({ ...value, label: event.target.value })}
+            />
+          </Form.Item>
+        )}
       </div>
     </StorefrontFieldGroup>
   )

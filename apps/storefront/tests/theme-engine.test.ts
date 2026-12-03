@@ -1783,6 +1783,13 @@ describe("theme-neutral storefront composer", () => {
     ).toMatchObject({
       header: { logo: undefined, logoPresentation: undefined },
     });
+    experience.resolvedTemplates[0]!.sections[0]!.settings["identity-logo-visible"] = false;
+    const hidden = composeExperienceShell({ adapter: fashionStoreCompositionAdapter, experience, release });
+    for (const area of [hidden?.header, hidden?.footer]) {
+      expect(area?.logo).toBeUndefined();
+      expect(area?.logoPresentation).toMatchObject({ visible: false });
+      expect(area?.logoPresentation?.assetId).toBeUndefined();
+    }
   });
 
   test("projects frozen contact to the live Contact route and both shell surfaces", () => {

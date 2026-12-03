@@ -229,13 +229,16 @@ function assertQuantity(quantity: number, available: number): void {
 
 function priceAdjustment(
   variantId: string,
-  expectedAmount: number,
+  expectedAmount: number | undefined,
   authoritativeAmount: number,
+  currency: string,
 ): CartAdjustment {
   return {
     code: "price_changed",
-    key: `price_changed:${variantId}`,
-    message: `The price changed from ${expectedAmount} to ${authoritativeAmount} minor units.`,
+    key: `price_changed:${variantId}:${currency}:${authoritativeAmount}`,
+    message: "The price changed. Review the current price.",
+    ...(expectedAmount === undefined ? {} : { previousUnitPrice: createMoney(expectedAmount, currency) }),
+    currentUnitPrice: createMoney(authoritativeAmount, currency),
     requiresAcknowledgement: true,
     variantId,
   };
@@ -245,7 +248,10 @@ function upsertAdjustment(
   adjustments: CartAdjustment[],
   adjustment: CartAdjustment,
 ): CartAdjustment[] {
-  return [...adjustments.filter((item) => item.key !== adjustment.key), adjustment];
+  return [
+    ...adjustments.filter((item) => item.code !== adjustment.code || item.variantId !== adjustment.variantId),
+    adjustment,
+  ];
 }
 
 function lineRowsStatement(db: D1Database, cart: CartRow): D1PreparedStatement {
@@ -397,11 +403,16 @@ async function buildCartQuote(
       });
       continue;
     }
-    const previous = context.priceSnapshots[row.variant_id];
-    if (previous !== undefined && previous !== row.unit_price) {
+    const pendingPrice = pending.find((item) =>
+      item.code === "price_changed" && item.variantId === row.variant_id,
+    );
+    const previous = pendingPrice?.currentUnitPrice?.amount ?? context.priceSnapshots[row.variant_id];
+    const legacyPrice = pendingPrice && !pendingPrice.currentUnitPrice;
+    const changed = previous !== undefined && previous !== row.unit_price;
+    if (changed || legacyPrice) {
       pending = upsertAdjustment(
         pending,
-        priceAdjustment(row.variant_id, previous, row.unit_price),
+        priceAdjustment(row.variant_id, changed ? previous : undefined, row.unit_price, cart.currency),
       );
       context.priceSnapshots[row.variant_id] = row.unit_price;
       contextChanged = true;
@@ -592,7 +603,7 @@ export async function addCartLine(
   if (input.expectedUnitPrice && input.expectedUnitPrice.amount !== authority.unit_price) {
     pricingContext.pendingAdjustments = upsertAdjustment(
       pricingContext.pendingAdjustments,
-      priceAdjustment(input.variantId, input.expectedUnitPrice.amount, authority.unit_price!),
+      priceAdjustment(input.variantId, input.expectedUnitPrice.amount, authority.unit_price!, cart.currency),
     );
   }
   if (input.releaseId) pricingContext.releaseId = input.releaseId;
@@ -679,7 +690,9 @@ export async function acknowledgeAdjustments(
   codes: string[],
 ): Promise<Cart> {
   const pricingContext = parsePricingContext(cart.pricing_context_json);
-  const known = new Set(pricingContext.pendingAdjustments.map((item) => item.key));
+  const known = new Set(pricingContext.pendingAdjustments
+    .filter((item) => item.requiresAcknowledgement && (item.code !== "price_changed" || item.currentUnitPrice))
+    .map((item) => item.key));
   if (codes.some((code) => !known.has(code))) {
     throw new ApiError(
       422,
@@ -691,11 +704,12 @@ export async function acknowledgeAdjustments(
   pricingContext.pendingAdjustments = pricingContext.pendingAdjustments.filter(
     (item) => !codes.includes(item.key),
   );
-  await context.env.DB.prepare(
-    "UPDATE carts SET pricing_context_json = ?, updated_at = ? WHERE id = ?",
-  )
-    .bind(JSON.stringify(pricingContext), new Date().toISOString(), cart.id)
-    .run();
+  const update = await context.env.DB.prepare(
+    "UPDATE carts SET pricing_context_json = ?, updated_at = ? WHERE id = ? AND pricing_context_json = ?",
+  ).bind(JSON.stringify(pricingContext), new Date().toISOString(), cart.id, cart.pricing_context_json).run();
+  if (!update.meta.changes) {
+    throw new ApiError(409, "cart_adjustment_changed", "Your cart changed. Review the latest price.");
+  }
   return quoteCart(
     context.env.DB,
     {
@@ -706,10 +720,10 @@ export async function acknowledgeAdjustments(
   );
 }
 
-export async function setCartShipping(
+async function loadShippingOptions(
   context: CartContext,
-  input: ShippingQuoteRequest,
-): Promise<Cart> {
+  countryCode: string,
+) {
   const tokenHash = await sha256(cartToken(context));
   const batchResults = await context.env.DB.batch([
     cartRowStatement(context.env.DB, tokenHash),
@@ -719,9 +733,9 @@ export async function setCartShipping(
              FROM shipping_zones sz
              JOIN shipping_zone_countries szc ON szc.zone_id = sz.id
             WHERE sz.status = 'active' AND szc.country_code = ? LIMIT 1`,
-    ).bind(input.shippingAddress.countryCode),
+    ).bind(countryCode),
     lineRowsByCartTokenStatement(context.env.DB, tokenHash),
-    shippingMethodRowsStatement(context.env.DB, input.shippingAddress.countryCode),
+    shippingMethodRowsStatement(context.env.DB, countryCode),
   ]);
   const cartResult = batchResults[0]!;
   const configurationResult = batchResults[1]!;
@@ -737,7 +751,7 @@ export async function setCartShipping(
   );
   if (
     configuration &&
-    !configuration.shippingCountries.includes(input.shippingAddress.countryCode)
+    !configuration.shippingCountries.includes(countryCode)
   ) {
     throw new ApiError(
       422,
@@ -759,6 +773,23 @@ export async function setCartShipping(
   const methodRows = shippingMethodResult.results as unknown as ShippingMethodRow[];
   const derivedShippingQuote = deriveShippingQuoteInputs(cart, lines, methodRows, configuration);
   const eligibleMethods = derivedShippingQuote.methods;
+  return { cart, lines, methodRows, configuration, derivedShippingQuote, eligibleMethods };
+}
+
+export async function estimateCartShipping(context: CartContext, countryCode: string) {
+  const { eligibleMethods } = await loadShippingOptions(context, countryCode);
+  if (!eligibleMethods.length) {
+    throw new ApiError(422, "shipping_method_unavailable", "No shipping method is available for this cart.");
+  }
+  return { shippingMethods: eligibleMethods };
+}
+
+export async function setCartShipping(
+  context: CartContext,
+  input: ShippingQuoteRequest,
+): Promise<Cart> {
+  const { cart, lines, methodRows, configuration, derivedShippingQuote, eligibleMethods } =
+    await loadShippingOptions(context, input.shippingAddress.countryCode);
   if (
     input.shippingMethodId &&
     !eligibleMethods.some((method) => method.id === input.shippingMethodId)

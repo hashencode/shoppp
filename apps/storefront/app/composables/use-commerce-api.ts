@@ -1,5 +1,7 @@
+import { CATALOG_AVAILABILITY_BATCH_SIZE } from "@shoppp/contracts";
 import type {
   AddCartLineRequest,
+  CatalogAvailabilityVariant,
   Cart,
   CheckoutRequest,
   CheckoutSession,
@@ -7,6 +9,7 @@ import type {
   OrderAccess,
   Product,
   PublicRuntimeConfiguration,
+  ShippingEstimateRequest,
   ShippingQuoteRequest,
   UpdateCartLineRequest,
   SubmitProductReview,
@@ -42,6 +45,17 @@ export const useCommerceApi = () => {
     api<ApiData<Product>>(`/catalog/products/by-id/${encodeURIComponent(id)}/live`, {
       query: { currency },
     });
+  const getCatalogAvailability = async (currency: string, productIds: string[], signal: AbortSignal) => {
+    const variants: CatalogAvailabilityVariant[] = [];
+    for (let start = 0; start < productIds.length; start += CATALOG_AVAILABILITY_BATCH_SIZE) {
+      const chunk = productIds.slice(start, start + CATALOG_AVAILABILITY_BATCH_SIZE);
+      const { data } = await api<ApiData<{ variants: CatalogAvailabilityVariant[] }>>(
+        "/catalog/products/availability", { body: { currency, productIds: chunk }, method: "POST", signal },
+      );
+      variants.push(...data.variants);
+    }
+    return variants;
+  };
   const getPublicRuntimeConfiguration = () =>
     api<ApiData<PublicRuntimeConfiguration>>("/platform/config");
   const submitProductReview = (slug: string, input: SubmitProductReview, key: string) =>
@@ -79,6 +93,12 @@ export const useCommerceApi = () => {
       headers: cartHeaders(token, "cart-acknowledge"),
       method: "POST",
     });
+  const estimateShipping = (token: string, input: ShippingEstimateRequest) =>
+    api<ApiData<Pick<Cart, "shippingMethods">>>("/cart/shipping/estimate", {
+      body: input,
+      headers: cartHeaders(token),
+      method: "POST",
+    });
   const quoteShipping = (token: string, input: ShippingQuoteRequest) =>
     api<ApiData<Cart>>("/cart/shipping", {
       body: input,
@@ -102,7 +122,9 @@ export const useCommerceApi = () => {
     addCartLine,
     createCart,
     createCheckoutSession,
+    estimateShipping,
     getCart,
+    getCatalogAvailability,
     getLiveProduct,
     getLiveProductById,
     getOrderAccess,

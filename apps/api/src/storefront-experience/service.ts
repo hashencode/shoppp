@@ -1,3 +1,5 @@
+import { listCatalogMedia } from "../media/library";
+import { requirePermission } from "../iam/permissions";
 import {
   adminStorefrontThemeSchema,
   canonicalStorefrontJson as canonicalJson,
@@ -49,6 +51,7 @@ import {
 import { sha256Hex } from "../orders/tokens";
 import fashionStoreFixture from "../../../storefront/fixtures/experience/fashion-store.json";
 import { migrateFashionStoreVisualBindings } from "../../../storefront/app/themes/fashion-store/authoring/migration";
+import { fashionStoreSectionReadsBinding } from "../../../storefront/app/themes/fashion-store/successor/composition";
 import { storefrontThemeCatalog } from "../generated/storefront-theme-catalog";
 import type { ApiEnvironment } from "../http/context";
 import { ApiError } from "../http/errors";
@@ -447,9 +450,57 @@ function assertExpectedVersion(row: DraftRow, expectedVersion: number): void {
   if (row.version !== expectedVersion) throw conflictError();
 }
 
+function blockCatalogImages(templates: readonly PageTemplate[]) {
+  return templates.flatMap(({ sections }) =>
+    sections.flatMap(({ blocks }) =>
+      blocks.flatMap((block) =>
+        Object.entries(block.settings).flatMap(([settingId, asset]) =>
+          typeof asset === "object" && asset !== null && "kind" in asset && asset.kind === "catalog"
+            ? [{ key: asset.key, path: `${block.id}.${settingId}` }]
+            : [],
+        ),
+      ),
+    ),
+  );
+}
+
+export async function draftThemeMediaKeys(db: D1Database, draftId: string) {
+  const row = await draftRow(db, draftId);
+  const resolution = resolveDraft(row);
+  return [...new Set(blockCatalogImages(resolution.resolvedTemplates).map(({ key }) => key))];
+}
+
+async function validateNewBlockMedia(
+  context: Context<ApiEnvironment>,
+  next: readonly PageTemplate[],
+  previous: readonly PageTemplate[],
+) {
+  const currentKeys = new Set(blockCatalogImages(previous).map(({ key }) => key));
+  const keys = [...new Set(blockCatalogImages(next).map(({ key }) => key))].filter(
+    (key) => !currentKeys.has(key),
+  );
+  if (!keys.length) return;
+  if (keys.some((key) => !key.startsWith("catalog/theme-media/")))
+    await requirePermission(context, "catalog.read", { type: "storefront_media" });
+  const result = await listCatalogMedia(context.env, {
+    keys,
+    page: 1,
+    pageSize: keys.length,
+    themeMedia: true,
+    query: "",
+  });
+  const approved = new Set(result.data.map(({ key }) => key));
+  if (keys.some((key) => !approved.has(key)))
+    throw new ApiError(
+      422,
+      "storefront_experience_block_asset_invalid",
+      "Choose an image from the store media library.",
+    );
+}
+
 function resolveDraft(
   row: DraftRow,
-  options?: StorefrontExperienceServiceOptions,
+  options?: StorefrontExperienceServiceOptions & { allowIncompleteBindings?: boolean },
   overridePackage?: ThemePackage,
   overrideOperations?: readonly ThemeOverride[],
   catalogRelease?: CanonicalCatalogRelease | CatalogReleaseV3,
@@ -569,6 +620,18 @@ function resolveDraft(
       }
     }
   }
+  if (catalogRelease) {
+    const available = new Set(
+      catalogRelease.schemaVersion === 3 ? catalogRelease.themeMedia?.map(({ key }) => key) : [],
+    );
+    for (const { key, path } of blockCatalogImages(resolvedTemplates))
+      if (!available.has(key))
+        issues.push({
+          code: "theme_image_missing",
+          path,
+          message: "Prepare preview data again to include the selected image.",
+        });
+  }
   const resolvedPackage = themePackageSchema.safeParse({
     manifest: selectedPackage.manifest,
     presets: selectedPackage.presets.map((candidate) =>
@@ -674,7 +737,17 @@ function resolveDraft(
       }),
     ),
   );
-  if (catalogBindings.length === 0) {
+  const visualFashionStore =
+    selectedPackage.manifest.id === "fashion-store" && [4, 5].includes(selectedPackage.manifest.configurationSchemaVersion);
+  const checkRequiredBindings = !(visualFashionStore && options?.allowIncompleteBindings);
+  const sectionsById = new Map(
+    resolvedTemplates.flatMap(({ sections }) => sections.map((section) => [section.id, section] as const)),
+  );
+  const readsBinding = (instanceId: string, settingId: string) => {
+    const section = sectionsById.get(instanceId);
+    return !visualFashionStore || !section || fashionStoreSectionReadsBinding(section, settingId);
+  };
+  if (!catalogBindings.length && checkRequiredBindings && !(visualFashionStore && catalogRelease)) {
     const fixtureBindingAliases = fashionStoreFixtureBindingAliasesForPackage(selectedPackage);
     for (const instanceId of visibleSectionIds) {
       const alias = fixtureBindingAliases?.[instanceId];
@@ -705,6 +778,7 @@ function resolveDraft(
       }
       if (
         referenceKeys &&
+        readsBinding(binding.instanceId, binding.settingId) &&
         !referenceKeys.has(`${binding.reference.kind}:${binding.reference.id}`)
       ) {
         issues.push({
@@ -715,7 +789,7 @@ function resolveDraft(
       }
     }
   }
-  if (referenceKeys || catalogBindings.length > 0) {
+  if (checkRequiredBindings && (referenceKeys || catalogBindings.length > 0)) {
     for (const [instanceId, definitions] of definitionsByInstance) {
       if (!visibleInstanceIds.has(instanceId)) continue;
       for (const definition of definitions) {
@@ -741,7 +815,7 @@ function resolveDraft(
         const definitions = definitionsByInstance.get(instance.id) ?? [];
         for (const definition of definitions) {
           const value = instance.settings[definition.id];
-          if (value === undefined) continue;
+          if (value === undefined || !readsBinding(instance.id, definition.id)) continue;
           const reference = storefrontResourceReferenceSchema.safeParse(value);
           const link = storefrontLinkSchema.safeParse(value);
           const target = reference.success
@@ -905,6 +979,26 @@ export async function getStorefrontExperienceDraft(db: D1Database, id: string) {
   return mapDraft(row, await validationRows(db, id, row.version));
 }
 
+function draftPackageWritable(row: DraftRow) {
+  const registration = resolveThemePackageRegistration(
+    packageRegistrations(),
+    row.theme_id,
+    row.theme_version,
+    row.configuration_schema_version,
+  );
+  return Boolean(registration && packageRegistrationSupports(registration, "activation"));
+}
+
+function directUpgrades(row: DraftRow) {
+  return fashionStoreDirectMigrationBoundaries
+    .filter(
+      (boundary) =>
+        boundary.themeId === row.theme_id &&
+        boundary.source.themeVersion === row.theme_version &&
+        boundary.source.configurationSchemaVersion === row.configuration_schema_version,
+    );
+}
+
 export async function storefrontEditorDraftContext(db: D1Database, id: string) {
   const row = await draftRow(db, id);
   const selectedPackage = packageFor(
@@ -914,13 +1008,7 @@ export async function storefrontEditorDraftContext(db: D1Database, id: string) {
     "immutableRead",
     row.configuration_schema_version,
   );
-  const upgradeTargets = fashionStoreDirectMigrationBoundaries
-    .filter(
-      (boundary) =>
-        boundary.themeId === row.theme_id &&
-        boundary.source.themeVersion === row.theme_version &&
-        boundary.source.configurationSchemaVersion === row.configuration_schema_version,
-    )
+  const upgradeTargets = directUpgrades(row)
     .map((boundary) => {
       const target = packageFor(
         row.theme_id,
@@ -942,17 +1030,11 @@ export async function storefrontEditorDraftContext(db: D1Database, id: string) {
         fixtureBindings: fixtureBindingsByThemeId["fashion-store"],
       });
     });
-  const registration = resolveThemePackageRegistration(
-    packageRegistrations(),
-    row.theme_id,
-    row.theme_version,
-    row.configuration_schema_version,
-  );
   return {
     draft: mapDraft(row, await validationRows(db, id, row.version)),
     package: selectedPackage,
     upgradeTargets,
-    writable: Boolean(registration && packageRegistrationSupports(registration, "activation")),
+    writable: draftPackageWritable(row),
   };
 }
 
@@ -967,9 +1049,12 @@ export async function listStorefrontExperienceDrafts(db: D1Database) {
     )
     .all<DraftRow>();
   const validationsByDraft = await validationRowsByDraft(db, rows.results);
-  return rows.results.map((row) =>
-    mapDraft(row, validationsByDraft.get(draftVersionKey(row.id, row.version)) ?? []),
-  );
+  return rows.results.map((row) => ({
+    ...mapDraft(row, validationsByDraft.get(draftVersionKey(row.id, row.version)) ?? []),
+    writable: draftPackageWritable(row),
+    canManage: !isRetiredStorefrontThemeId(row.theme_id),
+    upgradeTarget: directUpgrades(row)[0]?.target ?? null,
+  }));
 }
 
 export async function updateStorefrontExperienceDraft(
@@ -1014,8 +1099,14 @@ export async function updateStorefrontExperienceDraft(
         bindings_json: JSON.stringify(request.bindings),
         overrides_json: JSON.stringify(request.overrides),
       },
-      options,
+      { ...options, allowIncompleteBindings: true },
     );
+    if (blockCatalogImages(resolution.resolvedTemplates).length)
+      await validateNewBlockMedia(
+        context,
+        resolution.resolvedTemplates,
+        resolveDraft(current, options).resolvedTemplates,
+      );
     if (resolution.issues.length)
       throw new ApiError(
         422,
@@ -1090,6 +1181,14 @@ function assertBoundedBlockAssets(
     if (setting.kind !== "asset") continue;
     const value = settings[setting.id];
     if (
+      setting.allowCatalogMedia &&
+      typeof value === "object" &&
+      value !== null &&
+      "kind" in value &&
+      value.kind === "catalog"
+    )
+      continue;
+    if (
       typeof value !== "object" ||
       value === null ||
       !("kind" in value) ||
@@ -1127,7 +1226,7 @@ export async function applyStorefrontExperienceBlockCommand(
   const row = await draftRow(context.env.DB, id);
   assertStorefrontThemeLifecycleWritable(row.theme_id);
   assertExpectedVersion(row, request.expectedVersion);
-  const current = resolveDraft(row, options);
+  const current = resolveDraft(row, { ...options, allowIncompleteBindings: true });
   if (current.issues.length > 0) {
     throw new ApiError(
       422,
@@ -1270,7 +1369,10 @@ export async function applyStorefrontExperienceBlockCommand(
         principalKind: context.get("principal").principalKind,
       })
     : undefined;
-  const resolution = resolveDraft(row, options, undefined, pendingOverrides, catalogRelease);
+  const resolution = resolveDraft(
+    row, { ...options, allowIncompleteBindings: true }, undefined, pendingOverrides, catalogRelease,
+  );
+  await validateNewBlockMedia(context, resolution.resolvedTemplates, current.resolvedTemplates);
   if (resolution.issues.length > 0) {
     throw new ApiError(
       422,
@@ -1694,6 +1796,20 @@ async function insertSnapshot(
     themeVersion: input.package.manifest.themeVersion,
     version: input.row.version,
   });
+  // The signed storefront payload is delivered to shoppers. Naming overrides belong to the draft.
+  const clearSectionName = (section: PageTemplate["sections"][number]) => {
+    delete section.editorName;
+    for (const block of section.blocks) delete block.editorName;
+  };
+  for (const template of snapshot.resolvedTemplates)
+    for (const section of template.sections) clearSectionName(section);
+  for (const override of snapshot.overrides) {
+    override.operations = override.operations.filter((operation) => operation.kind !== "set-editor-name");
+    for (const operation of override.operations) {
+      if (operation.kind === "add-section") clearSectionName(operation.section);
+      if (operation.kind === "add-block") delete operation.block.editorName;
+    }
+  }
   const contentDigest = await sha256Hex(canonicalJson(snapshot));
   const operatorCondition =
     `WHERE EXISTS (SELECT 1 FROM storefront_experience_drafts WHERE id = ? AND version = ? AND removed_at IS NULL)` +
@@ -2393,17 +2509,19 @@ export async function approveStorefrontExperienceMigration(
   }
   const principal = context.get("principal");
   const now = new Date().toISOString();
+  const versionedName = draft.name && `${draft.name} · ${targetPackage.manifest.themeVersion}`;
   const successorId = `draft-migration-${(await sha256Hex(migrationId)).slice(0, 32)}`;
   await context.env.DB.batch([
     context.env.DB.prepare(
       `INSERT OR IGNORE INTO storefront_experience_drafts
-         (id, experience_id, theme_id, theme_version, configuration_schema_version,
+         (id, name, experience_id, theme_id, theme_version, configuration_schema_version,
           preset_id, bindings_json, overrides_json, version, created_by, updated_by,
           created_at, updated_at)
-       SELECT ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?
        WHERE EXISTS (SELECT 1 FROM storefront_experience_drafts WHERE id = ? AND version = ? AND removed_at IS NULL)`,
     ).bind(
       successorId,
+      versionedName && versionedName.length <= 120 ? versionedName : draft.name,
       draft.experience_id,
       draft.theme_id,
       targetPackage.manifest.themeVersion,

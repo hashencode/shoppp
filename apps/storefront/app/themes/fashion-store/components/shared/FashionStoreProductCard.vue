@@ -60,12 +60,13 @@ const liveCard = computed(() =>
     : undefined,
 );
 const normalizedCommerce = computed(() => normalizedCard.value?.commerce);
-const actionState = ref<PresentationProductCard["actionState"]["kind"]>(
-  liveCard.value?.actionState.kind ?? normalizedCard.value?.actionState.kind ?? "available",
-);
-const statusMessage = ref(
-  liveCard.value?.actionState.message ?? normalizedCard.value?.actionState.message ?? "",
-);
+const sourceActionState = computed(() => liveCard.value?.actionState ?? normalizedCard.value?.actionState);
+const actionState = ref<PresentationProductCard["actionState"]["kind"]>(sourceActionState.value?.kind ?? "available");
+const statusMessage = ref(sourceActionState.value?.message ?? "");
+watch(() => sourceActionState.value?.kind, (kind) => {
+  actionState.value = kind ?? "available";
+  statusMessage.value = sourceActionState.value?.message ?? "";
+});
 const runtimePriceLabel = ref<string>();
 const runtimeCompareAtPriceLabel = ref<string>();
 const hydrated = ref(false);

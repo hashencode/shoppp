@@ -22,7 +22,7 @@ export function fashionStoreBlockReferenceId(
 }
 
 export function resolveFashionStoreBlockReferenceHref(
-  data: LiveHomeViewModel | null,
+  data: Pick<LiveHomeViewModel, "resourceDestinations"> | null,
   block: SectionInstance["blocks"][number],
   key: string,
   kind: "article" | "collection",
@@ -41,4 +41,30 @@ export function resolveFashionStoreBlockReferenceHref(
   return data.resourceDestinations.find(
     (destination) => destination.id === id && destination.kind === kind,
   )?.href;
+}
+
+export function campaignReference(block: SectionInstance["blocks"][number]) {
+  const link = block.settings.destination;
+  if (!link || typeof link !== "object") return undefined;
+  if ("kind" in link && link.kind === "collection") return link;
+  if ("target" in link && link.target.kind === "internal") {
+    const reference = link.target.reference;
+    if (reference.kind === "collection" || reference.kind === "product") return reference;
+  }
+  return undefined;
+}
+
+export function campaignPresentation(
+  block: SectionInstance["blocks"][number],
+  destinations: Pick<LiveHomeViewModel, "resourceDestinations"> | null,
+) {
+  const reference = campaignReference(block);
+  const destination = reference && destinations?.resourceDestinations.find(
+    ({ id, kind }) => reference.kind === kind && reference.id === id,
+  );
+  const manualPrice = typeof block.settings.price === "string" ? block.settings.price.trim() : "";
+  return {
+    href: destinations ? destination?.href ?? "" : fashionStoreRoutePaths.collection,
+    price: manualPrice || destination?.startingPrice || "",
+  };
 }

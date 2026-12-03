@@ -3,6 +3,7 @@ import {
   type SectionDefinition,
   type StorefrontThemeDescriptor,
 } from "@shoppp/contracts";
+import { fashionStoreCollectionSectionTypes } from "../successor/composition";
 import { fashionStoreManifest } from "../successor/manifest";
 import { fashionStorePreset } from "../successor/presets/source-parity";
 import { fashionStoreUnifiedPreset } from "../successor/presets/unified-store";
@@ -23,13 +24,20 @@ const shell = {
   settings: Object.fromEntries(Object.entries(hero.settings).filter(([id]) => isShellSetting(id))),
 };
 function withReferenceFields(section: SectionDefinition) {
-  const settings = section.settings.filter(({ id }) => !isShellSetting(id));
+  const requiresCollection = fashionStoreCollectionSectionTypes.has(section.type);
+  const settings = section.settings
+    .filter(({ id }) => !isShellSetting(id))
+    .map((setting) =>
+      homeTypes.has(section.type) && setting.id === "featured-collection"
+        ? { ...setting, required: requiresCollection }
+        : setting,
+    );
   if (homeTypes.has(section.type)) {
     if (!settings.some(({ id }) => id === "featured-collection"))
       settings.push({
         id: "featured-collection",
         kind: "collection-reference",
-        required: true,
+        required: requiresCollection,
         label: "Collection",
       });
     if (!settings.some(({ id }) => id === "featured-product"))
@@ -42,7 +50,7 @@ function withReferenceFields(section: SectionDefinition) {
   }
   return settings;
 }
-export const fashionStoreEditorPackage = themePackageSchema.parse({
+export const fashionStoreVisualV13Package = themePackageSchema.parse({
   manifest: {
     ...structuredClone(fashionStoreManifest),
     themeVersion: "1.3.0",
@@ -55,6 +63,19 @@ export const fashionStoreEditorPackage = themePackageSchema.parse({
     shellCapabilities: [],
     componentRegistry: {
       ...structuredClone(fashionStoreManifest.componentRegistry),
+      blocks: fashionStoreManifest.componentRegistry.blocks.map((block) => ({
+        ...block,
+        settings: [
+          ...block.settings.map((setting) =>
+            setting.kind === "asset" && (setting.id === "product-image" || setting.id === "image")
+              ? { ...setting, allowCatalogMedia: true }
+              : setting,
+          ),
+          ...(block.type === "fashion-store.hero-slide"
+            ? [{ id: "button-label", label: "Button text", kind: "text", default: "Shop Now", maxLength: 60, required: false }]
+            : []),
+        ],
+      })),
       sections: fashionStoreManifest.componentRegistry.sections.map((section) => ({
         ...structuredClone(section),
         settings: withReferenceFields(section),
@@ -116,10 +137,26 @@ export const fashionStoreEditorPackage = themePackageSchema.parse({
   })),
 });
 
+// Retain the exact 1.3.0 definition for existing snapshots and draft upgrades.
+const campaignPackage = structuredClone(fashionStoreVisualV13Package);
+campaignPackage.manifest.themeVersion = "1.4.0";
+campaignPackage.manifest.configurationSchemaVersion = 5;
+const campaignSlide = campaignPackage.manifest.componentRegistry.blocks.find(
+  ({ type }) => type === "fashion-store.hero-slide",
+)!;
+campaignSlide.settings = campaignSlide.settings.map((setting) => {
+  if (setting.id === "price" && setting.kind === "text")
+    return { ...setting, default: "", required: false };
+  if (setting.id === "destination")
+    return { id: "destination", kind: "link", label: "Destination", allowedTargets: ["product", "collection"], required: false };
+  return setting;
+});
+export const fashionStoreEditorPackage = themePackageSchema.parse(campaignPackage);
+
 export const fashionStoreEditorDescriptor: StorefrontThemeDescriptor = {
   id: "fashion-store",
-  themeVersion: "1.3.0",
-  configurationSchemaVersion: 4,
+  themeVersion: fashionStoreEditorPackage.manifest.themeVersion,
+  configurationSchemaVersion: fashionStoreEditorPackage.manifest.configurationSchemaVersion,
   platformContractVersion: fashionStoreEditorPackage.manifest.platformContractVersion,
   platformCompatibility: fashionStoreEditorPackage.manifest.platformCompatibility,
   presets: fashionStoreEditorPackage.presets.map(({ id }) => id),

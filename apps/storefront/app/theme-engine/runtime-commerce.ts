@@ -1,11 +1,18 @@
 import {
   MAX_CART_LINE_QUANTITY,
+  type CatalogAvailabilityVariant,
   type PresentationAvailability,
   type Product,
 } from "@shoppp/contracts";
 import type { InjectionKey } from "vue";
 
 export const storefrontCartLineQuantityLimit = MAX_CART_LINE_QUANTITY;
+
+export type RuntimeCatalogVariant = CatalogAvailabilityVariant;
+
+export function collectionOptionValue(options: Readonly<Record<string, string>>, group: "color" | "size") {
+  return Object.entries(options).find(([name]) => name.toLowerCase() === group)?.[1];
+}
 
 export type RuntimeAvailability = Exclude<PresentationAvailability, "unknown">;
 type ProductPrice = Product["variants"][number]["price"];
@@ -40,6 +47,7 @@ export interface RuntimeProductRequest {
 }
 
 export interface RuntimeCommercePort {
+  availableVariants?(currency: string, productIds: string[], signal: AbortSignal): Promise<CatalogAvailabilityVariant[]>;
   revalidateProduct(input: RuntimeProductRequest): Promise<RuntimeProductState>;
 }
 
@@ -48,6 +56,7 @@ export function coalesceRuntimeCommerceRevalidations(
 ): RuntimeCommercePort {
   const flights = new Map<string, Promise<RuntimeProductState>>();
   return {
+    ...port,
     async revalidateProduct(input) {
       const key = `${input.productId}\u0000${input.slug}\u0000${input.currency}`;
       const existing = flights.get(key);

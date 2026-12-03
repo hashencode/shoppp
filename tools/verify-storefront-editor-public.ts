@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { canonicalStorefrontJson, experienceSnapshotSchema } from "../packages/contracts/src";
@@ -12,15 +12,25 @@ import {
   experienceBuildInputSchema,
   renderActiveThemeModule,
 } from "../apps/storefront/scripts/prepare-experience";
-import { fashionStoreEditorDescriptor } from "../apps/storefront/app/themes/fashion-store/authoring/package";
+import { fashionStoreEditorDescriptor, fashionStoreVisualV13Package } from "../apps/storefront/app/themes/fashion-store/authoring/package";
 import { fashionStoreSuccessorPackage } from "../apps/storefront/app/themes/fashion-store/package-registry";
 
-const root = resolve(import.meta.dir, "../apps/storefront");
+const source = resolve(import.meta.dir, "../apps/storefront");
 const temporary = await mkdtemp(resolve(tmpdir(), "shoppp-editor-public-"));
-const paths = ["app/generated", "public"];
-for (const path of paths)
-  await cp(resolve(root, path), resolve(temporary, path), { recursive: true });
+const root = resolve(temporary, "storefront");
 try {
+  await mkdir(root);
+  for (const path of [
+    "app", "e2e/support", "fixtures", "public", "scripts", "worker",
+    "package.json", "tsconfig.json", "nuxt.config.ts", "wrangler.jsonc",
+  ]) {
+    await cp(resolve(source, path), resolve(root, path), { recursive: true });
+  }
+  await symlink(resolve(source, "../../node_modules"), resolve(temporary, "node_modules"), "dir");
+  await cp(resolve(source, "node_modules"), resolve(root, "node_modules"), {
+    recursive: true,
+    filter: (path) => !path.startsWith(resolve(source, "node_modules/.cache")),
+  });
   const templates = structuredClone(editorDocument.templates);
   templates[0]!.sections[0]!.blocks[0]!.settings.title = "Locally approved autumn";
   templates[0]!.sections = templates[0]!.sections.filter(
@@ -38,8 +48,8 @@ try {
     experienceId: editorContext.draft.experienceId,
     version: 1,
     themeId: "fashion-store",
-    themeVersion: "1.3.0",
-    configurationSchemaVersion: 4,
+    themeVersion: editorContext.draft.themeVersion,
+    configurationSchemaVersion: editorContext.draft.configurationSchemaVersion,
     overrides: [],
     id: "snapshot-local-editor-public",
     kind: "approved",
@@ -91,22 +101,24 @@ try {
   });
   if (input.environment !== "public") throw new Error("Expected an approved public input.");
   // Old exact readers remain buildable with the current selectable catalog.
-  const previous = experienceSnapshotSchema.parse({
-    ...snapshot,
-    themeVersion: "1.2.0",
-    configurationSchemaVersion: 3,
-    resolvedTemplates: fashionStoreSuccessorPackage.presets[0]!.templates,
-  });
-  renderActiveThemeModule({
-    catalog: [fashionStoreEditorDescriptor],
-    moduleAllowlist: { "fashion-store": "../themes/fashion-store/successor/registry" },
-    input: {
-      environment: "preview",
-      expectedOrigin: "https://preview.example.test",
-      themeId: "fashion-store",
-      snapshot: previous,
-    },
-  });
+  for (const retained of [fashionStoreSuccessorPackage, fashionStoreVisualV13Package]) {
+    const previous = experienceSnapshotSchema.parse({
+      ...snapshot,
+      themeVersion: retained.manifest.themeVersion,
+      configurationSchemaVersion: retained.manifest.configurationSchemaVersion,
+      resolvedTemplates: retained.presets[0]!.templates,
+    });
+    renderActiveThemeModule({
+      catalog: [fashionStoreEditorDescriptor],
+      moduleAllowlist: { "fashion-store": "../themes/fashion-store/successor/registry" },
+      input: {
+        environment: "preview",
+        expectedOrigin: "https://preview.example.test",
+        themeId: "fashion-store",
+        snapshot: previous,
+      },
+    });
+  }
   const file = resolve(temporary, "public-input.json");
   await writeFile(file, JSON.stringify(input));
   const child = Bun.spawn(["bun", "run", "build"], {
@@ -135,9 +147,13 @@ try {
   );
   if (
     marker.identity.snapshotDigest !== input.inputIdentity.snapshotDigest ||
-    marker.identity.themeVersion !== "1.3.0"
+    marker.identity.themeVersion !== snapshot.themeVersion
   )
     throw new Error("Public receipt identity changed.");
+  const artifacts = resolve(source, "../../.artifacts/qa");
+  await mkdir(artifacts, { recursive: true });
+  const output = await mkdtemp(resolve(artifacts, "editor-public-"));
+  await cp(resolve(root, ".output/public"), output, { recursive: true });
   console.log(
     JSON.stringify({
       approvedPublicBuild: true,
@@ -145,13 +161,9 @@ try {
       exactOldReader: true,
       privateEditorAbsent: true,
       exactReceipt: true,
-      output: resolve(root, ".output/public"),
+      output,
     }),
   );
 } finally {
-  for (const path of paths) {
-    await rm(resolve(root, path), { recursive: true, force: true });
-    await cp(resolve(temporary, path), resolve(root, path), { recursive: true });
-  }
-  await mkdir(resolve(temporary, "retained"), { recursive: true });
+  await rm(temporary, { recursive: true, force: true });
 }

@@ -21,6 +21,8 @@ export const cartAdjustmentSchema = z
     ]),
     key: z.string().min(1),
     message: z.string().min(1),
+    previousUnitPrice: moneySchema.optional(),
+    currentUnitPrice: moneySchema.optional(),
     requiresAcknowledgement: z.boolean(),
     variantId: publicIdSchema.optional(),
   })
@@ -73,6 +75,14 @@ export const updateCartLineRequestSchema = z
 export const acknowledgeCartAdjustmentsSchema = z
   .object({ codes: z.array(z.string().min(1)).min(1).max(100) })
   .strict();
+export const shippingEstimateRequestSchema = shippingAddressSchema.pick({
+  city: true,
+  countryCode: true,
+  postalCode: true,
+  region: true,
+});
+export type ShippingEstimateRequest = z.infer<typeof shippingEstimateRequestSchema>;
+
 export const shippingQuoteRequestSchema = z
   .object({
     shippingAddress: shippingAddressSchema,

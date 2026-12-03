@@ -118,7 +118,7 @@ test("all 13 Product routes show their own content, approved demo review state, 
   for (const product of catalog.products) {
     await page.goto(`/products/${product.slug}`, { waitUntil: "domcontentloaded" });
     await page.locator("[data-fashion-store-product]").waitFor();
-    await expect(page.locator(".product-info h4").first()).toHaveText(product.name);
+    await expect(page.locator(".product-info h1").first()).toHaveText(product.name);
     await expect(page.locator(".product-info")).toContainText(product.description);
     await expect(page.locator(".fashion-product-gallery img").first()).toBeVisible();
     await page.getByRole("tab", { name: "Description" }).click();
@@ -198,7 +198,7 @@ test("Shop cards navigate to their own corrected Product record", async ({ page 
   await expect(card).toBeVisible();
   await card.locator("a[href='/products/sequined-dress-09']").first().click();
   await expect(page).toHaveURL(/\/products\/sequined-dress-09$/);
-  await expect(page.locator(".product-info h4").first()).toHaveText("Navy single-button blazer");
+  await expect(page.locator(".product-info h1").first()).toHaveText("Navy single-button blazer");
   await expect(page.locator(".product-info")).toContainText("SKU: FS-SEQUINED-DRESS-09");
 });
 
@@ -218,7 +218,7 @@ test("shirt color swatches switch matching images and select the matching SKU", 
   const shirt = catalog.products.find(({ slug }) => slug === "relaxed-corduroy-shirt")!;
   const addedVariantId = await installCharcoalDemoCommerce(page, shirt);
   await page.goto("/products/relaxed-corduroy-shirt", { waitUntil: "domcontentloaded" });
-  await expect(page.locator(".product-info h4").first()).toHaveText("Button-front shirt");
+  await expect(page.locator(".product-info h1").first()).toHaveText("Button-front shirt");
   await expect(page.locator(".fashion-product-thumb-control")).toHaveCount(4);
   await expect(page.locator("[data-product-option-swatch]")).toHaveCount(4);
   const gallerySources = await page

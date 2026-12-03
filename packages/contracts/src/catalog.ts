@@ -1,12 +1,24 @@
 import * as z from "zod";
 
-import { moneySchema, optionalAuditReasonSchema, publicIdSchema } from "./common";
+import { currencyCodeSchema, moneySchema, optionalAuditReasonSchema, publicIdSchema } from "./common";
 import {
   navigationMenuSchema,
   releasedArticleDocumentSchema,
   storefrontContentDocumentSchema,
 } from "./storefront-content";
 
+export const CATALOG_AVAILABILITY_BATCH_SIZE = 32;
+export const catalogAvailabilityRequestSchema = z.object({
+  currency: currencyCodeSchema,
+  productIds: z.array(publicIdSchema).min(1).max(CATALOG_AVAILABILITY_BATCH_SIZE),
+}).strict();
+
+export interface CatalogAvailabilityVariant {
+  productId: string;
+  variantId: string;
+  amount: number;
+  options: Record<string, string>;
+}
 export const catalogPriceSchema = moneySchema
   .extend({ compareAtAmount: z.int().nonnegative().optional() })
   .superRefine((price, context) => {
@@ -461,6 +473,11 @@ const catalogRouteSchema = z
   .max(500)
   .regex(/^\/(?!\/)[^\s]*$/);
 const releaseIdentifierSchema = z.string().trim().min(1).max(160);
+export const catalogAssetKeySchema = z
+  .string()
+  .regex(/^catalog\/[a-zA-Z0-9][a-zA-Z0-9._/-]*$/)
+  .refine((key) => !key.includes("..") && !key.includes("//"), "Unsafe catalog asset key.");
+
 const catalogMediaSchema = z
   .object({
     alt: z.string().trim().min(1).max(300),
@@ -941,10 +958,14 @@ export const catalogReleaseV3Schema = z
     routes: z.array(catalogRouteSchema),
     schemaVersion: z.literal(3),
     sourceVersionVector: z.array(catalogReleaseSourceSchema).min(1).max(20_000),
+    themeMedia: z.array(catalogMediaSchema.omit({ id: true }).extend({ key: catalogAssetKeySchema })).optional(),
   })
   .strict()
   .superRefine((release, context) => {
     validateCanonicalCatalogRelease(release, context);
+    if (release.themeMedia) {
+      validateUniqueReleaseValues(release.themeMedia.map(({ key }) => key), context, ["themeMedia"], "Theme media keys must be unique.");
+    }
     validateUniqueReleaseValues(
       release.sourceVersionVector.map(({ id, kind }) => `${kind}:${id}`),
       context,

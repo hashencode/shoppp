@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { normalizeFashionStoreCatalogPresentation } from "../app/themes/fashion-store/contracts/catalog-presentation";
+import { availableCollectionItems, normalizeFashionStoreCatalogPresentation } from "../app/themes/fashion-store/contracts/catalog-presentation";
 import {
   fashionStoreShopData,
   fashionStoreShopFixtures,
@@ -13,6 +13,54 @@ import {
 import { fashionStoreEnabledPageContracts } from "../app/themes/fashion-store/page-contracts";
 
 describe("Fashion Store Shop layout family", () => {
+  test("loads every product across availability batches", async () => {
+    const { useCommerceApi } = await import("../app/composables/use-commerce-api");
+    const requests: string[][] = [];
+    const ids = Array.from({ length: 65 }, (_, index) => String(index));
+    const config = Object.getOwnPropertyDescriptor(globalThis, "useRuntimeConfig");
+    const fetch = Object.getOwnPropertyDescriptor(globalThis, "$fetch");
+    try {
+      Object.defineProperty(globalThis, "useRuntimeConfig", { configurable: true, value: () => ({ public: { apiBase: "/api" } }) });
+      Object.defineProperty(globalThis, "$fetch", { configurable: true, value: (
+        path: string, options: { body: { productIds: string[]; currency: string } },
+      ) => {
+        expect(path).toBe("/catalog/products/availability");
+        expect(options.body.currency).toBe("USD");
+        requests.push(options.body.productIds);
+        return { data: { variants: options.body.productIds.map((productId) => ({ productId })) } };
+      } });
+      const data = await useCommerceApi().getCatalogAvailability("USD", ids, new AbortController().signal);
+      expect(requests.map((batch) => batch.length)).toEqual([32, 32, 1]);
+      expect(data.map(({ productId }) => productId)).toEqual(ids);
+    } finally {
+      if (config) Object.defineProperty(globalThis, "useRuntimeConfig", config);
+      else Reflect.deleteProperty(globalThis, "useRuntimeConfig");
+      if (fetch) Object.defineProperty(globalThis, "$fetch", fetch);
+      else Reflect.deleteProperty(globalThis, "$fetch");
+    }
+  });
+
+  test("matches size and color on the same sellable variant and sorts on the price displayed", () => {
+    const grid = normalizeFashionStoreCatalogPresentation(
+      fashionStoreShopFixtures["fashion-store-shop"].viewModels.shop, "/shop",
+    );
+    if (grid.variant !== "grid") throw new Error("Expected product list");
+    const items = grid.items.slice(0, 3);
+    const [a, b] = items.map((item) => item.product.productId);
+    const variants = [
+      { productId: a!, variantId: "one", amount: 2000, options: { color: "Blue", size: "XL" } },
+      { productId: a!, variantId: "two", amount: 1000, options: { Color: "Red", Size: "M" } },
+      { productId: b!, variantId: "three", amount: 1500, options: { color: "Blue", size: "M" } },
+    ];
+    const matches = availableCollectionItems(items, variants, { color: "Blue", size: "M" }, "featured", "USD");
+    expect(matches.map((item) => item.product.productId)).toEqual([b]);
+    const sorted = availableCollectionItems(items, variants, {}, "price-desc", "USD");
+    expect(sorted.map((item) => item.product.priceLabel)).toEqual(["$15.00", "$10.00", "Unavailable"]);
+    expect(sorted.at(-1)?.product.actionState.kind).toBe("unavailable");
+    expect(sorted.at(-1)?.product.destination).toEqual(items[2]!.product.destination);
+    expect(items[2]!.product.actionState.kind).toBe("available");
+  });
+
   test("pins the three source identities to one explicit layout model", () => {
     expect(
       fashionStoreShopSourcePages.map(({ id, layout, route, sourceEntry, sourceSha256 }) => ({

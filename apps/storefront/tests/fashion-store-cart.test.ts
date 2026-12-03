@@ -13,6 +13,26 @@ import {
 import { fashionStorePageContracts } from "../app/themes/fashion-store/page-contracts";
 import { themeFidelityMatrix } from "../e2e/support/theme-fidelity-matrix";
 
+import { releasedCartProducts } from "../app/theme-engine/composer";
+import { editorRelease } from "./fixtures/editor-context";
+
+describe("released cart product identity", () => {
+  test("resolves each active variant to its published product, media and option labels", () => {
+    const release = structuredClone(editorRelease);
+    const sweater = release.products.find((product) => product.name === "Textured sweater")!;
+    const shirt = release.products.find((product) => product.name === "Relaxed corduroy shirt")!;
+    const green = shirt.variants.find((variant) => variant.title === "Green / XL")!;
+    const lookup = releasedCartProducts(release);
+    expect(lookup.get(green.id)).toMatchObject({
+      href: "/products/relaxed-corduroy-shirt", image: expect.any(String), options: "Color: Green · Size: XL",
+    });
+    expect(lookup.get(sweater.variants[0]!.id)?.href).toBe("/products/textured-sweater-01");
+    release.routes = release.routes.filter((path) => path !== "/products/textured-sweater-01");
+    expect(releasedCartProducts(release).has(sweater.variants[0]!.id)).toBe(false);
+    expect(lookup.has("unknown")).toBe(false);
+  });
+});
+
 describe("Fashion Store cart", () => {
   test("pins the cart source and deterministic populated presentation", () => {
     expect(fashionStoreCartSourceContract.source.sha256).toBe(

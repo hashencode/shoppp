@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { runtimeCommercePortKey, type RuntimeCatalogVariant } from "../../../../theme-engine/runtime-commerce";
+import { availableCollectionItems, type CatalogSort } from "../../contracts/catalog-presentation";
 import FashionStoreIcon from "../shared/FashionStoreIcon.vue";
 import { recordPreviewIntent } from "../../../../theme-engine/actions";
 import type { ThemeAssetResolver } from "../../../../theme-engine/assets";
@@ -20,13 +22,52 @@ const properties = defineProps<{
 
 const activeFilters = reactive<Partial<Record<FashionStoreShopFilterGroup, string>>>({});
 const filterGroups = ["category", "color", "size"] as const;
-const visibleProducts = computed(() =>
-  properties.presentation.items.filter(({ filters }) =>
+const commerce = inject(runtimeCommercePortKey);
+const hydrated = ref(false);
+onMounted(() => { hydrated.value = true; });
+const sort = ref<CatalogSort>("featured");
+const availability = shallowRef<RuntimeCatalogVariant[]>();
+const availabilityStatus = ref<"idle" | "loading" | "failed">("idle");
+const retryCount = ref(0);
+const hasLiveSelection = computed(() => Boolean(properties.presentation.availableOptions &&
+  (activeFilters.color || activeFilters.size || sort.value !== "featured")));
+const currency = computed(() => properties.presentation.items[0]?.product.commerce?.currency);
+watch([hasLiveSelection, () => properties.presentation, retryCount], async ([requested], _, onCleanup) => {
+  const controller = new AbortController();
+  onCleanup(() => controller.abort());
+  availability.value = undefined;
+  if (!requested || !currency.value || !commerce?.availableVariants) {
+    availabilityStatus.value = "idle";
+    return;
+  }
+  availabilityStatus.value = "loading";
+  const ids = properties.presentation.items.map(({ product }) => product.productId);
+  try {
+    const variants = await commerce.availableVariants(currency.value, ids, controller.signal);
+    if (controller.signal.aborted) return;
+    availability.value = variants;
+    availabilityStatus.value = "idle";
+  } catch {
+    if (!controller.signal.aborted) availabilityStatus.value = "failed";
+  }
+});
+const visibleProducts = computed(() => {
+  if (properties.presentation.availableOptions) {
+    return hasLiveSelection.value && availability.value && currency.value
+      ? availableCollectionItems(properties.presentation.items, availability.value, activeFilters, sort.value, currency.value)
+      : properties.presentation.items;
+  }
+  return properties.presentation.items.filter(({ filters }) =>
     Object.entries(activeFilters).every(([group, value]) =>
       value ? filters[group as FashionStoreShopFilterGroup]?.includes(value) : true,
     ),
-  ),
-);
+  );
+});
+function clearSelection() {
+  delete activeFilters.color;
+  delete activeFilters.size;
+  sort.value = "featured";
+}
 const currentPage = ref(2);
 const actionCount = ref(0);
 const arrivalIndex = ref(0);
@@ -57,6 +98,7 @@ watch(
     for (const group of Object.keys(activeFilters) as FashionStoreShopFilterGroup[]) {
       delete activeFilters[group];
     }
+    sort.value = "featured";
     currentPage.value = 2;
     arrivalIndex.value = 0;
   },
@@ -107,6 +149,33 @@ function recordProductIntent(kind: "cart" | "quickView" | "wishlist"): void {
           <p v-if="presentation.description" class="text-center mb-45px">
             {{ presentation.description }}
           </p>
+          <div v-if="hydrated && commerce?.availableVariants && presentation.availableOptions && presentation.items.length" class="catalog-controls">
+            <label v-if="presentation.availableOptions.color.length">Color
+              <select v-model="activeFilters.color" class="form-select">
+                <option :value="undefined">All colors</option>
+                <option v-for="color in presentation.availableOptions.color" :key="color">{{ color }}</option>
+              </select>
+            </label>
+            <label v-if="presentation.availableOptions.size.length">Size
+              <select v-model="activeFilters.size" class="form-select">
+                <option :value="undefined">All sizes</option>
+                <option v-for="size in presentation.availableOptions.size" :key="size">{{ size }}</option>
+              </select>
+            </label>
+            <label class="catalog-sort">Sort by
+              <select v-model="sort" class="form-select">
+                <option value="featured">Featured</option>
+                <option value="price-asc">Price: low to high</option>
+                <option value="price-desc">Price: high to low</option>
+              </select>
+            </label>
+            <button v-if="hasLiveSelection" type="button" class="catalog-clear text-decoration-underline" @click="clearSelection">Clear filters</button>
+          </div>
+          <p v-if="availabilityStatus === 'loading'" role="status">Checking availability…</p>
+          <p v-if="availabilityStatus === 'failed'" role="status">
+            Couldn’t check availability. Showing the full collection.
+            <button type="button" class="text-decoration-underline" @click="retryCount++">Try again</button>
+          </p>
           <div :class="rowClass">
             <div :class="gridColumnClass">
               <ul
@@ -123,7 +192,7 @@ function recordProductIntent(kind: "cart" | "quickView" | "wishlist"): void {
                 />
               </ul>
               <p v-if="visibleProducts.length === 0" class="text-center" role="status">
-                {{ presentation.emptyMessage }}
+                {{ hasLiveSelection ? "No products match your selection." : presentation.emptyMessage }}
               </p>
               <div
                 v-if="presentation.pagination && visibleProducts.length > 0"
@@ -295,3 +364,34 @@ function recordProductIntent(kind: "cart" | "quickView" | "wishlist"): void {
     </main>
   </FashionStoreShell>
 </template>
+
+<style scoped>
+.catalog-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+.catalog-controls label {
+  color: var(--dark-gray, #232323);
+  font-weight: 500;
+  min-width: 7rem;
+}
+.catalog-controls select {
+  margin: 4px 0 0;
+  padding-right: 2rem;
+}
+.catalog-clear {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  padding: 6px 0;
+}
+@media (max-width: 575px) {
+  .catalog-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .catalog-controls label { min-width: 0; }
+  .catalog-sort { grid-column: 1 / -1; }
+  .catalog-clear { justify-self: start; }
+}
+</style>

@@ -7,6 +7,7 @@ import {
   catalogReleaseV3Schema,
   storefrontExperienceDraftInputSchema,
   themePackageSchema,
+  type CatalogResourceBinding,
   type ThemePackage,
   type ThemeOverride,
 } from "@shoppp/contracts";
@@ -463,6 +464,85 @@ describe("storefront experience API", () => {
     await seedOperator();
   });
 
+  test("previews the current store with no release, identity or products and keeps the session private", async () => {
+    const app = appFor();
+    const { body } = await createDraft(app, "current-store-editor");
+    const path = `/admin/storefront-experiences/drafts/${body.data.id}/editor-sessions`;
+    const opened = await app.fetch(writeRequest(path, {}, "open-current-store"), env);
+    expect(opened.status).toBe(201);
+    const { data: session } = await opened.json<{ data: { id: string; store: unknown } }>();
+    expect(session.store).toMatchObject({ hasStoreIdentity: false, resources: [], menus: [] });
+    const endpoint = `/admin/storefront-editor/sessions/${session.id}`;
+    expect((await app.fetch(request(endpoint + "?check=1"), env)).headers.get("Cache-Control")).toBe("private, no-store");
+    const read = await app.fetch(request(endpoint), env);
+    expect(read.status).toBe(200);
+    expect(await read.json()).toMatchObject({ data: { dataSource: "store", release: {
+      schemaVersion: 3, products: [], collections: [], identity: { storefrontName: "", logoAssets: [] },
+    } } });
+    await seedOperator("admin", "other-current-editor");
+    expect((await appFor("other-current-editor").fetch(request(endpoint), env)).status).toBe(404);
+    await env.DB.prepare("UPDATE storefront_editor_sessions SET expires_at = '2000-01-01' WHERE id = ?").bind(session.id).run();
+    expect((await app.fetch(request(endpoint), env)).status).toBe(404);
+    expect((await app.fetch(writeRequest(path, { catalogReleaseId: "missing" }, "explicit-release"), env)).status).toBe(422);
+    expect(await env.DB.prepare("SELECT id FROM catalog_releases LIMIT 1").first()).toBeNull();
+  });
+
+  test("saves an unfinished visual draft and validates only collections the rendered sections use", async () => {
+    const app = appFor();
+    const releaseId = "visual-section-bindings-catalog";
+    await seedPreviewCatalogRelease(releaseId, previewCatalogReleaseV3);
+    const { body, response } = await createDraft(app, "new-visual-collection-draft", {
+      ...draftInput,
+      themeVersion: "1.3.0",
+      bindings: [],
+    });
+    expect(response.status).toBe(201);
+    const path = `/admin/storefront-experiences/drafts/${body.data.id}`;
+    const bind = (instanceId: string, settingId = "featured-collection"): CatalogResourceBinding => ({
+      kind: "catalog",
+      id: `bind-${instanceId}-${settingId}`,
+      instanceId,
+      settingId,
+      reference: { kind: "collection", id: previewCatalogReleaseV3.collections[0]!.id },
+    });
+    const save = (expectedVersion: number, bindings: CatalogResourceBinding[]) =>
+      app.fetch(writeRequest(path, { bindings, overrides: [], expectedVersion, reason: "Edit store layout" }, `visual-collection-save-${expectedVersion}`, "PUT"), env);
+    const validate = async (version: number) => {
+      const result = await validateDraft(app, body.data.id, version, `visual-validation-${version}`, releaseId);
+      expect(result.status).toBe(200);
+      return (await result.json<{ data: { status: string; issues: { code: string; path: string }[] } }>()).data;
+    };
+    expect((await save(1, [])).status).toBe(200);
+    const bestseller = bind("fashion-store-home-best-sellers");
+    expect((await save(2, [bestseller])).status).toBe(200);
+    const incomplete = await validate(3);
+    expect(incomplete.issues.map(({ code, path }) => [code, path]).sort()).toEqual([
+      ["catalog_binding_missing", "fashion-store-collection.default-collection"],
+      ["catalog_binding_missing", "fashion-store-home-collection.featured-collection"],
+      ["catalog_binding_missing", "fashion-store-home-featured-products.featured-collection"],
+    ]);
+    const configured = [
+      bestseller,
+      bind("fashion-store-home-featured-products"),
+      bind("fashion-store-home-collection"),
+      bind("fashion-store-collection", "default-collection"),
+    ];
+    expect((await save(3, configured)).status).toBe(200);
+    expect(await validate(4)).toMatchObject({ status: "valid", issues: [] });
+
+    // Old drafts may hold a deleted collection on a section that never reads it.
+    const unused = bind("fashion-store-home");
+    unused.reference.id = crypto.randomUUID();
+    const retained = await save(4, [...configured, unused]);
+    expect(await retained.json()).toMatchObject({ data: { bindings: [...configured, unused] } });
+    expect(await validate(5)).toMatchObject({ status: "valid", issues: [] });
+    bestseller.reference.id = crypto.randomUUID();
+    expect((await save(5, configured)).status).toBe(200);
+    expect((await validate(6)).issues).toMatchObject([{
+      code: "catalog_reference_missing", path: "fashion-store-home-best-sellers.featured-collection",
+    }]);
+  });
+
   test("pins authenticated editor sessions and rejects expired, foreign and removed drafts", async () => {
     const app = appFor();
     await seedPreviewCatalogRelease("editor-catalog", previewCatalogReleaseV3);
@@ -485,6 +565,122 @@ describe("storefront experience API", () => {
     expect((await read()).status).toBe(404);
     await cleanupExpiredStorefrontPreviews(env);
     expect(await env.DB.prepare('SELECT id FROM storefront_editor_sessions WHERE id = ?').bind(session.id).first()).toBeNull();
+  });
+
+  test("uses current products and permitted pages and menus even with an obsolete release", async () => {
+    const app = appFor();
+    const { body } = await createDraft(app, "current-catalog-with-items");
+    const path = `/admin/storefront-experiences/drafts/${body.data.id}/editor-sessions`;
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO catalog_releases (id, status, manifest_json, approved_at, created_at, updated_at)
+        VALUES ('c2-obsolete', 'deployed', '{"schemaVersion":1}', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`),
+      ...["first", "second"].flatMap((name) => [
+        env.DB.prepare(`INSERT INTO products (id, slug, name, status, created_at, updated_at)
+          VALUES (?, ?, ?, 'published', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`).bind(name, name, name),
+        env.DB.prepare(`INSERT INTO product_variants (id, product_id, sku, title, weight_grams, status, created_at, updated_at)
+          VALUES (?, ?, ?, ?, 0, 'active', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`).bind(name, name, name, name),
+      ]),
+      env.DB.prepare(`INSERT INTO product_media (id, product_id, r2_key, alt_text, width, height, position, created_at)
+        VALUES ('c2-photo', 'first', 'c2/product.png', 'Product photo', 80, 60, 0, CURRENT_TIMESTAMP)`),
+      env.DB.prepare(`INSERT INTO store_identity_versions (identity_id, version, status, storefront_name, seo_json, created_at, updated_at)
+        VALUES ('identity.primary', 1, 'published', 'Store with goods', '{}', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`),
+      env.DB.prepare(`INSERT INTO store_identity_logo_assets (identity_id, identity_version, asset_id, variant)
+        VALUES ('identity.primary', 1, 'c2-photo', 'primary')`),
+      env.DB.prepare(`INSERT INTO collections (id, slug, name, status, created_at, updated_at)
+        VALUES ('c2-empty', 'new', 'New arrivals', 'published', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`),
+      env.DB.prepare(`INSERT INTO collection_versions (collection_id, version, slug, name, cover_asset_id, status, published_at, created_at, updated_at)
+        VALUES ('c2-empty', 1, 'new', 'New arrivals', 'c2-photo', 'published', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`),
+      env.DB.prepare(`INSERT INTO content_page_versions (page_id, version, slug, title, sections_json, seo_json, status, created_at, updated_at, published_at)
+        VALUES ('c2-page', 1, 'our-team', 'Our team', '[]', '{}', 'published', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`),
+      env.DB.prepare(`INSERT INTO navigation_menu_versions (menu_id, version, placement, status, created_at, updated_at, published_at)
+        VALUES ('c2-menu', 1, 'header', 'published', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`),
+      env.DB.prepare(`INSERT INTO admin_roles (id, key, name, created_at, updated_at)
+        VALUES ('role_current_editor', 'current_editor', 'Theme editor', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`),
+      env.DB.prepare(`INSERT INTO admin_role_permissions (role_id, permission_key, created_at)
+        SELECT 'role_current_editor', permission_key, CURRENT_TIMESTAMP FROM admin_role_permissions
+        WHERE role_id = 'role_admin' AND permission_key IN ('themes.read', 'themes.preview', 'catalog.read', 'settings.read', 'navigation.read')`),
+    ]);
+    try {
+      const open = async (app: ReturnType<typeof appFor>, key: string) => {
+        const response = await app.fetch(writeRequest(path, {}, key), env);
+        expect(response.status).toBe(201);
+        return (await response.json<{ data: { id: string; store: {
+          resources: Array<{ id: string; kind: string; label: string; path: string }>;
+          menus: Array<{ id: string; placement: string }>;
+        } } }>()).data;
+      };
+      const session = await open(app, "current-populated-store");
+      expect(session.store.resources).toEqual(expect.arrayContaining([
+        { id: "first", kind: "product", label: "first", path: "/products/first", thumbnail: expect.stringMatching(/\/c2\/product\.png$/) },
+        { id: "second", kind: "product", label: "second", path: "/products/second" },
+        { id: "c2-empty", kind: "collection", label: "New arrivals", path: "/collections/new", thumbnail: expect.stringMatching(/\/c2\/product\.png$/) },
+        { id: "c2-page", kind: "page", label: "Our team", path: "/pages/our-team" },
+      ]));
+      expect(session.store.menus).toContainEqual({ id: "c2-menu", placement: "header" });
+      const context = await app.fetch(request(`/admin/storefront-editor/sessions/${session.id}`), env);
+      expect(await context.json()).toMatchObject({ data: { release: {
+        products: [{ id: "first" }, { id: "second" }],
+        content: [{ id: "c2-page" }],
+        collections: [{ id: "c2-empty", productIds: [] }],
+      } } });
+      for (const [bindings, expectedSrc] of [
+        [{ ...env, ENVIRONMENT: "development", RESOURCE_NAMESPACE: "shoppp-development",
+          MEDIA_PUBLIC_ORIGIN: "http://127.0.0.1:8787/media" }, "/media/c2/product.png"],
+        [{ ...env, MEDIA_PUBLIC_ORIGIN: "https://images.example.test/media" }, "https://images.example.test/media/c2/product.png"],
+      ] as const) {
+        const read = await app.fetch(request(`/admin/storefront-editor/sessions/${session.id}`), bindings);
+        expect(read.status).toBe(200);
+        expect(await read.json()).toMatchObject({ data: { release: {
+          products: [{ media: [{ src: expectedSrc }] }, { media: [] }],
+          identity: { storefrontName: "Store with goods", logoAssets: [{ media: { src: expectedSrc } }] },
+        } } });
+      }
+      await env.DB.prepare("UPDATE products SET status = 'archived' WHERE id = 'first'").run();
+      const readIdentity = async () => {
+        const result = await app.fetch(request(`/admin/storefront-editor/sessions/${session.id}`), env);
+        expect(result.status).toBe(200);
+        const { data } = await result.json<{ data: { release: { identity: unknown; products: { id: string }[] } } }>();
+        expect(data.release.products.map(({ id }) => id)).toEqual(["second"]);
+        return data.release.identity;
+      };
+      expect(await readIdentity()).toMatchObject({
+        storefrontName: "Store with goods", logoAssets: [{ assetId: "c2-photo", media: { alt: "Product photo" } }],
+      });
+      await env.DB.prepare("DELETE FROM product_media WHERE id = 'c2-photo'").run();
+      await env.DB.prepare("UPDATE store_identity_versions SET favicon_asset_id = 'c2-photo', social_share_asset_id = 'c2-photo' WHERE identity_id = 'identity.primary'").run();
+      expect(await readIdentity()).toMatchObject({
+        storefrontName: "Store with goods", logoAssets: [], faviconAssetId: null, socialShareAssetId: null,
+      });
+      await seedHumanAdmin(env.DB, { id: "limited-editor", subject: "limited-editor", email: "limited-editor@example.test", roleId: "role_current_editor" });
+      const limitedApp = appFor("limited-editor");
+      const limitedSession = await open(limitedApp, "limited-current-store");
+      const endpoint = `/admin/storefront-editor/sessions/${limitedSession.id}`;
+      expect(limitedSession.store.resources.some(({ kind }) => kind === "page")).toBe(false);
+      const limited = await limitedApp.fetch(request(endpoint), env);
+      expect(await limited.json()).toMatchObject({ data: { release: { content: [], navigation: [{ id: "c2-menu" }] } } });
+      const heartbeat = await limitedApp.fetch(request(endpoint + "?check=1"), env);
+      expect(await heartbeat.json()).toEqual({ data: { expiresAt: expect.any(String) } });
+      await env.DB.prepare("DELETE FROM admin_role_permissions WHERE role_id = 'role_current_editor' AND permission_key = 'navigation.read'").run();
+      expect((await limitedApp.fetch(request(endpoint + "?check=1"), env)).status).toBe(403);
+      expect((await limitedApp.fetch(request(endpoint), env)).status).toBe(403);
+      expect((await open(limitedApp, "limited-after-change")).store.menus).toEqual([]);
+      await env.DB.prepare("DELETE FROM admin_role_permissions WHERE role_id = 'role_current_editor' AND permission_key = 'catalog.read'").run();
+      expect((await limitedApp.fetch(writeRequest(path, {}, "limited-after-catalog-revoked"), env)).status).toBe(403);
+    } finally {
+      await env.DB.batch([
+        env.DB.prepare("DELETE FROM store_identity_logo_assets WHERE asset_id = 'c2-photo'"),
+        env.DB.prepare("DELETE FROM store_identity_versions WHERE identity_id = 'identity.primary' AND version = 1"),
+        env.DB.prepare("DELETE FROM collection_versions WHERE collection_id = 'c2-empty'"),
+        env.DB.prepare("DELETE FROM collections WHERE id = 'c2-empty'"),
+        env.DB.prepare("DELETE FROM product_media WHERE id = 'c2-photo'"),
+        env.DB.prepare("DELETE FROM product_media_assets WHERE id = 'c2-photo'"),
+        env.DB.prepare("DELETE FROM product_variants WHERE id IN ('first', 'second')"),
+        env.DB.prepare("DELETE FROM products WHERE id IN ('first', 'second')"),
+        env.DB.prepare("DELETE FROM content_page_versions WHERE page_id = 'c2-page'"),
+        env.DB.prepare("DELETE FROM navigation_menu_versions WHERE menu_id = 'c2-menu'"),
+        env.DB.prepare("DELETE FROM catalog_releases WHERE id = 'c2-obsolete'"),
+      ]);
+    }
   });
 
   test("renames, copies and tombstones exact saved drafts without losing immutable history", async () => {
@@ -555,11 +751,50 @@ describe("storefront experience API", () => {
     expect(retry.status).toBe(404);
   });
 
+  test("upgrades a saved collection campaign without changing its manual price or its source draft", async () => {
+    const app = appFor();
+    const catalogId = "campaign-upgrade-catalog";
+    await seedPreviewCatalogRelease(catalogId, editorRelease);
+    const home = fashionStoreSuccessorPackage.presets[0]!.templates.find(({ pageType }) => pageType === "home")!;
+    const slide = home.sections[0]!.blocks[0]!;
+    const reference = { kind: "collection" as const, id: editorRelease.collections[0]!.id };
+    const created = await createDraft(app, "campaign-v13-create", {
+      ...draftInput, name: "Winter campaign", themeVersion: "1.3.0", bindings: editorBindings,
+      overrides: [{ templateId: home.id, presetId: draftInput.presetId, schemaVersion: 4, operations: [
+        { kind: "set-setting", instanceId: slide.id, settingId: "destination", value: reference },
+        { kind: "set-setting", instanceId: slide.id, settingId: "price", value: "$77" },
+      ] }],
+    });
+    expect(created.response.status).toBe(201);
+    const base = `/admin/storefront-experiences/drafts/${created.body.data.id}`;
+    const validated = await validateDraft(app, created.body.data.id, 1, "campaign-v13-validate", catalogId);
+    expect(await validated.json()).toMatchObject({ data: { status: "valid" } });
+    const dryRun = await app.fetch(writeRequest(`${base}/migrations/dry-run`, {
+      expectedVersion: 1, targetThemeVersion: "1.4.0", targetConfigurationSchemaVersion: 5, catalogReleaseId: catalogId,
+    }, "campaign-v14-dry-run"), env);
+    expect(dryRun.status, await dryRun.clone().text()).toBe(200);
+    const { data: migration } = await dryRun.json<{ data: { id: string; conflicts: unknown[] } }>();
+    expect(migration.conflicts).toEqual([]);
+    const approved = await app.fetch(writeRequest(`${base}/migrations/approve`, {
+      expectedVersion: 1, confirm: true, reason: "Keep winter campaign", migrationId: migration.id,
+    }, "campaign-v14-approve"), env);
+    expect(approved.status, await approved.clone().text()).toBe(201);
+    expect(await approved.json()).toMatchObject({ data: {
+      themeVersion: "1.4.0", configurationSchemaVersion: 5, overrides: [{ operations: [
+        { settingId: "destination", value: { target: { kind: "internal", reference } } },
+        { settingId: "price", value: "$77" },
+      ] }],
+    } });
+    expect(await (await app.fetch(request(base), env)).json()).toMatchObject({
+      data: { themeVersion: "1.3.0", overrides: [{ operations: [{ value: reference }, { value: "$77" }] }] },
+    });
+  });
+
   test("migrates saved presentation into a fresh visual draft with an independent shared shell", async () => {
     const app = appFor();
     await seedPreviewCatalogRelease("editor-migration-catalog", editorRelease);
     const home = fashionStoreSuccessorPackage.presets[0]!.templates.find(({ pageType }) => pageType === "home")!;
-    const created = await createDraft(app, "editor-migration-source-create", { ...draftInput, themeVersion: "1.2.0", bindings: editorBindings.filter(({ instanceId }) => ["fashion-store-home", "fashion-store-collection"].includes(instanceId)), overrides: [{ templateId: home.id, presetId: draftInput.presetId, schemaVersion: 3, operations: [
+    const created = await createDraft(app, "editor-migration-source-create", { ...draftInput, name: "Winter design", themeVersion: "1.2.0", bindings: editorBindings.filter(({ instanceId }) => ["fashion-store-home", "fashion-store-collection"].includes(instanceId)), overrides: [{ templateId: home.id, presetId: draftInput.presetId, schemaVersion: 3, operations: [
       { kind: "set-setting", instanceId: home.sections[0]!.id, settingId: "identity-logo-width", value: 188 },
       { kind: "set-setting", instanceId: home.sections[0]!.blocks[0]!.id, settingId: "title", value: "Preserved autumn title" },
     ] }] });
@@ -578,7 +813,7 @@ describe("storefront experience API", () => {
     expect(upgrade.status, await upgrade.clone().text()).toBe(201);
     const { data: successor } = await upgrade.json<{ data: { id: string; themeVersion: string; version: number } }>();
     expect(successor.id).not.toBe(id);
-    expect(successor).toMatchObject({ themeVersion: "1.3.0", version: 1 });
+    expect(successor).toMatchObject({ name: "Winter design · 1.3.0", themeVersion: "1.3.0", version: 1 });
     const original = await app.fetch(request(`/admin/storefront-experiences/drafts/${id}`), env);
     expect((await original.json<{ data: { version: number; themeVersion: string } }>()).data).toMatchObject({ version: 1, themeVersion: "1.2.0" });
     const checked = await validateDraft(app, successor.id, 1, "editor-migration-successor-validate", "editor-migration-catalog");
@@ -1237,7 +1472,7 @@ describe("storefront experience API", () => {
             expect.objectContaining({ id: "source-parity" }),
             expect.objectContaining({ id: "unified-store", label: "Unified store" }),
           ],
-          themeVersion: "1.3.0",
+          themeVersion: "1.4.0",
         },
       ],
     });
@@ -3554,7 +3789,12 @@ describe("storefront experience API", () => {
         {
           bindings: fashionStoreFixture.bindings,
           expectedVersion: 1,
-          overrides: [],
+          overrides: [{
+            presetId: draftInput.presetId,
+            schemaVersion: fashionStoreManifest.configurationSchemaVersion,
+            templateId: fashionStorePreset.templates[0]!.id,
+            operations: [{ kind: "set-editor-name", instanceId: fashionStorePreset.templates[0]!.sections[0]!.id, name: "Internal campaign name" }],
+          }],
           reason: "Advance the draft after its first validation",
         },
         "theme-preview-update-0001",
@@ -3625,6 +3865,8 @@ describe("storefront experience API", () => {
         .first(),
     ).toEqual({ reason: null });
     expect(value.data.snapshot.contentDigest).toMatch(/^[a-f0-9]{64}$/);
+    expect(await env.DB.prepare("SELECT snapshot_json FROM storefront_experience_snapshots WHERE id = ?")
+      .bind(value.data.snapshot.id).first<string>("snapshot_json")).not.toContain("Internal campaign name");
     const immutableDigest = value.data.snapshot.contentDigest;
     const advanced = await app.fetch(
       writeRequest(
@@ -3755,6 +3997,11 @@ describe("storefront experience API", () => {
     const matching = await matchingPreview.json<{
       data: { build: { id: string }; snapshot: { id: string } };
     }>();
+    const statusPath = `/admin/storefront-experiences/drafts/${draftId}/preview-context?draftVersion=1&catalogReleaseId=${secondReleaseId}`;
+    expect(await (await app.fetch(request(statusPath), env)).json()).toMatchObject({ data: null });
+    expect(await (await app.fetch(request(statusPath + "&includeProgress=1"), env)).json()).toMatchObject({
+      data: { build: { id: matching.data.build.id, status: "building" }, snapshot: { id: matching.data.snapshot.id } },
+    });
     const previewDigest = "d".repeat(64);
     expect(
       (

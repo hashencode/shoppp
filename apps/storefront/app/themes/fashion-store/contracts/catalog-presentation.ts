@@ -1,3 +1,4 @@
+import { collectionOptionValue, formatCommerceMoney, type RuntimeCatalogVariant } from "../../../theme-engine/runtime-commerce";
 import type { PreviewAction } from "../../../theme-engine/actions";
 import { normalizeThemeRoutePath } from "../../../theme-engine/routes";
 import type { PresentationViewModel } from "../../../theme-engine/view-models";
@@ -46,6 +47,7 @@ export interface FashionStoreCatalogGridPresentation {
   >;
   items: readonly FashionStoreCatalogGridItem[];
   layout: FashionStoreShopLayout;
+  availableOptions?: { color: readonly string[]; size: readonly string[] };
   pagination: boolean;
   productActions?: Readonly<Record<"cart" | "quickView" | "wishlist", PreviewAction>>;
   title: string;
@@ -120,6 +122,7 @@ function liveGrid(
   const shopRoute = path === shopPath || path.startsWith(`${shopPath}/`);
   return {
     arrivals: [],
+    availableOptions: viewModel.optionValues,
     description: viewModel.description,
     emptyMessage: "This collection does not have published products yet.",
     filters: {},
@@ -158,4 +161,40 @@ export function normalizeFashionStoreCatalogPresentation(
     };
   }
   return fixtureGrid(data, path);
+}
+
+export type CatalogSort = "featured" | "price-asc" | "price-desc";
+
+export function availableCollectionItems(
+  items: readonly FashionStoreCatalogGridItem[],
+  variants: readonly RuntimeCatalogVariant[],
+  filters: { color?: string; size?: string },
+  sort: CatalogSort,
+  currency: string,
+): FashionStoreCatalogGridItem[] {
+  const prices = new Map<string, number>();
+  for (const variant of variants) {
+    if (filters.color && collectionOptionValue(variant.options, "color") !== filters.color) continue;
+    if (filters.size && collectionOptionValue(variant.options, "size") !== filters.size) continue;
+    const previous = prices.get(variant.productId);
+    if (previous === undefined || variant.amount < previous) prices.set(variant.productId, variant.amount);
+  }
+  const result = items.flatMap((item) => {
+    const amount = prices.get(item.product.productId);
+    if (amount === undefined && (filters.color || filters.size)) return [];
+    const priceLabel = amount === undefined ? "Unavailable" : formatCommerceMoney(amount, currency);
+    const actionState = amount === undefined
+      ? { kind: "unavailable" as const, message: "This product is currently unavailable." }
+      : item.product.actionState;
+    return [{ ...item, product: { ...item.product, actionState, priceLabel, compareAtPriceLabel: undefined } }];
+  });
+  if (sort !== "featured") {
+    result.sort((left, right) => {
+      const a = prices.get(left.product.productId);
+      const b = prices.get(right.product.productId);
+      if (a === undefined || b === undefined) return Number(a === undefined) - Number(b === undefined);
+      return sort === "price-asc" ? a - b : b - a;
+    });
+  }
+  return result;
 }

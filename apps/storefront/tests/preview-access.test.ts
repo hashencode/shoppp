@@ -148,6 +148,19 @@ describe("private Preview Commerce bridge", () => {
     });
   });
 
+  test("forwards bounded catalog availability requests with the authorized release", async () => {
+    const response = await createPreviewAccessHandler()(apiRequest("/api/catalog/products/availability", {
+      method: "POST",
+      headers: { Origin: PREVIEW_ORIGIN, "Content-Type": "application/json" },
+      body: JSON.stringify({ productIds: ["prod_01J00000000000000000000000"], currency: "USD" }),
+    }), environment({ commerce: { fetch: async (request) => {
+      expect(new URL(request.url).pathname).toBe("/catalog/products/availability");
+      expect(request.headers.get("X-Preview-Catalog-Release")).toBe(CATALOG_RELEASE_ID);
+      return Response.json({ data: { variants: [] } });
+    } } }));
+    expect(response.status).toBe(200);
+  });
+
   test("requires a valid session and denies unlisted or cross-origin mutations before Commerce", async () => {
     let authorizationCalls = 0;
     let commerceCalls = 0;
@@ -195,6 +208,23 @@ describe("private Preview Commerce bridge", () => {
       const response = await handler(apiRequest("/api/platform/config"), environment({ themeId }));
       expect(response.status).toBe(200);
     }
+  });
+
+  test("forwards read-only shipping estimates with the cart token", async () => {
+    const token = `CartToken ${"c".repeat(40)}`;
+    const body = { countryCode: "CA", city: "Toronto", postalCode: "M5V 2T6" };
+    const env = environment({ commerce: { fetch: async (request) => {
+      expect(new URL(request.url).pathname).toBe("/cart/shipping/estimate");
+      expect(request.headers.get("Authorization")).toBe(token);
+      expect(await request.json()).toEqual(body);
+      return Response.json({ data: { shippingMethods: [] } });
+    } } });
+    const result = await createPreviewAccessHandler()(apiRequest("/api/cart/shipping/estimate", {
+      body: JSON.stringify(body),
+      headers: { Authorization: token, "Content-Type": "application/json", Origin: PREVIEW_ORIGIN },
+      method: "POST",
+    }), env);
+    expect(result.status).toBe(200);
   });
 
   test("admits the complete checkout bridge while forwarding Turnstile only to checkout", async () => {

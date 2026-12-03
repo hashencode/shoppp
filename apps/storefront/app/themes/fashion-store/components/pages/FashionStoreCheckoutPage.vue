@@ -1,17 +1,19 @@
 <script setup lang="ts">
+import { checkoutAddressFields, previousEstimate, regionLabel } from "../../../../features/checkout/destination";
+import { storefrontEditorModeKey } from "../../../../theme-engine/editor-context";
 import FashionStoreIcon from "../shared/FashionStoreIcon.vue";
 import CheckoutAddress from "~/features/checkout/address.vue";
 import TurnstileChallenge from "~/features/checkout/TurnstileChallenge.vue";
 import { recordPreviewIntent } from "../../../../theme-engine/actions";
 import type { ThemeAssetResolver } from "../../../../theme-engine/assets";
-import { storefrontCartStateKey, type StorefrontCart } from "../../../../theme-engine/cart-state";
+import { releasedCartProductsKey, storefrontCartStateKey, type StorefrontCart } from "../../../../theme-engine/cart-state";
 import {
   storefrontCheckoutAdapterKey,
   type StorefrontShippingMethodQuote,
   type StorefrontShippingQuoteRequest,
 } from "../../../../theme-engine/checkout";
 import type { PresentationViewModel } from "../../../../theme-engine/view-models";
-import { formatCommerceMoney as money } from "../../../../theme-engine/runtime-commerce";
+import { formatCommerceMoney as money, liveCommerceModeKey } from "../../../../theme-engine/runtime-commerce";
 import type { FashionStoreLegacyCheckoutData } from "../../contracts/checkout";
 import { fashionStoreRoutePaths } from "../../page-contracts";
 import { fashionStoreAssetId } from "../../resources";
@@ -23,6 +25,9 @@ const properties = defineProps<{
   viewModel: PresentationViewModel;
 }>();
 
+const editorMode = inject(storefrontEditorModeKey, false);
+const commerceMode = inject(liveCommerceModeKey, false);
+const editingStore = editorMode && commerceMode;
 const isLive = computed(() => properties.viewModel.kind === "checkout");
 const initialFixtureData =
   properties.viewModel.kind === "theme-section"
@@ -34,6 +39,7 @@ const fixtureLinesByVariant = new Map(
 const checkoutAdapter = inject(storefrontCheckoutAdapterKey);
 const form = ref<HTMLFormElement>();
 const ownerCart = inject(storefrontCartStateKey);
+const releasedProducts = inject(releasedCartProductsKey);
 const localCart = ref<StorefrontCart | null>(null);
 const cart = computed(() => ownerCart?.value ?? localCart.value);
 const firstName = ref("");
@@ -57,15 +63,13 @@ const paymentOptions: FashionStoreLegacyCheckoutData["payment"] = initialFixture
   },
 ];
 const selectedPayment = ref(paymentOptions[0]?.id ?? "hosted-payment");
-const countryOptions = initialFixtureData?.countries ?? [
-  { code: "US", label: "United States" },
-  { code: "CA", label: "Canada" },
-  { code: "GB", label: "United Kingdom" },
-];
+const countryOptions = initialFixtureData?.countries ??
+  (properties.viewModel.kind === "checkout" ? properties.viewModel.shippingCountries ?? [] : []);
+const initialCountry = initialFixtureData ? "US" : countryOptions.length === 1 ? countryOptions[0]!.code : "";
 const termsAccepted = ref(false);
 const submitting = ref(false);
 const hydrated = ref(false);
-const liveTransactionDisabled = computed(() => isLive.value && !hydrated.value);
+const liveTransactionDisabled = computed(() => editingStore || (isLive.value && !hydrated.value));
 const noScriptNavigation =
   '<div class="container pt-15px pb-15px"><a href="/cart">Return to bag</a></div>';
 const shippingBusy = ref(false);
@@ -73,6 +77,7 @@ const loadError = ref("");
 const loadNotice = ref("");
 const submitError = ref("");
 const shippingError = ref("");
+const addressLoading = ref(true);
 const securityConfigurationLoading = ref(true);
 const securityConfigurationError = ref("");
 const turnstileRequired = ref(true);
@@ -84,10 +89,11 @@ const sessionCount = ref(0);
 let disposed = false;
 let shippingTimer: ReturnType<typeof setTimeout> | undefined;
 let shippingSequence = 0;
+let restoredDelivery: { address: string; methodId: string } | undefined;
 
 const billingAddress = reactive<StorefrontShippingQuoteRequest["shippingAddress"]>({
   city: "",
-  countryCode: "US",
+  countryCode: initialCountry,
   line1: "",
   line2: "",
   name: "",
@@ -97,7 +103,7 @@ const billingAddress = reactive<StorefrontShippingQuoteRequest["shippingAddress"
 });
 const alternateAddress = reactive<StorefrontShippingQuoteRequest["shippingAddress"]>({
   city: "",
-  countryCode: "US",
+  countryCode: initialCountry,
   line1: "",
   line2: "",
   name: "",
@@ -121,8 +127,8 @@ const shippingAddressComplete = computed(() => {
     address.name.trim() &&
     address.line1.trim() &&
     address.city.trim() &&
-    address.countryCode &&
-    address.region?.trim() &&
+    countryOptions.some(({ code }) => code === address.countryCode) &&
+    (!(["US", "CA"].includes(address.countryCode)) || address.region?.trim()) &&
     address.postalCode.trim(),
   );
 });
@@ -138,14 +144,22 @@ const cartContentsFingerprint = computed(() =>
 );
 
 const displayedLines = computed(() => {
-  if (cart.value === null) return initialFixtureData?.lines ?? [];
-  return cart.value.lines.map((line) => ({
+  const rows = cart.value?.lines.map((line) => ({
     color: fixtureLinesByVariant.get(line.variantId)?.color ?? line.variantName,
     name: line.productName,
     quantity: line.quantity,
     total: money(line.lineTotal.amount, line.lineTotal.currency),
     variantId: line.variantId,
-  }));
+  })) ?? initialFixtureData?.lines ?? [];
+  return rows.map((line) => {
+    const product = releasedProducts?.value.get(line.variantId);
+    return {
+      ...line,
+      href: product?.href ?? (initialFixtureData ? fashionStoreRoutePaths.product : undefined),
+      image: product?.image,
+      options: initialFixtureData ? `Color: ${line.color}` : product?.options || line.color,
+    };
+  });
 });
 const displayedTotals = computed(() =>
   cart.value
@@ -170,29 +184,35 @@ const shippingMethods = computed<StorefrontShippingMethodQuote[]>(() =>
         id: method.id,
         name: method.label,
       }))
-    : [...cart.value.shippingMethods],
+    : selectedMethod.value ? [...cart.value.shippingMethods] : [],
 );
-watch(
-  () => cart.value?.selectedShippingMethodId,
-  (methodId) => {
-    if (isLive.value) selectedMethod.value = methodId ?? undefined;
-  },
-  { immediate: true },
-);
-
 function sourceAsset(sourcePath: string): string {
   return properties.resolveAsset(fashionStoreAssetId(sourcePath));
 }
 
 function applyCart(nextCart: StorefrontCart, hydrateAddress = false): void {
   if (!ownerCart) localCart.value = nextCart;
-  if (hydrateAddress && nextCart.shippingAddress) {
-    Object.assign(billingAddress, nextCart.shippingAddress);
-    const nameParts = nextCart.shippingAddress.name.trim().split(/\s+/);
-    firstName.value = nameParts.shift() ?? "";
-    lastName.value = nameParts.join(" ");
+  if (hydrateAddress) {
+    const saved = nextCart.shippingAddress ? checkoutAddressFields(nextCart.shippingAddress) : previousEstimate(nextCart.id);
+    if (saved) {
+      Object.assign(billingAddress, saved);
+      if (!countryOptions.some(({ code }) => code === saved.countryCode)) {
+        billingAddress.countryCode = "";
+        billingAddress.region = "";
+      }
+      const nameParts = billingAddress.name.trim().split(/\s+/);
+      firstName.value = nameParts.shift() ?? "";
+      lastName.value = nameParts.join(" ");
+      if (nextCart.selectedShippingMethodId && shippingAddressComplete.value) {
+        restoredDelivery = {
+          address: shippingAddressFingerprint.value,
+          methodId: nextCart.selectedShippingMethodId,
+        };
+      }
+    }
+  } else {
+    selectedMethod.value = nextCart.selectedShippingMethodId ?? undefined;
   }
-  selectedMethod.value = nextCart.selectedShippingMethodId ?? undefined;
 }
 
 function toggleHelper(panel: "coupon" | "login"): void {
@@ -229,6 +249,7 @@ function selectPayment(id: string): void {
 async function requestShipping(shippingMethodId?: string): Promise<void> {
   if (!isLive.value || !checkoutAdapter || !shippingAddressComplete.value) return;
   const sequence = ++shippingSequence;
+  selectedMethod.value = undefined;
   shippingBusy.value = true;
   shippingError.value = "";
   try {
@@ -239,8 +260,7 @@ async function requestShipping(shippingMethodId?: string): Promise<void> {
     if (sequence === shippingSequence) applyCart(nextCart);
   } catch {
     if (sequence === shippingSequence) {
-      shippingError.value =
-        checkoutAdapter.status().error ?? "Delivery options are unavailable. Please try again.";
+      shippingError.value = (checkoutAdapter.status().error ?? "Delivery options are unavailable.") + " Check the destination and try again.";
     }
   } finally {
     if (sequence === shippingSequence) shippingBusy.value = false;
@@ -263,14 +283,17 @@ watch([shippingAddressFingerprint, cartContentsFingerprint], () => {
     shippingTimer = undefined;
   }
   shippingSequence += 1;
+  selectedMethod.value = undefined;
+  shippingError.value = "";
   if (!shippingAddressComplete.value) {
-    selectedMethod.value = undefined;
     shippingBusy.value = false;
     return;
   }
+  const method = restoredDelivery?.address === shippingAddressFingerprint.value ? restoredDelivery.methodId : undefined;
+  restoredDelivery = undefined;
   shippingTimer = setTimeout(() => {
     shippingTimer = undefined;
-    void requestShipping();
+    void requestShipping(method);
   }, 300);
 });
 
@@ -286,7 +309,7 @@ async function continueCheckout(): Promise<void> {
     submitError.value = "Checkout is unavailable for this cart.";
     return;
   }
-  if (!selectedMethod.value) {
+  if (!shippingAddressComplete.value || shippingBusy.value || shippingError.value || !selectedMethod.value) {
     submitError.value = "Choose a delivery option before continuing.";
     await nextTick();
     document.querySelector<HTMLInputElement>(".shipping-methods input")?.focus();
@@ -330,23 +353,22 @@ async function continueCheckout(): Promise<void> {
 
 onMounted(async () => {
   hydrated.value = true;
-  if (!checkoutAdapter) {
-    if (!initialFixtureData) loadError.value = "Checkout is unavailable for this cart.";
+  if (editingStore || !checkoutAdapter) {
+    if (!editingStore && !initialFixtureData) loadError.value = "Checkout is unavailable for this cart.";
     turnstileRequired.value = false;
     securityConfigurationLoading.value = false;
     return;
   }
-  const [cartResult, configurationResult] = await Promise.allSettled([
-    checkoutAdapter.ensure(),
-    checkoutAdapter.configuration(),
-  ]);
-  if (cartResult.status === "fulfilled") {
-    applyCart(cartResult.value, true);
+  const configuration = Promise.allSettled([checkoutAdapter.configuration()]);
+  try {
+    applyCart(await checkoutAdapter.ensure(), true);
     loadNotice.value = checkoutAdapter.status().notice ?? "";
-  } else {
+    addressLoading.value = false;
+  } catch {
     loadError.value = checkoutAdapter.status().error ?? "Checkout is unavailable for this cart.";
   }
 
+  const [configurationResult] = await configuration;
   if (configurationResult.status === "fulfilled") {
     turnstileRequired.value = configurationResult.value.turnstile.required;
     turnstileSiteKey.value = configurationResult.value.turnstile.siteKey ?? "";
@@ -377,7 +399,7 @@ onBeforeUnmount(() => {
     <main
       id="fashion-store-main"
       data-fashion-store-checkout
-      :data-runtime-status="loadError ? 'error' : cart || initialFixtureData ? 'ready' : 'loading'"
+      :data-runtime-status="loadError ? 'error' : editingStore || cart || initialFixtureData ? 'ready' : 'loading'"
       :data-local-action-count="localActionCount"
       :data-session-count="sessionCount"
     >
@@ -422,6 +444,7 @@ onBeforeUnmount(() => {
       <section class="pt-0 fashion-checkout-body">
         <div class="container">
           <div
+            v-if="initialFixtureData && !editingStore"
             class="row justify-content-center mb-8 lg-mb-10 align-items-center fashion-checkout-helpers"
           >
             <div class="col-auto icon-with-text-style-08 lg-mb-10px">
@@ -495,8 +518,12 @@ onBeforeUnmount(() => {
           </div>
 
           <form ref="form" class="row align-items-start" @submit.prevent="continueCheckout">
-            <div class="col-lg-7 pe-50px md-pe-15px md-mb-50px xs-mb-35px fashion-checkout-billing">
-              <span class="fs-26 alt-font fw-600 text-dark-gray mb-20px d-block"
+            <fieldset
+              class="col-lg-7 pe-50px md-pe-15px md-mb-50px xs-mb-35px fashion-checkout-billing"
+              :disabled="isLive && !editingStore && addressLoading"
+              aria-labelledby="fashion-billing-heading"
+            >
+              <span id="fashion-billing-heading" class="fs-26 alt-font fw-600 text-dark-gray mb-20px d-block"
                 >Billing details</span
               >
               <div class="row">
@@ -526,7 +553,7 @@ onBeforeUnmount(() => {
                     autocomplete="family-name"
                   />
                 </div>
-                <div class="col-12 mb-20px">
+                <div v-if="initialFixtureData && !editingStore" class="col-12 mb-20px">
                   <label class="mb-10px" for="fashion-company">Company name (optional)</label>
                   <input
                     id="fashion-company"
@@ -543,6 +570,7 @@ onBeforeUnmount(() => {
                   <select
                     id="fashion-country"
                     v-model="billingAddress.countryCode"
+                    @change="billingAddress.region = ''"
                     class="form-select select-small"
                     required
                     autocomplete="country"
@@ -556,6 +584,9 @@ onBeforeUnmount(() => {
                       {{ country.label }}
                     </option>
                   </select>
+                  <p v-if="isLive && !countryOptions.length" class="form-error">
+                    Delivery destinations are unavailable. Refresh the page or contact the store.
+                  </p>
                 </div>
                 <div class="col-12 mb-20px">
                   <label class="mb-10px" for="fashion-address"
@@ -593,9 +624,19 @@ onBeforeUnmount(() => {
                 </div>
                 <div class="col-12 mb-20px">
                   <label class="mb-10px" for="fashion-state"
-                    >State <span class="text-red">*</span></label
+                    >{{ isLive ? regionLabel(billingAddress.countryCode) : "State" }} <span v-if="!isLive || ['US', 'CA'].includes(billingAddress.countryCode)" class="text-red">*</span></label
                   >
+                  <input
+                    v-if="isLive"
+                    id="fashion-state"
+                    v-model="billingAddress.region"
+                    class="border-radius-4px input-small"
+                    :required="['US', 'CA'].includes(billingAddress.countryCode)"
+                    maxlength="120"
+                    autocomplete="shipping address-level1"
+                  />
                   <select
+                    v-else
                     id="fashion-state"
                     v-model="billingAddress.region"
                     class="form-select select-small border-radius-4px"
@@ -610,7 +651,7 @@ onBeforeUnmount(() => {
                 </div>
                 <div class="col-12 mb-20px">
                   <label class="mb-10px" for="fashion-postal"
-                    >ZIP <span class="text-red">*</span></label
+                    >{{ isLive && billingAddress.countryCode !== "US" ? "Postal code" : "ZIP" }} <span class="text-red">*</span></label
                   >
                   <input
                     id="fashion-postal"
@@ -722,6 +763,7 @@ onBeforeUnmount(() => {
                     <div class="ps-30px mb-30px mt-15px">
                       <CheckoutAddress
                         v-model="alternateAddress"
+                        :countries="countryOptions"
                         :disabled="!alternateShippingOpen"
                         :show-legend="false"
                       />
@@ -729,7 +771,7 @@ onBeforeUnmount(() => {
                   </div>
                 </div>
 
-                <div class="col-12">
+                <div v-if="initialFixtureData && !editingStore" class="col-12">
                   <label class="mb-10px" for="fashion-order-notes">Order notes (optional)</label>
                   <textarea
                     id="fashion-order-notes"
@@ -741,7 +783,7 @@ onBeforeUnmount(() => {
                   ></textarea>
                 </div>
               </div>
-            </div>
+            </fieldset>
 
             <div class="col-lg-5">
               <div class="bg-very-light-gray border-radius-6px p-50px lg-p-25px your-order-box">
@@ -752,15 +794,22 @@ onBeforeUnmount(() => {
                       <th class="w-60 lg-w-55 xs-w-50 fw-600 text-dark-gray alt-font">Product</th>
                       <td class="fw-600 text-dark-gray alt-font">Total</td>
                     </tr>
+                    <tr v-if="editingStore && !displayedLines.length">
+                      <td colspan="2">No items in this order.</td>
+                    </tr>
                     <tr v-for="line in displayedLines" :key="line.variantId" class="product">
                       <td class="product-thumbnail">
-                        <a
-                          :href="fashionStoreRoutePaths.product"
+                        <img v-if="line.image"
+                          :src="line.image" alt="" width="48" height="56"
+                          style="object-fit: cover" />
+                        <a v-if="line.href"
+                          :href="line.href"
                           data-fashion-store-route
                           class="text-dark-gray fw-500 d-block lh-initial"
                           >{{ line.name }} x {{ line.quantity }}</a
                         >
-                        <span class="fs-14 d-block">Color: {{ line.color }}</span>
+                        <span v-else class="text-dark-gray fw-500 d-block">{{ line.name }} x {{ line.quantity }}</span>
+                        <span class="fs-14 d-block">{{ line.options }}</span>
                       </td>
                       <td class="product-price" data-title="Price">{{ line.total }}</td>
                     </tr>
@@ -818,7 +867,10 @@ onBeforeUnmount(() => {
                     </tr>
                   </tbody>
                 </table>
-                <p v-if="shippingError" class="form-error" role="alert">{{ shippingError }}</p>
+                <div v-if="shippingError" class="form-error">
+                  <p role="alert">{{ shippingError }}</p>
+                  <button type="button" class="btn btn-small" @click="requestShipping()">Retry delivery options</button>
+                </div>
 
                 <div
                   class="p-40px lg-p-25px bg-white border-radius-6px box-shadow-large mt-10px mb-30px sm-mb-25px checkout-accordion"
@@ -907,7 +959,7 @@ onBeforeUnmount(() => {
                     shippingBusy ||
                     securityConfigurationLoading ||
                     Boolean(securityConfigurationError) ||
-                    (isLive && !cart?.canCheckout) ||
+                    (isLive && (!cart?.canCheckout || !selectedMethod || Boolean(shippingError))) ||
                     (turnstileRequired && !turnstileToken)
                   "
                 >

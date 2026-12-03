@@ -25,16 +25,16 @@ useHead({
   ],
 });
 
-type RenderedHeroSlide = Omit<FashionStoreDecorHeroSlide, "id" | "price" | "title"> & {
-  id: string;
-  price: string;
-  title: string;
-};
 const properties = defineProps<{
   resolveAsset: ThemeAssetResolver;
-  slides?: readonly RenderedHeroSlide[];
+  slides?: readonly FashionStoreDecorHeroSlide[];
 }>();
-const slides = computed(() => properties.slides ?? fashionStoreDecorHeroSlides);
+const slides = computed<readonly FashionStoreDecorHeroSlide[]>(() =>
+  properties.slides ?? fashionStoreDecorHeroSlides.map((slide) => ({
+    ...slide,
+    product: properties.resolveAsset(slide.product),
+  })),
+);
 const root = ref<HTMLElement>();
 const editorMode = inject(storefrontEditorModeKey, false);
 const swiper = shallowRef<SwiperInstance>();
@@ -190,7 +190,7 @@ watch([motion.ready, motion.phase], syncInputBoundary, { flush: "sync" });
           <img
             class="fashion-store-decor-hero__product"
             data-hero-layer="product"
-            :src="properties.resolveAsset(slide.product)"
+            :src="slide.product || undefined"
             alt=""
             :loading="index === 0 ? 'eager' : 'lazy'"
             :fetchpriority="index === 0 ? 'high' : 'auto'"
@@ -199,19 +199,19 @@ watch([motion.ready, motion.phase], syncInputBoundary, { flush: "sync" });
             <component :is="index === 0 ? 'h1' : 'h2'" data-hero-layer="title">{{
               slide.title
             }}</component>
-            <p data-hero-layer="price">
+            <p v-if="slide.price" data-hero-layer="price">
               Price starting from <strong>{{ slide.price }}</strong>
             </p>
-            <component
-              :is="slide.href ? 'a' : 'span'"
-              :href="slide.href || undefined"
+            <a
+              v-if="slide.href"
+              :href="slide.href"
               class="btn btn-dark-gray btn-large btn-round-edge btn-box-shadow"
-              :data-fashion-store-route="slide.href ? '' : undefined"
+              data-fashion-store-route
               data-hero-layer="cta"
-              ><FashionStoreIcon name="shopping-bag" />Shop Now</component
+              ><FashionStoreIcon name="shopping-bag" />{{ slide.buttonLabel || "Shop Now" }}</a
             >
           </div>
-          <div class="fashion-store-decor-hero__next">
+          <div v-if="slides.length > 1" class="fashion-store-decor-hero__next">
             <button
               type="button"
               data-hero-layer="next"

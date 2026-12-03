@@ -1,9 +1,11 @@
 import {
   productOptionDefinitionsSchema,
   productPresentationSchema,
+  type CatalogAvailabilityVariant,
   type Product,
 } from "@shoppp/contracts";
 
+import type { StorefrontCatalogRelease } from "../storefront-experience/catalog-resources";
 import { ApiError } from "../http/errors";
 import { publishedProductRevisionContentSchema } from "./schemas";
 
@@ -227,4 +229,40 @@ export function getLiveProductById(
   mediaOrigin: string,
 ): Promise<Product> {
   return getLiveProductBy(db, { id }, currency, mediaOrigin);
+}
+
+export async function getCatalogAvailability(
+  db: D1Database,
+  release: StorefrontCatalogRelease,
+  productIds: string[],
+  currency: string,
+): Promise<{ variants: CatalogAvailabilityVariant[] }> {
+  const requested = new Set(productIds);
+  const products = release.products.filter((product) =>
+    product.status === "published" && requested.has(product.id),
+  );
+  if (products.length !== requested.size) {
+    throw new ApiError(404, "product_not_in_release", "A product was not found in this Catalog Release.");
+  }
+  const releasedOptions = new Map(products.flatMap((product) =>
+    product.variants.filter((variant) => variant.status === "active")
+      .map((variant) => [variant.id, variant.optionValues] as const),
+  ));
+  const now = new Date().toISOString();
+  const rows = await db.prepare(
+    `SELECT p.id AS productId, v.id AS variantId, pr.amount
+       FROM products p
+       JOIN product_variants v ON v.product_id = p.id AND v.status = 'active'
+       JOIN prices pr ON pr.id = (${eligiblePriceSql})
+      WHERE p.id IN (${products.map(() => "?").join(",")}) AND p.status = 'published'
+        AND ${availableQuantitySql} > 0
+        AND COALESCE((SELECT json_extract(r.content_json, '$.presentation.purchaseStatus')
+                        FROM product_revisions r WHERE r.product_id = p.id AND r.status = 'published'
+                       ORDER BY r.published_at DESC, r.id DESC LIMIT 1), '') != 'unverified'`,
+  ).bind(currency, now, now, ...products.map(({ id }) => id))
+    .all<{ productId: string; variantId: string; amount: number }>();
+  return { variants: rows.results.flatMap((row) => {
+    const options = releasedOptions.get(row.variantId);
+    return options ? [{ ...row, options }] : [];
+  }) };
 }

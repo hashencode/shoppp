@@ -17,6 +17,7 @@ import {
   approveStorefrontExperienceMigrationRequestSchema,
   auditQuerySchema,
   cancelOrderRequestSchema,
+  catalogAvailabilityRequestSchema,
   catalogBuildResultSchema,
   collectionListQuerySchema,
   collectionWriteRequestSchema,
@@ -47,6 +48,7 @@ import {
   resendAdminInvitationRequestSchema,
   revokeAdminInvitationRequestSchema,
   refundRequestSchema,
+  shippingEstimateRequestSchema,
   shippingQuoteRequestSchema,
   publicRuntimeConfigurationSchema,
   redeemStorefrontPreviewGrantRequestSchema,
@@ -99,6 +101,7 @@ import {
   quoteCart,
   removeCartLine,
   requireCart,
+  estimateCartShipping,
   setCartShipping,
   updateCartLine,
 } from "../cart/service";
@@ -117,7 +120,7 @@ import {
   listCollections,
   updateCollection,
 } from "../catalog/collections";
-import { getLiveProduct, getLiveProductById } from "../catalog/public";
+import { getCatalogAvailability, getLiveProduct, getLiveProductById } from "../catalog/public";
 import {
   getProductReview,
   listPendingProductReviews,
@@ -198,7 +201,7 @@ import {
 } from "../iam/password-auth";
 import { adjustInventory, getInventoryHistory, listInventory } from "../inventory/adjustments";
 import { createCartReservation } from "../inventory/reservations";
-import { serveLocalCatalogMedia, uploadCatalogMedia, uploadStoreIdentityMedia } from "../media/uploads";
+import { serveLocalCatalogMedia, uploadCatalogMedia, uploadStoreIdentityMedia, uploadThemeMedia } from "../media/uploads";
 import { catalogMediaUrl, listCatalogMedia } from "../media/library";
 import {
   getCanonicalDeployedCatalogRelease,
@@ -272,7 +275,7 @@ import {
   getStorefrontExperienceBuild,
   getStorefrontExperienceBuildManifest,
   getStorefrontExperienceBuildManifestByBuild,
-  getLatestDeployedStorefrontExperiencePreview,
+  getLatestStorefrontExperiencePreview,
   manualFashionPreparationBuildTrigger,
   recordStorefrontExperienceBuildResult,
   triggerStorefrontExperienceBuild,
@@ -301,6 +304,7 @@ import {
   updateStorefrontExperienceDraft,
   applyStorefrontExperienceBlockCommand,
   validateStorefrontExperienceDraft,
+  draftThemeMediaKeys,
   type StorefrontExperienceServiceOptions,
 } from "../storefront-experience/service";
 import {
@@ -462,6 +466,7 @@ const reportOrderQuerySchema = reportingQuerySchema
 const storefrontPreviewContextQuerySchema = z
   .object({
     catalogReleaseId: z.string().trim().min(1).max(160).optional(),
+    includeProgress: z.literal("1").optional(),
     draftVersion: z.coerce.number().int().positive(),
   })
   .strict();
@@ -637,6 +642,25 @@ function previewSessionCredential(context: Context<ApiEnvironment>): string {
     );
   }
   return session;
+}
+
+async function requestedCatalogRelease(context: Context<ApiEnvironment>) {
+  const releaseId =
+    context.req.header("x-preview-catalog-release") ??
+    context.req.header("x-storefront-catalog-release");
+  if (!releaseId) {
+    throw new ApiError(
+      422,
+      "catalog_release_required",
+      "A deployed Catalog Release is required for stable product lookup.",
+    );
+  }
+  return getCanonicalDeployedCatalogRelease(context.env.DB, releaseId, {
+    allowStagingProof: context.env.ENVIRONMENT === "staging",
+    environment: context.env.ENVIRONMENT,
+    stagingProofOrigin: context.env.STOREFRONT_ORIGIN,
+    stagingProofManifestDigest: context.req.header("x-storefront-catalog-manifest-digest") ?? "",
+  });
 }
 
 export function createApp(options: CreateAppOptions = {}) {
@@ -1046,6 +1070,15 @@ export function createApp(options: CreateAppOptions = {}) {
       meta: { requestId: context.get("requestId") },
     });
   });
+  app.post("/catalog/products/availability", async (context) => {
+    const { currency, productIds } = await parseJson(context, catalogAvailabilityRequestSchema);
+    const release = await requestedCatalogRelease(context);
+    context.header("Cache-Control", "private, no-store");
+    return context.json({
+      data: await getCatalogAvailability(context.env.DB, release, productIds, currency),
+      meta: { requestId: context.get("requestId") },
+    });
+  });
   app.get("/catalog/products/by-id/:id/live", async (context) => {
     const currency = (context.req.query("currency") ?? "USD").toUpperCase();
     if (!/^[A-Z]{3}$/.test(currency)) {
@@ -1053,22 +1086,7 @@ export function createApp(options: CreateAppOptions = {}) {
         { path: ["currency"], message: "Use a three-letter currency code." },
       ]);
     }
-    const releaseId =
-      context.req.header("x-preview-catalog-release") ??
-      context.req.header("x-storefront-catalog-release");
-    if (!releaseId) {
-      throw new ApiError(
-        422,
-        "catalog_release_required",
-        "A deployed Catalog Release is required for stable product lookup.",
-      );
-    }
-    const release = await getCanonicalDeployedCatalogRelease(context.env.DB, releaseId, {
-      allowStagingProof: context.env.ENVIRONMENT === "staging",
-      environment: context.env.ENVIRONMENT,
-      stagingProofOrigin: context.env.STOREFRONT_ORIGIN,
-      stagingProofManifestDigest: context.req.header("x-storefront-catalog-manifest-digest") ?? "",
-    });
+    const release = await requestedCatalogRelease(context);
     const releaseProduct = release.products.find(
       (product) => product.id === context.req.param("id") && product.status === "published",
     );
@@ -1162,6 +1180,14 @@ export function createApp(options: CreateAppOptions = {}) {
       });
     },
   );
+  app.post("/cart/shipping/estimate", async (context) => {
+    const input = await parseJson(context, shippingEstimateRequestSchema);
+    context.header("Cache-Control", "private, no-store");
+    return context.json({
+      data: await estimateCartShipping(context, input.countryCode),
+      meta: { requestId: context.get("requestId") },
+    });
+  });
   app.put("/cart/shipping", idempotency("cart.shipping.quote"), async (context) => {
     const input = await parseJson(context, shippingQuoteRequestSchema);
     context.header("Cache-Control", "private, no-store");
@@ -1700,9 +1726,22 @@ export function createApp(options: CreateAppOptions = {}) {
       }
       const input = await parseJson(
         context,
-        z.object({ reason: optionalAuditReasonSchema }).strict(),
+        z
+          .object({
+            reason: optionalAuditReasonSchema,
+            draftId: z.string().min(1).max(160).optional(),
+          })
+          .strict(),
       );
+      if (input.draftId)
+        await requirePermission(context, "themes.read", {
+          type: "storefront_experience_draft",
+          id: input.draftId,
+        });
       const data = await buildPrivateCatalogCandidate(context, input.reason, {
+        ...(input.draftId
+          ? { themeMediaKeys: await draftThemeMediaKeys(context.env.DB, input.draftId) }
+          : {}),
         ...(options.catalogCandidateBeforeCommit
           ? { beforeCommit: options.catalogCandidateBeforeCommit }
           : {}),
@@ -1863,8 +1902,12 @@ export function createApp(options: CreateAppOptions = {}) {
     });
   });
   app.get("/admin/storefront-experiences/media", async (context) => {
-    await requirePermission(context, "themes.write", { type: "storefront_media" });
-    await requirePermission(context, "catalog.read", { type: "media" });
+    const selectedKey = context.req.query("selectedKey");
+    await requirePermission(context, selectedKey ? "themes.read" : "themes.write", {
+      type: "storefront_media",
+    });
+    if (!selectedKey?.startsWith("catalog/theme-media/"))
+      await requirePermission(context, "catalog.read", { type: "media" });
     context.header("Cache-Control", "private, no-store");
     const page = Math.max(Number.parseInt(context.req.query("page") ?? "1", 10) || 1, 1);
     const pageSize = Math.min(
@@ -1874,6 +1917,8 @@ export function createApp(options: CreateAppOptions = {}) {
     const result = await listCatalogMedia(context.env, {
       page,
       pageSize,
+      themeMedia: true,
+      ...(selectedKey ? { keys: [selectedKey] } : {}),
       query: context.req.query("query") ?? "",
     });
     return context.json({
@@ -1886,6 +1931,9 @@ export function createApp(options: CreateAppOptions = {}) {
       },
     });
   });
+  app.post("/admin/storefront-experiences/media", async (context) =>
+    context.json({ data: await uploadThemeMedia(context) }, 201),
+  );
   app.post(
     "/admin/storefront-experiences/drafts",
     async (context, next) => {
@@ -1947,8 +1995,9 @@ export function createApp(options: CreateAppOptions = {}) {
     await requirePermission(context, "themes.read", { type: "storefront_editor" });
     await requirePermission(context, "themes.preview", { type: "storefront_editor" });
     await requirePermission(context, "settings.read", { type: "storefront_editor" });
-    const input = await parseJson(context, z.object({ catalogReleaseId: z.string().min(1).max(100) }).strict());
-    await requireCatalogReleaseRead(context, input.catalogReleaseId);
+    const input = await parseJson(context, z.object({ catalogReleaseId: z.string().min(1).max(100).optional() }).strict());
+    if (input.catalogReleaseId) await requireCatalogReleaseRead(context, input.catalogReleaseId);
+    else await requirePermission(context, "catalog.read", { type: "storefront_editor" });
     context.header("Cache-Control", "private, no-store");
     return context.json({ data: await createEditorSession(context, context.req.param("id"), input.catalogReleaseId) }, 201);
   });
@@ -1957,8 +2006,13 @@ export function createApp(options: CreateAppOptions = {}) {
     await requirePermission(context, "themes.preview", { type: "storefront_editor" });
     await requirePermission(context, "settings.read", { type: "storefront_editor" });
     const session = await editorSessionRecord(context, context.req.param("id"));
-    await requireCatalogReleaseRead(context, session.catalog_release_id);
     context.header("Cache-Control", "private, no-store");
+    if (session.catalog_release_id === null) {
+      await requirePermission(context, "catalog.read", { type: "storefront_editor" });
+      if (context.req.query("check") === "1") return context.json({ data: { expiresAt: session.expires_at } });
+    } else {
+      await requireCatalogReleaseRead(context, session.catalog_release_id);
+    }
     return context.json({ data: await editorSessionContext(context, session) });
   });
   app.get("/admin/storefront-experiences/drafts/:id/operator-run", async (context) => {
@@ -1983,11 +2037,12 @@ export function createApp(options: CreateAppOptions = {}) {
       await requireCatalogReleaseRead(context, input.catalogReleaseId);
     }
     return context.json({
-      data: await getLatestDeployedStorefrontExperiencePreview(
+      data: await getLatestStorefrontExperiencePreview(
         context.env.DB,
         draftId,
         input.draftVersion,
         input.catalogReleaseId,
+        input.includeProgress === "1",
       ),
       meta: { requestId: context.get("requestId") },
     });

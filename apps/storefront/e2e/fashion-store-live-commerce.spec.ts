@@ -634,6 +634,56 @@ test("live non-Home and platform routes share Experience presentation around aut
   await expect(page.getByText(/We process contact, delivery, order/)).toBeVisible();
 });
 
+test("a mobile collection filters a single sellable variant and recovers when inventory is unavailable", async ({ page, browser, baseURL }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  let requests = 0;
+  const path = "/collections/travel-essentials";
+  const cards = page.locator("[data-fashion-store-product-card]");
+  await page.route("**/catalog/products/availability", async (route) => {
+    const { productIds, currency } = route.request().postDataJSON();
+    expect(currency).toBe("USD");
+    expect(productIds).toHaveLength(5);
+    requests++;
+    if (requests === 1) return route.fulfill({ status: 503, json: { error: {} } });
+    return route.fulfill({ json: { data: { variants: [
+      { productId: productIds[0], variantId: "a", amount: 5000, options: { color: "Blue", size: "XL" } },
+      { productId: productIds[0], variantId: "b", amount: 6000, options: { color: "Red", size: "M" } },
+      { productId: productIds[1], variantId: "c", amount: 2000, options: { color: "Blue", size: "M" } },
+    ] } } });
+  });
+  await page.goto(path, { waitUntil: "networkidle" });
+  await expect(cards).toHaveCount(5);
+  expect(requests).toBe(0);
+  await page.getByRole("combobox", { name: "Color", exact: true }).selectOption("Blue");
+  await expect(page.getByText(/Showing the full collection/)).toBeVisible();
+  await expect(cards).toHaveCount(5);
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(cards).toHaveCount(2);
+  await page.getByRole("combobox", { name: "Sort by", exact: true }).selectOption("price-asc");
+  await expect(cards.first()).toContainText("$20.00");
+  await page.getByRole("combobox", { name: "Size", exact: true }).selectOption("M");
+  await expect(cards).toHaveCount(1);
+  await expect(cards.first()).toContainText("Textured sweater");
+  await page.getByRole("combobox", { name: "Size", exact: true }).selectOption("S");
+  await expect(page.getByText("No products match your selection.")).toBeVisible();
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await expect(cards).toHaveCount(5);
+  expect(requests).toBe(2);
+
+  const staticContext = await browser.newContext({ javaScriptEnabled: false, baseURL });
+  try {
+    const staticPage = await staticContext.newPage();
+    await staticPage.goto(path, { waitUntil: "domcontentloaded" });
+    await expect(staticPage.locator("[data-fashion-store-product-card]")).toHaveCount(5);
+    await expect(staticPage.getByRole("link", { name: "Textured sweater", exact: true })).toHaveAttribute(
+      "href", "/products/textured-sweater-01",
+    );
+    await expect(staticPage.getByRole("combobox", { name: "Color", exact: true })).toHaveCount(0);
+  } finally {
+    await staticContext.close();
+  }
+});
+
 test("live Collection landing, collection detail, and Shop share the accepted catalog presentation", async ({
   page,
 }) => {
@@ -765,7 +815,8 @@ test("live browse-to-order journey converges on an authoritative paid return", a
   await page.getByLabel("Last name *").fill("Buyer");
   await page.getByLabel("Street address *").fill(shippingAddress.line1);
   await page.getByLabel("Town / City *").fill(shippingAddress.city);
-  await page.getByLabel("State *").selectOption(shippingAddress.region);
+  await page.getByLabel("Country *", { exact: true }).selectOption("US");
+  await page.getByLabel("State *").fill(shippingAddress.region);
   await page.getByLabel("ZIP *").fill(shippingAddress.postalCode);
   await page.getByLabel("Phone (optional)").fill("");
   await page.getByLabel("Email address *").fill("ada@example.test");
@@ -856,7 +907,7 @@ test("live Product requires a valid grouped option combination and stays truthfu
     .getByRole("link", { name: "Textured sweater", exact: true })
     .click();
   await expect(page).toHaveURL(/\/products\/textured-sweater-01$/);
-  await expect(page.locator(".product-info h4")).toHaveText("Textured sweater");
+  await expect(page.locator(".product-info h1")).toHaveText("Textured sweater");
   await expect(page.getByRole("group", { name: "Color" })).toBeVisible();
   await expect(page.getByRole("radio", { name: "Blue" })).toBeChecked();
   await expect(page.locator("[data-live-product-price]")).toContainText("$189.00");
@@ -869,7 +920,7 @@ test("live Product requires a valid grouped option combination and stays truthfu
 
   await page.goBack();
   await expect(page).toHaveURL(/\/products\/relaxed-corduroy-shirt$/);
-  await expect(page.locator(".product-info h4")).toHaveText("Relaxed corduroy shirt");
+  await expect(page.locator(".product-info h1")).toHaveText("Relaxed corduroy shirt");
   await expect(page.getByRole("group", { name: "Color" })).toBeVisible();
   await expect(page.getByRole("group", { name: "Size" })).toBeVisible();
   await expect(page.getByLabel("Quantity", { exact: true })).toHaveValue("1");
@@ -1545,7 +1596,7 @@ test("live checkout waits for a complete address, then applies one optionless sh
   await page.goto("/checkout", { waitUntil: "networkidle" });
   await page.locator("[data-fashion-store-checkout][data-runtime-status='ready']").waitFor();
   const shipping = page.getByRole("radio", { name: "Tracked delivery" });
-  await expect(shipping).not.toBeChecked();
+  await expect(shipping).toHaveCount(0);
   await page.waitForTimeout(450);
   expect(shippingRequests).toEqual([]);
 
@@ -1553,7 +1604,8 @@ test("live checkout waits for a complete address, then applies one optionless sh
   await page.getByLabel("Last name *").fill("Buyer");
   await page.getByLabel("Street address *").fill(shippingAddress.line1);
   await page.getByLabel("Town / City *").fill(shippingAddress.city);
-  await page.getByLabel("State *").selectOption(shippingAddress.region);
+  await page.getByLabel("Country *", { exact: true }).selectOption("US");
+  await page.getByLabel("State *").fill(shippingAddress.region);
   await page.getByLabel("ZIP *").fill(shippingAddress.postalCode);
 
   await expect.poll(() => shippingRequests).toHaveLength(1);
@@ -1562,6 +1614,149 @@ test("live checkout waits for a complete address, then applies one optionless sh
   });
   await expect(shipping).toBeChecked();
   await expect(page.locator(".your-order-box")).toContainText("$77.00");
+});
+
+test("a delivery estimate carries only the buyer's destination into checkout", async ({ page }) => {
+  const estimates: unknown[] = [];
+  const committedAddresses: unknown[] = [];
+  const currentCart = cart();
+  await installLiveCommerce(page, async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/cart/shipping/estimate") {
+      estimates.push(route.request().postDataJSON());
+      return route.fulfill({ json: { data: { shippingMethods: currentCart.shippingMethods } } });
+    }
+    if (path === "/api/cart/shipping") {
+      committedAddresses.push(route.request().postDataJSON());
+      return route.fulfill({ status: 422, json: { error: { message: "Delivery to Canada was disabled." } } });
+    }
+    if (path === "/api/cart") return route.fulfill({ json: { data: currentCart } });
+    if (path === "/api/platform/config") {
+      return route.fulfill({ json: { data: { turnstile: { required: false, siteKey: null } } } });
+    }
+    return route.abort();
+  });
+  await page.goto("/cart");
+  await page.getByRole("button", { name: "Calculate shipping" }).click();
+  await page.getByRole("combobox", { name: "Country" }).selectOption("US");
+  await page.getByRole("textbox", { name: "Town/City" }).fill("Austin");
+  await page.getByRole("textbox", { name: "Postal code" }).fill("78701");
+  await page.getByRole("button", { name: "Estimate shipping" }).click();
+  await expect(page.getByText("Estimated shipping", { exact: true })).toBeVisible();
+  expect(estimates).toEqual([{ city: "Austin", countryCode: "US", postalCode: "78701" }]);
+  expect(committedAddresses).toEqual([]);
+
+  await page.getByRole("link", { name: "Proceed to checkout" }).click();
+  await expect(page.locator("#fashion-city")).toHaveValue("Austin");
+  await expect(page.locator("#fashion-first-name")).toHaveValue("");
+  await expect(page.locator("#fashion-address")).toHaveValue("");
+  await page.locator("#fashion-state").fill("Oregon");
+  await page.locator("#fashion-country").selectOption("CA");
+  await expect(page.getByLabel("Province *")).toHaveValue("");
+  await page.getByLabel("Province *").fill("Ontario");
+  await page.locator("#fashion-first-name").fill("Ada");
+  await page.locator("#fashion-last-name").fill("Buyer");
+  await page.locator("#fashion-address").fill("100 Test Street");
+  await page.locator("#fashion-city").fill("Toronto");
+  await page.locator("#fashion-postal").fill("M5V 2T6");
+  await expect(page.getByRole("alert")).toContainText("Delivery to Canada was disabled.");
+  await expect(page.getByRole("button", { name: "Place order" })).toBeDisabled();
+  expect(committedAddresses.at(-1)).toMatchObject({
+    shippingAddress: { name: "Ada Buyer", line1: "100 Test Street", countryCode: "CA", region: "Ontario" },
+  });
+});
+
+test("a cart with a retired delivery destination can change its address before paying", async ({ page }) => {
+  const blocked = { code: "destination_changed", key: "destination_changed", message: "Change your delivery address.", requiresAcknowledgement: false };
+  const price = { code: "price_changed", key: "price_changed:current", variantId, message: "Review the current price.", requiresAcknowledgement: true };
+  let hasPriceChange = true;
+  let saved = shippingAddress;
+  let recovered = false;
+  let holdAddress = false;
+  let resumeAddress!: () => void;
+  const addressGate = new Promise<void>((resolve) => { resumeAddress = resolve; });
+  await installLiveCommerce(page, async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/cart") {
+      if (holdAddress) await addressGate;
+      const current = cart({ address: saved, selectedShippingMethodId: recovered ? shippingMethodId : null });
+      return route.fulfill({ json: { data: {
+        ...current, canCheckout: recovered, adjustments: recovered ? [] : hasPriceChange ? [blocked, price] : [blocked],
+      } } });
+    }
+    if (path === "/api/platform/config") {
+      return route.fulfill({ json: { data: { turnstile: { required: false, siteKey: null } } } });
+    }
+    if (path === "/api/cart/shipping") {
+      const { shippingAddress: address } = route.request().postDataJSON();
+      if (address.countryCode !== "CA" || address.region !== "Ontario") {
+        return route.fulfill({ status: 422, json: { error: { message: "Select a supported delivery address." } } });
+      }
+      saved = address;
+      recovered = true;
+      return route.fulfill({ json: { data: cart({ address, selectedShippingMethodId: shippingMethodId }) } });
+    }
+    return route.abort();
+  });
+  await page.goto("/cart");
+  const change = page.getByRole("link", { name: "Change delivery address" });
+  await expect(page.getByRole("button", { name: "Accept new price" })).toBeVisible();
+  await expect(change).toHaveCount(0);
+  hasPriceChange = false;
+  await page.reload();
+  await expect(page.getByRole("link", { name: "Proceed to checkout" })).toHaveCount(0);
+  await expect(change).toBeVisible();
+  holdAddress = true;
+  await change.click();
+  await expect(page).toHaveURL(/\/checkout\/?$/);
+  const country = page.locator("#fashion-country");
+  await expect(country).toBeDisabled();
+  resumeAddress();
+  await country.selectOption("CA");
+  await page.locator("#fashion-city").fill("Toronto");
+  await page.locator("#fashion-postal").fill("M5V 2T6");
+  await page.getByLabel("Province *").fill("Ontario");
+  await expect(page.getByRole("radio", { name: "Tracked delivery" })).toBeChecked();
+  await page.goto("/cart");
+  await expect(page.getByRole("link", { name: "Proceed to checkout" })).toBeVisible();
+});
+
+test("estimating another destination preserves the saved checkout address and method", async ({ page }) => {
+  const currentCart = cart({ address: shippingAddress, selectedShippingMethodId: shippingMethodId });
+  const quotes: unknown[] = [];
+  await installLiveCommerce(page, async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/cart") return route.fulfill({ json: { data: currentCart } });
+    if (path === "/api/platform/config") {
+      return route.fulfill({ json: { data: { turnstile: { required: false, siteKey: null } } } });
+    }
+    if (path === "/api/cart/shipping/estimate") {
+      return route.fulfill({ json: { data: { shippingMethods: currentCart.shippingMethods } } });
+    }
+    if (path === "/api/cart/shipping") {
+      quotes.push(route.request().postDataJSON());
+      return route.fulfill({ json: { data: currentCart } });
+    }
+    return route.abort();
+  });
+  await page.goto("/cart");
+  await page.getByRole("button", { name: "Calculate shipping" }).click();
+  await page.getByRole("combobox", { name: "Country" }).selectOption("CA");
+  await page.getByRole("textbox", { name: "Town/City" }).fill("Toronto");
+  await page.getByRole("textbox", { name: "Postal code" }).fill("M5V 2T6");
+  await page.getByRole("button", { name: "Estimate shipping" }).click();
+  await expect(page.getByText("Estimated shipping", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Proceed to checkout" }).click();
+  await expect(page.locator("#fashion-first-name")).toHaveValue("Ada");
+  await expect(page.locator("#fashion-address")).toHaveValue(shippingAddress.line1);
+  await expect(page.locator("#fashion-city")).toHaveValue("Austin");
+  await expect(page.getByRole("radio", { name: "Tracked delivery" })).toBeChecked();
+  expect(quotes).toEqual([expect.objectContaining({ shippingMethodId })]);
+  await page.locator('label:has(#fashion-alternate-shipping)').click();
+  const alternate = page.locator("fieldset.address-fields");
+  await alternate.getByLabel("Country").selectOption("CA");
+  await alternate.getByLabel("Province").fill("Ontario");
+  await expect(alternate.getByLabel("Country").locator("option")).toHaveText(["Select a country", "United States", "Canada"]);
 });
 
 test("live MiniCart stays mounted and reflects cart-page mutations in both directions", async ({

@@ -17,11 +17,17 @@ import {
   type ThemeCompositionDescriptor,
 } from "@shoppp/contracts";
 
+import type { ReleasedCartProduct } from "./cart-state";
 import type { ThemeCompositionAdapter } from "./composition";
+import {
+  fashionStoreCollectionSectionTypes,
+  fashionStoreSectionReadsBinding,
+} from "../themes/fashion-store/successor/composition";
+import { campaignReference } from "../themes/fashion-store/contracts/block-destinations";
 import { legacyFashionStoreReleasedNavigation } from "../themes/fashion-store/contracts/navigation-characterization";
 import { resolveFashionStoreReader } from "../themes/fashion-store/package-registry";
 import { normalizeThemeRoutePath, type ResolvedThemeRouteContract } from "./routes";
-import { formatCommerceMoney } from "./runtime-commerce";
+import { collectionOptionValue, formatCommerceMoney } from "./runtime-commerce";
 import {
   platformRoutePresentationViewModelSchema,
   presentationShellViewModelSchema,
@@ -40,7 +46,29 @@ export type CompositionExperience = Pick<ExperienceSnapshot, "bindings" | "conta
 type CatalogProduct = StorefrontCatalogRelease["products"][number];
 type CatalogCollection = StorefrontCatalogRelease["collections"][number];
 
-function relatedCollectionForProduct(
+export function releasedCartProducts(release: StorefrontCatalogRelease) {
+  const products = new Map<string, ReleasedCartProduct>();
+  const routes = new Set(release.routes);
+  for (const product of release.products) {
+    const href = `/products/${product.slug}`;
+    if (product.status !== "published" || !routes.has(href)) continue;
+    for (const variant of product.variants) {
+      if (variant.status !== "active") continue;
+      const color = variant.optionValues.color;
+      const mediaIds = color ? product.presentation?.colorMediaIds?.[color] ?? [] : [];
+      const media = mediaIds.map((id) => product.media.find((image) => image.id === id)).find(Boolean)
+        ?? product.media.find((image) => !product.presentation?.detailMediaId || image.id !== product.presentation.detailMediaId)
+        ?? product.media[0];
+      const options = Object.entries(variant.optionValues)
+        .map(([key, value]) => `${key.charAt(0).toUpperCase() + key.slice(1)}: ${value}`)
+        .join(" · ");
+      products.set(variant.id, { href, ...(media ? { image: media.src } : {}), options });
+    }
+  }
+  return products;
+}
+
+export function relatedCollectionForProduct(
   release: StorefrontCatalogRelease,
   product: CatalogProduct,
   collectionId?: string,
@@ -186,7 +214,7 @@ function referenceDiagnostic(
   return undefined;
 }
 
-function productViewModel(
+export function productViewModel(
   release: StorefrontCatalogRelease,
   productsById: ReadonlyMap<string, CatalogProduct>,
   product: CatalogProduct,
@@ -204,10 +232,13 @@ function productViewModel(
     .map(stripCatalogMediaId);
   const colorMedia = presentation?.colorMediaIds
     ? Object.fromEntries(
-        Object.entries(presentation.colorMediaIds).map(([color, ids]) => [
-          color,
-          ids.map((id) => product.media.find((media) => media.id === id)!).map(stripCatalogMediaId),
-        ]),
+        Object.entries(presentation.colorMediaIds).flatMap(([color, ids]) => {
+          const media = ids.flatMap((id) => {
+            const item = product.media.find((entry) => entry.id === id);
+            return item ? [stripCatalogMediaId(item)] : [];
+          });
+          return media.length ? [[color, media]] : [];
+        }),
       )
     : undefined;
   const selectedVariantId =
@@ -420,12 +451,13 @@ export function composeProductPageModel(input: {
   return model;
 }
 
-function collectionViewModel(
+export function collectionViewModel(
   collection: CatalogCollection,
   productsById: ReadonlyMap<string, CatalogProduct>,
   defaultCurrency: string,
   locale: string,
   settings: Readonly<Record<string, unknown>>,
+  cardLimit?: number,
 ): PresentationViewModel {
   const resource = presentationCollectionSchema.parse({
     id: collection.id,
@@ -434,6 +466,24 @@ function collectionViewModel(
     productIds: collection.productIds,
     slug: collection.slug,
   });
+  const products: PresentationProductCard[] = [];
+  const colors = new Set<string>();
+  const sizes = new Set<string>();
+  for (const id of collection.productIds) {
+    if (products.length === cardLimit) break;
+    const product = productsById.get(id);
+    if (!product) continue;
+    const [card] = productCardViewModel(product, defaultCurrency, locale, "default");
+    if (!card) continue;
+    products.push(card);
+    for (const variant of product.variants) {
+      if (variant.status !== "active") continue;
+      const color = collectionOptionValue(variant.optionValues, "color");
+      const size = collectionOptionValue(variant.optionValues, "size");
+      if (color) colors.add(color);
+      if (size) sizes.add(size);
+    }
+  }
   return presentationViewModelSchema.parse({
     collections: [
       {
@@ -450,10 +500,8 @@ function collectionViewModel(
     description: optionalTextSetting(settings, "intro-copy"),
     heading: requiredTextSetting(settings, "intro-title", collection.name),
     kind: "collection-grid",
-    products: collection.productIds.flatMap((productId) => {
-      const product = productsById.get(productId);
-      return product ? productCardViewModel(product, defaultCurrency, locale, "default") : [];
-    }),
+    optionValues: { color: [...colors], size: [...sizes] },
+    products,
     resource,
     state: "populated",
   });
@@ -465,9 +513,7 @@ function productCardViewModel(
   locale: string,
   visualVariant: PresentationProductCard["visualVariant"],
 ): PresentationProductCard[] {
-  if (product.status !== "published" || product.presentation?.purchaseStatus === "unverified")
-    return [];
-  const pricedProduct = activeVariantsWithDefaultMoney(product, defaultCurrency);
+  const pricedProduct = publishedCardVariants(product, defaultCurrency);
   if (!pricedProduct) return [];
   const { variants } = pricedProduct;
   const money = variants[0]!.money;
@@ -513,6 +559,11 @@ function productCardViewModel(
 function stripCatalogMediaId(media: CatalogProduct["media"][number]) {
   const { id: _id, ...presentationMedia } = media;
   return presentationMedia;
+}
+
+function publishedCardVariants(product: CatalogProduct, currency: string) {
+  if (product.status !== "published" || product.presentation?.purchaseStatus === "unverified") return;
+  return activeVariantsWithDefaultMoney(product, currency);
 }
 
 function activeVariantsWithDefaultMoney(product: CatalogProduct, defaultCurrency: string) {
@@ -728,7 +779,7 @@ function exactClaimReader(
   return reader;
 }
 
-function shellViewModel(
+export function shellViewModel(
   adapter: ThemeCompositionAdapter | undefined,
   release: StorefrontCatalogRelease,
   settings: Readonly<Record<string, unknown>>,
@@ -754,10 +805,12 @@ function shellViewModel(
         width: identityLogo.media.width,
       }
     : undefined;
-  const logoPresentation = identityLogo?.media
+  const showLogo = settings["identity-logo-visible"] !== false;
+  const showMobileLogo = settings["identity-logo-mobile-visible"] !== false;
+  const logoPresentation = identityLogo?.media || !showLogo || !showMobileLogo
     ? {
-        assetId: identityLogo.assetId,
-        mobileVisible: settings["identity-logo-mobile-visible"] !== false,
+        assetId: identityLogo?.media ? identityLogo.assetId : undefined,
+        mobileVisible: showMobileLogo,
         placement:
           settings["identity-logo-placement"] === "start" ||
           settings["identity-logo-placement"] === "end"
@@ -768,7 +821,7 @@ function shellViewModel(
             ? settings["identity-logo-spacing"]
             : 0,
         variant: logoVariant,
-        visible: settings["identity-logo-visible"] !== false,
+        visible: showLogo,
         width:
           typeof settings["identity-logo-width"] === "number"
             ? settings["identity-logo-width"]
@@ -821,7 +874,67 @@ function shellViewModel(
   });
 }
 
-function homeViewModel(
+export function resolveBlockMedia(
+  section: PageTemplate["sections"][number],
+  media: ReadonlyMap<string, string>,
+  onMissing?: (settingId: string, key: string) => void,
+) {
+  const blockMedia: Record<string, string> = {};
+  for (const block of section.blocks) {
+    if (!block.visible) continue;
+    for (const [settingId, asset] of Object.entries(block.settings)) {
+      if (!asset || typeof asset !== "object" || !("kind" in asset) || asset.kind !== "catalog") continue;
+      const src = media.get(asset.key);
+      if (src) blockMedia[asset.key] = src;
+      else onMissing?.(settingId, asset.key);
+    }
+  }
+  return blockMedia;
+}
+
+export function homeResourceDestinations(release: StorefrontCatalogRelease) {
+  return [
+    ...release.collections
+      .filter(({ status }) => status === "published")
+      .map(({ id, slug }) => ({ href: `/collections/${slug}`, id, kind: "collection" as const })),
+    ...(release.schemaVersion === 3
+      ? release.content
+          .filter(({ kind }) => kind === "article")
+          .map(({ id, route }) => ({ href: route, id, kind: "article" as const }))
+      : []),
+  ];
+}
+
+export function heroDestinations(
+  release: StorefrontCatalogRelease,
+  section: PageTemplate["sections"][number],
+  products: ReadonlyMap<string, CatalogProduct>,
+  collections: ReadonlyMap<string, CatalogCollection>,
+) {
+  const routes = new Set(release.routes);
+  return section.blocks.flatMap((block) => {
+    const target = campaignReference(block);
+    if (!target) return [];
+    const product = target.kind === "product" ? products.get(target.id) : undefined;
+    const collection = target.kind === "collection" ? collections.get(target.id) : undefined;
+    const item = product ?? collection;
+    if (!item || item.status !== "published") return [];
+    const href = `/${target.kind === "product" ? "products" : "collections"}/${item.slug}`;
+    if (!routes.has(href)) return [];
+    const currency = release.site.defaultCurrency;
+    let minimum: number | undefined;
+    for (const id of collection?.productIds ?? [target.id]) {
+      const member = products.get(id);
+      if (!member) continue;
+      for (const { money } of publishedCardVariants(member, currency)?.variants ?? []) {
+        if (minimum === undefined || money.amount < minimum) minimum = money.amount;
+      }
+    }
+    return [{ ...target, href, startingPrice: minimum === undefined ? undefined : formatCommerceMoney(minimum, currency) }];
+  });
+}
+
+export function homeViewModel(
   adapter: ThemeCompositionAdapter,
   release: StorefrontCatalogRelease,
   collection: CatalogCollection,
@@ -870,16 +983,7 @@ function homeViewModel(
     merchandisingTitle: requiredTextSetting(settings, "merchandising-title", "Best sellers"),
     merchandisingVisible: settings["merchandising-visible"] !== false,
     products,
-    resourceDestinations: [
-      ...release.collections
-        .filter(({ status }) => status === "published")
-        .map(({ id, slug }) => ({ href: `/collections/${slug}`, id, kind: "collection" as const })),
-      ...(release.schemaVersion === 3
-        ? release.content
-            .filter(({ kind }) => kind === "article")
-            .map(({ id, route }) => ({ href: route, id, kind: "article" as const }))
-        : []),
-    ],
+    resourceDestinations: homeResourceDestinations(release),
     sections: [
       { kind: "hero" },
       { kind: "services" },
@@ -897,7 +1001,7 @@ function homeViewModel(
   }) as Extract<PresentationViewModel, { kind: "home" }>;
 }
 
-function transactionViewModel(
+export function transactionViewModel(
   adapter: ThemeCompositionAdapter | undefined,
   pageType: "cart" | "checkout",
   settings: Readonly<Record<string, unknown>>,
@@ -909,8 +1013,16 @@ function transactionViewModel(
     pageType === "cart" ? "Need help with your cart?" : "Secure checkout",
   );
   const policyLink = editorLink(adapter, release, settings["policy-link"]);
+  const methods = release.schemaVersion === 3 ? release.commerce?.shippingMethods ?? [] : [];
+  const countryCodes = methods
+    .filter((method) => method.currency === release.site.defaultCurrency)
+    .flatMap((method) => method.countryCodes)
+    .filter((code) => /^[A-Z]{2}$/.test(code));
+  const names = new Intl.DisplayNames(["en"], { type: "region" });
+  const shippingCountries = [...new Set(countryCodes)].map((code) => ({ code, label: names.of(code) ?? code }));
   if (pageType === "cart") {
     return presentationViewModelSchema.parse({
+      shippingCountries,
       checkoutAction: {
         id: "start-checkout",
         intent: "checkout.start-preview",
@@ -934,6 +1046,7 @@ function transactionViewModel(
     heading: "Checkout",
     helpCopy,
     kind: "checkout",
+    shippingCountries,
     state: "populated",
     steps: ["Address", "Delivery", "Payment"],
     summaryLines: ["Your current cart will be verified before payment."],
@@ -1095,7 +1208,7 @@ function releasedContentViewModel(
   });
 }
 
-function contentViewModel(
+export function contentViewModel(
   adapter: ThemeCompositionAdapter | undefined,
   path: string,
   settings: Readonly<Record<string, unknown>>,
@@ -1237,10 +1350,15 @@ function composeDeclaredSections(input: {
   release: StorefrontCatalogRelease;
   template: PageTemplate;
   canonicalClaims: boolean;
+  visualFashionStore: boolean;
 }): Pick<ComposedExperienceRoute, "diagnostics" | "shell" | "viewModels"> {
   const diagnostics: CompositionDiagnostic[] = [];
   const viewModels: Record<string, PresentationViewModel> = {};
   const visibleSections = input.template.sections.filter(({ visible }) => visible);
+  const mediaByKey = new Map(
+    (input.release.schemaVersion === 3 ? input.release.themeMedia : [])?.map(({ key, src }) => [key, src]),
+  );
+  const destinations = input.visualFashionStore ? homeResourceDestinations(input.release) : [];
   const shellContract = input.descriptor.rendererShell;
   const shellSection = shellContract
     ? visibleSections.find(({ type }) => type === shellContract.sourceSectionType)
@@ -1260,6 +1378,7 @@ function composeDeclaredSections(input: {
       });
       continue;
     }
+    const visualHome = input.visualFashionStore && contract.live.resolver === "home-sections";
     const bindingSource =
       contract.live.resolver === "home-sections" && shellSection && !input.template.shell ? shellSection : section;
     const bindings = input.bindingsByInstance.get(bindingSource?.id ?? section.id) ?? [];
@@ -1282,6 +1401,7 @@ function composeDeclaredSections(input: {
       invalid = true;
     }
     for (const slot of contract.bindings) {
+      if (visualHome && !fashionStoreSectionReadsBinding(section, slot.settingId)) continue;
       const matches = bindings.filter(({ settingId }) => slot.settingId === settingId);
       if (matches.length === 0 && slot.cardinality === "required") {
         diagnostics.push({
@@ -1392,37 +1512,57 @@ function composeDeclaredSections(input: {
         input.contact,
         input.canonicalClaims,
       );
-    } else if (contract.live.resolver === "home-sections" && firstCollection && input.adapter) {
-      const featuredProduct = firstProduct
-        ? input.productsById.get(firstProduct.reference.id)
-        : undefined;
-      if (input.template.shell) composedHome = undefined;
-      composedHome ??= homeViewModel(
-        input.adapter,
-        input.release,
-        input.collectionsById.get(firstCollection.reference.id)!,
-        input.productsById,
-        input.release.site.defaultCurrency,
-        input.locale,
-        bindingSource?.settings ?? section.settings,
-        featuredProduct,
-        input.contact,
-        input.canonicalClaims,
-      );
-      viewModel = {
-        data: {
-          home: composedHome,
-          ...(input.adapter.home?.sectionData?.({
+    } else if (contract.live.resolver === "home-sections" && input.adapter) {
+      const blockMedia = resolveBlockMedia(section, mediaByKey, (settingId, key) => {
+        diagnostics.push({
+          code: "catalog-reference-missing",
+          message: `Theme image ${key} is missing from the selected catalog.`,
+          pageId: input.pageId,
+          path: input.path,
+          sectionId: section.id,
+          settingId,
+        });
+      });
+      if (visualHome && !fashionStoreCollectionSectionTypes.has(section.type)) {
+        viewModel = {
+          kind: "theme-section",
+          state: "populated",
+          data: { presentation: section.settings, resourceDestinations: section.type === "fashion-store.hero"
+            ? heroDestinations(input.release, section, input.productsById, input.collectionsById) : destinations, blockMedia },
+        };
+      } else if (firstCollection) {
+        const featuredProduct = firstProduct
+          ? input.productsById.get(firstProduct.reference.id)
+          : undefined;
+        if (input.template.shell) composedHome = undefined;
+        composedHome ??= homeViewModel(
+          input.adapter,
+          input.release,
+          input.collectionsById.get(firstCollection.reference.id)!,
+          input.productsById,
+          input.release.site.defaultCurrency,
+          input.locale,
+          bindingSource.settings,
+          featuredProduct,
+          input.contact,
+          input.canonicalClaims,
+        );
+        viewModel = {
+          data: {
+            blockMedia,
             home: composedHome,
+            ...(input.adapter.home?.sectionData?.({
+              home: composedHome,
+              sectionType: section.type,
+            }) ?? {}),
+            mode: "live",
+            presentation: section.settings,
             sectionType: section.type,
-          }) ?? {}),
-          mode: "live",
-          presentation: section.settings,
-          sectionType: section.type,
-        },
-        kind: "theme-section",
-        state: "populated",
-      };
+          },
+          kind: "theme-section",
+          state: "populated",
+        };
+      }
     } else if (
       contract.live.resolver === "transaction" &&
       (input.template.pageType === "cart" || input.template.pageType === "checkout")
@@ -1588,6 +1728,8 @@ export function composeEditorExperienceRoute(
       release,
       template,
       canonicalClaims,
+      visualFashionStore:
+        experience.themeId === "fashion-store" && [4, 5].includes(experience.configurationSchemaVersion),
     });
     return {
       diagnostics: declared.diagnostics,

@@ -369,7 +369,7 @@ describe("Fashion Store product detail", () => {
   test("keeps a meaningful product heading in prerendered preview HTML", async () => {
     const source = await productPageSource;
 
-    expect(source).toContain('<h1 class="visually-hidden">{{ presentation.name }}</h1>');
+    expect(source).toMatch(/<h1\b[^>]+>\{\{ presentation\.name \}\}<\/h1>/);
     expect(source).toContain("useFashionStoreProductActionPort");
     expect(source).toContain("resetProductState");
     expect(source).toContain("previousIdentity");

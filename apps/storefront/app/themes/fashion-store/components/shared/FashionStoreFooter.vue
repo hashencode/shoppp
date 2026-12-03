@@ -79,6 +79,7 @@ function routeHref(path: string): string | undefined {
             href="/"
             data-fashion-store-route
             class="footer-logo"
+            :class="{ 'd-none d-lg-inline-flex': configuration?.logoPresentation?.mobileVisible === false }"
             :data-logo-asset-id="configuration?.logoPresentation?.assetId"
             :data-logo-variant="configuration?.logoPresentation?.variant"
             :aria-label="`${configuredBrandName} home`"
@@ -89,17 +90,20 @@ function routeHref(path: string): string | undefined {
                 : undefined,
             }"
           >
-            <img
-              :alt="configuration?.logo?.alt ?? ''"
-              class="default-logo"
-              :src="configuredLogo() ?? fallbackLogo()"
-              :style="
-                configuration?.logoPresentation
-                  ? { width: `${configuration.logoPresentation.width}px` }
-                  : undefined
-              "
-              v-bind:data-at2x="configuredLogo() ?? fallbackLogoAt2x()"
-            />
+            <span v-if="liveMode && !configuredLogo()" class="fashion-store-brand-name">{{ configuredBrandName }}</span>
+            <template v-else>
+              <img
+                :alt="configuration?.logo?.alt ?? ''"
+                class="default-logo"
+                :src="configuredLogo() ?? fallbackLogo()"
+                :style="
+                  configuration?.logoPresentation
+                    ? { width: `${configuration.logoPresentation.width}px` }
+                    : undefined
+                "
+                v-bind:data-at2x="configuredLogo() ?? fallbackLogoAt2x()"
+              />
+            </template>
           </a>
         </div>
         <FashionStoreLegacyFooterNavigation
@@ -391,6 +395,12 @@ function routeHref(path: string): string | undefined {
 </template>
 
 <style scoped>
+.fashion-store-brand-name {
+  color: #fff;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+}
 :where(.fashion-store-footer-canonical) .container {
   padding-right: 15px;
   padding-left: 15px;

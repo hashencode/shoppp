@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { liveCommerceModeKey } from "../../../../theme-engine/runtime-commerce";
 import type { ThemeAssetResolver } from "../../../../theme-engine/assets";
 import type { ProductPageModel } from "../../../../theme-engine/view-models";
 import {
@@ -26,6 +27,7 @@ const properties = defineProps<{
 }>();
 const presentation = computed(() => normalizeFashionStoreProductPresentation(properties.viewModel));
 const actionPort = useFashionStoreProductActionPort(presentation);
+const storeProduct = inject(liveCommerceModeKey, false) || actionPort.authoritative;
 const runtimeProduct = ref<FashionStoreProductRuntimeState | null>(null);
 const runtimeState = ref<{ kind: "checking" | "error" | "ready"; message: string }>({
   kind: actionPort.authoritative ? "checking" : "ready",
@@ -372,6 +374,12 @@ function showGallery(index: number): void {
   productGallery.value?.select(galleryIndex.value);
 }
 
+async function showSpecifications() {
+  activeTab.value = "information";
+  await nextTick();
+  document.getElementById("product-tab-information")?.focus();
+}
+
 function handleTabKey(event: KeyboardEvent, index: number): void {
   if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
   event.preventDefault();
@@ -406,6 +414,7 @@ watch(
     <main
       id="fashion-store-main"
       data-fashion-store-product
+      :class="{ 'released-product': storeProduct }"
       :data-cart-add-count="cartAddCount"
       :data-option-update-count="optionUpdateCount"
       :data-preview-intent-count="previewIntentCount"
@@ -477,11 +486,11 @@ watch(
                 <p>Shopping actions require JavaScript.</p>
                 <a href="/">Return to the storefront</a>
               </div>
-              <h1 class="visually-hidden">{{ presentation.name }}</h1>
+              <h1 :class="storeProduct ? 'fashion-product-heading alt-font text-dark-gray fw-500' : 'visually-hidden'">{{ presentation.name }}</h1>
               <span v-if="presentation.brand" class="fw-500 text-dark-gray d-block">{{
                 presentation.brand
               }}</span>
-              <h4 class="alt-font text-dark-gray fw-500 mb-5px" role="heading" aria-level="2">
+              <h4 v-if="!storeProduct" class="alt-font text-dark-gray fw-500 mb-5px" role="heading" aria-level="2">
                 {{ presentation.name }}
               </h4>
               <div class="d-block d-sm-flex align-items-center mb-15px fashion-product-rating-line">
@@ -596,6 +605,9 @@ watch(
                       </li>
                     </ul>
                   </div>
+                  <button v-if="storeProduct && group.name.toLowerCase() === 'size' && presentation.specifications.length"
+                    type="button" class="border-0 bg-transparent p-0 mb-15px fs-14 text-decoration-underline"
+                    @click="showSpecifications">View specifications</button>
                 </fieldset>
               </div>
 
@@ -638,7 +650,7 @@ watch(
                   </span>
                 </button>
                 <button
-                  v-if="presentation.controls.find(({ role }) => role === 'wishlist')"
+                  v-if="!storeProduct && presentation.controls.find(({ role }) => role === 'wishlist')"
                   type="button"
                   class="wishlist d-flex align-items-center justify-content-center border border-radius-5px border-color-extra-medium-gray order-2 order-sm-3"
                   :aria-label="presentation.controls.find(({ role }) => role === 'wishlist')!.label"
@@ -665,7 +677,7 @@ watch(
               >
                 {{ runtimeState.message }}
               </p>
-              <div class="row mb-20px fashion-product-secondary-actions">
+              <div v-if="!storeProduct" class="row mb-20px fashion-product-secondary-actions">
                 <div
                   v-for="control in presentation.controls.filter(({ role }) =>
                     ['question', 'share'].includes(role),
@@ -1374,3 +1386,34 @@ watch(
     </main>
   </FashionStoreShell>
 </template>
+
+<style scoped>
+.fashion-product-heading {
+  font-size: var(--h4-font-size, 2rem);
+  line-height: 1.2;
+  margin-bottom: 5px;
+}
+@media (max-width: 767px) {
+  .released-product .fashion-product-detail > .container > .row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .released-product .product-info {
+    display: contents;
+  }
+  .released-product .product-info > * {
+    order: 4;
+    margin-inline: 15px;
+  }
+  .released-product .product-info > .fashion-product-heading {
+    order: 1;
+    font-size: 26px;
+  }
+  .released-product .product-info > .product-price {
+    order: 2;
+  }
+  .released-product .fashion-product-gallery {
+    order: 3;
+  }
+}
+</style>

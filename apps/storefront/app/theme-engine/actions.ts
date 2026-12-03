@@ -99,6 +99,7 @@ export interface StorefrontCartShippingDispatch {
 }
 
 export type StorefrontActionDispatch =
+  | { kind: "cart.acknowledge"; key: string; context: string }
   | StorefrontCartAddDispatch
   | StorefrontCartRemoveDispatch
   | StorefrontCartShippingDispatch

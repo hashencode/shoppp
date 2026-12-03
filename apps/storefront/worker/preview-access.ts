@@ -393,6 +393,7 @@ const commerceRoutes = [
     pattern: /^\/catalog\/products\/by-id\/[A-Za-z0-9_-]{1,160}\/live$/,
     query: "currency",
   },
+  { methods: new Set(["POST"]), pattern: /^\/catalog\/products\/availability$/ },
   { methods: new Set(["GET", "POST"]), pattern: /^\/cart$/ },
   { methods: new Set(["POST"]), pattern: /^\/cart\/lines$/ },
   {
@@ -400,6 +401,7 @@ const commerceRoutes = [
     pattern: /^\/cart\/lines\/[A-Za-z0-9_-]{1,160}$/,
   },
   { methods: new Set(["POST"]), pattern: /^\/cart\/adjustments\/acknowledge$/ },
+  { methods: new Set(["POST"]), pattern: /^\/cart\/shipping\/estimate$/ },
   { methods: new Set(["PUT"]), pattern: /^\/cart\/shipping$/ },
   { methods: new Set(["POST"]), pattern: /^\/cart\/reservations$/ },
   { methods: new Set(["POST"]), pattern: /^\/checkout\/sessions$/ },

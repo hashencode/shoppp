@@ -29,7 +29,8 @@ import {
   storefrontCheckoutAdapterKey,
   type StorefrontCheckoutAdapter,
 } from "./theme-engine/checkout";
-import { storefrontCartStateKey } from "./theme-engine/cart-state";
+import { releasedCartProducts } from "./theme-engine/composer";
+import { releasedCartProductsKey, storefrontCartStateKey } from "./theme-engine/cart-state";
 import {
   coalesceRuntimeCommerceRevalidations,
   liveCommerceModeKey,
@@ -93,11 +94,13 @@ const presentationProvider = computed(() => {
   });
 });
 const {
+  acknowledge: acknowledgeCartPrice,
   add: addGuestCartLine,
   beginCheckout,
   cart: guestCart,
   error: guestCartError,
   ensure: ensureGuestCart,
+  estimate: estimateGuestShipping,
   notice: guestCartNotice,
   remove: removeGuestCartLine,
   shipping: quoteGuestCartShipping,
@@ -105,6 +108,7 @@ const {
 } = useGuestCart();
 const commerceApi = useCommerceApi();
 const runtimeCommercePort = coalesceRuntimeCommerceRevalidations({
+  availableVariants: commerceApi.getCatalogAvailability,
   async revalidateProduct(input) {
     const product = (await commerceApi.getLiveProductById(input.productId, input.currency)).data;
     if (product.id !== input.productId) {
@@ -119,6 +123,8 @@ if (activeExperienceProviderInput.mode === "live") {
   provide(runtimeCommercePortKey, runtimeCommercePort);
   provide(liveCommerceModeKey, true);
   provide(storefrontCartStateKey, readonly(guestCart));
+  const catalogRelease = activeExperienceProviderInput.release;
+  provide(releasedCartProductsKey, computed(() => releasedCartProducts(catalogRelease)));
   provide(checkoutReturnCartRefreshKey, async () => {
     await ensureGuestCart(defaultCurrency);
   });
@@ -135,12 +141,14 @@ const storefrontActionAdapter: StorefrontActionAdapter = async (dispatch) => {
       dispatch.currency,
     );
   }
+  if (dispatch.kind === "cart.acknowledge") return acknowledgeCartPrice([dispatch.key]);
   if (dispatch.kind === "cart.remove") return removeGuestCartLine(dispatch.variantId);
   if (dispatch.kind === "cart.shipping") return quoteGuestCartShipping(dispatch.input);
   return updateGuestCartLine(dispatch.variantId, dispatch.input);
 };
 const storefrontCheckoutAdapter: StorefrontCheckoutAdapter = {
   begin: beginCheckout,
+  estimate: estimateGuestShipping,
   complete(session) {
     storeOrderAccess({ attemptId: session.attemptId, token: session.orderAccessToken });
     window.location.assign(session.checkoutUrl);

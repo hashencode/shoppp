@@ -2,7 +2,7 @@ import type { ThemeOverride, ThemeOverrideOperation } from "@shoppp/contracts";
 
 import { fashionStoreHomeSections } from "./successor/composition";
 import { fashionStoreManifest } from "./successor/manifest";
-import { migrateFashionStoreVisualOverrides } from "./authoring/migration";
+import { migrateFashionStoreVisualOverrides, migrateFashionStoreCampaignOverrides } from "./authoring/migration";
 
 const SOURCE_CONFIGURATION_SCHEMA_VERSION = 1;
 const SOURCE_HOME_INSTANCE_IDS = ["fashion-store-home"] as const;
@@ -131,6 +131,7 @@ export function migrateFashionStorePresentationOnlyOverrides(
 }
 
 export const fashionStoreConfigurationMigrations = [
+  { fromConfigurationSchemaVersion: 4, toConfigurationSchemaVersion: 5, themeId: fashionStoreManifest.id, migrate: migrateFashionStoreCampaignOverrides },
   { fromConfigurationSchemaVersion: 3, toConfigurationSchemaVersion: 4, themeId: "fashion-store",
     migrate: migrateFashionStoreVisualOverrides,
   },

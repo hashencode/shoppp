@@ -5,7 +5,7 @@ import {
 } from "@shoppp/contracts";
 
 import historicalV1PackagePayload from "./historical/1.0.0/theme-package.json";
-import { fashionStoreEditorPackage } from "./authoring/package";
+import { fashionStoreEditorPackage, fashionStoreVisualV13Package } from "./authoring/package";
 import {
   fashionStoreManifest,
   fashionStoreThemeDescriptor,
@@ -58,6 +58,7 @@ export const fashionStorePackageRegistrations = deepFreeze([
   historicalV1Registration,
   legacyV11Registration,
   successorRegistration,
+  deepFreeze(themePackageRegistrationSchema.parse({ lifecycle: "successor", package: fashionStoreVisualV13Package })),
   deepFreeze(themePackageRegistrationSchema.parse({ lifecycle: "successor", package: fashionStoreEditorPackage })),
 ] as const);
 export const fashionStoreHistoricalPackages = deepFreeze([
@@ -73,6 +74,7 @@ export function fashionStoreFixtureBindingAliasesForPackage(
   const supportsSplitHomeFixtures = [
     legacyV11Registration.package.manifest,
     fashionStoreSuccessorPackage.manifest,
+    fashionStoreVisualV13Package.manifest,
     fashionStoreEditorPackage.manifest,
   ].some(
     (supported) =>
@@ -85,6 +87,7 @@ export function fashionStoreFixtureBindingAliasesForPackage(
 
 export const fashionStoreDirectMigrationBoundaries = deepFreeze(
   themePackageMigrationBoundarySchema.array().parse([
+    { themeId: "fashion-store", source: { themeVersion: "1.3.0", configurationSchemaVersion: 4 }, target: { themeVersion: "1.4.0", configurationSchemaVersion: 5 } },
     { themeId: "fashion-store", source: { themeVersion: "1.2.0", configurationSchemaVersion: 3 }, target: { themeVersion: "1.3.0", configurationSchemaVersion: 4 } },
     {
       source: {
@@ -116,6 +119,7 @@ export const fashionStoreDirectMigrationBoundaries = deepFreeze(
 );
 
 export const fashionStoreReaderCompatibilityMatrix = deepFreeze([
+  { experienceSchemaVersion: 5, packageVersion: "1.4.0", reader: "canonical" as const, releaseSchemaVersion: 3 },
   { experienceSchemaVersion: 4, packageVersion: "1.3.0", reader: "canonical" as const, releaseSchemaVersion: 3 },
   {
     experienceSchemaVersion: 1,
@@ -162,7 +166,7 @@ const exactBoundaryKey = (
   boundary: (typeof fashionStoreDirectMigrationBoundaries)[number],
 ): string =>
   `${boundary.themeId}@${boundary.source.themeVersion}/schema-${boundary.source.configurationSchemaVersion}`;
-const historicalKeys = [historicalV1Registration.package, legacyV11Registration.package, successorRegistration.package]
+const historicalKeys = [historicalV1Registration.package, legacyV11Registration.package, successorRegistration.package, fashionStoreVisualV13Package]
   .map(exactPackageKey)
   .sort();
 const mappedSourceKeys = fashionStoreDirectMigrationBoundaries.map(exactBoundaryKey).sort();

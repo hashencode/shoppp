@@ -1,11 +1,11 @@
-import type { ExperienceResourceBinding, ThemeOverride } from "@shoppp/contracts";
-import { fashionStoreEditorPackage } from "./package";
+import type { ExperienceResourceBinding, ThemeOverride, PageTemplate } from "@shoppp/contracts";
+import { fashionStoreVisualV13Package } from "./package";
 
 const sharedSetting = (id: string) => /^(header-|footer-|identity-logo-|announcement)/.test(id);
 export function migrateFashionStoreVisualOverrides(
   overrides: readonly ThemeOverride[],
 ): ThemeOverride[] {
-  const templates = fashionStoreEditorPackage.presets[0]!.templates;
+  const templates = fashionStoreVisualV13Package.presets[0]!.templates;
   const settings = structuredClone(templates[0]!.shell!.settings);
   let sharedChanged = false;
   for (const override of overrides)
@@ -53,7 +53,7 @@ export function migrateFashionStoreVisualBindings(
       ? bindings.filter(({ kind }) => kind !== "fixture")
       : [...bindings],
   );
-  const home = fashionStoreEditorPackage.presets[0]!.templates.find(
+  const home = fashionStoreVisualV13Package.presets[0]!.templates.find(
     ({ pageType }) => pageType === "home",
   )!;
   for (const source of bindings.filter(
@@ -77,4 +77,28 @@ export function migrateFashionStoreVisualBindings(
     }
   }
   return result;
+}
+
+
+export function migrateFashionStoreCampaignOverrides(overrides: readonly ThemeOverride[]): ThemeOverride[] {
+  type Block = PageTemplate["sections"][number]["blocks"][number];
+  const upgradeDestination = (value: Block["settings"][string]) =>
+    typeof value === "object" && value !== null && "kind" in value && value.kind === "collection"
+      ? { label: "Shop Now", target: { kind: "internal" as const, reference: value }, targetBehavior: "same-window" as const }
+      : value;
+  function upgradeBlock(block: Block) {
+    if (block.type === "fashion-store.hero-slide" && block.settings.destination)
+      block.settings.destination = upgradeDestination(block.settings.destination);
+  }
+  return overrides.map((source) => {
+    const override = structuredClone(source);
+    override.schemaVersion = 5;
+    for (const operation of override.operations) {
+      if (operation.kind === "set-setting" && operation.settingId === "destination")
+        operation.value = upgradeDestination(operation.value);
+      if (operation.kind === "add-block") upgradeBlock(operation.block);
+      if (operation.kind === "add-section") operation.section.blocks.forEach(upgradeBlock);
+    }
+    return override;
+  });
 }
