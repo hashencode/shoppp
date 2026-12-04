@@ -142,6 +142,8 @@ export const fashionStoreProductSinglePathContract = {
 
 export const fashionStoreProductRegionLedger = [
   {
+    adaptation:
+      "The breadcrumb fits one line and truncates the current name visually while retaining its full text and ancestor links.",
     allowedTreatments: ["populated"],
     dataOwner: "route shell and Catalog product name",
     geometryAnchors: [
@@ -164,6 +166,8 @@ export const fashionStoreProductRegionLedger = [
       "section:nth-of-type(1) > .container-fluid > .row.align-items-center > .col-12.breadcrumb",
   },
   {
+    adaptation:
+      "A single released image retains its selectable thumbnail. Only multi-image galleries loop and autoplay.",
     allowedTreatments: ["populated"],
     dataOwner: "Catalog media and product presentation",
     geometryAnchors: [
@@ -185,7 +189,7 @@ export const fashionStoreProductRegionLedger = [
   },
   {
     adaptation:
-      "Color values render only an operator-reviewed fixture swatch or a released Catalog swatch; a swatchless definition uses the historical text-option control.",
+      "Color values render only an operator-reviewed fixture swatch or a released Catalog swatch; a swatchless definition uses the historical text-option control. A group with one released value uses the same control with that value selected.",
     allowedTreatments: ["populated"],
     dataOwner: "Catalog identity, price, description, SKU, options, and variants",
     geometryAnchors: [

@@ -220,8 +220,7 @@ defineExpose({ restoreImageFocus, select });
 <template>
   <div class="row overflow-hidden position-relative">
     <div
-      class="col-12 position-relative order-lg-2 product-image"
-      :class="{ 'col-lg-10 ps-30px md-ps-15px': loopEnabled }"
+      class="col-12 col-lg-10 ps-30px md-ps-15px position-relative order-lg-2 product-image"
     >
       <Swiper
         class="product-image-slider"
@@ -279,7 +278,7 @@ defineExpose({ restoreImageFocus, select });
         </SwiperSlide>
       </Swiper>
     </div>
-    <div v-if="loopEnabled" class="col-12 col-lg-2 order-lg-1 position-relative single-product-thumb">
+    <div class="col-12 col-lg-2 order-lg-1 position-relative single-product-thumb">
       <Swiper
         class="product-image-thumb slider-vertical"
         slides-per-view="auto"
@@ -323,5 +322,10 @@ defineExpose({ restoreImageFocus, select });
 .gallery-box > button:focus-visible {
   outline: 2px solid #232323;
   outline-offset: -4px;
+}
+
+.fashion-product-thumb-control:focus-visible {
+  outline: 2px solid #232323;
+  outline-offset: -3px;
 }
 </style>

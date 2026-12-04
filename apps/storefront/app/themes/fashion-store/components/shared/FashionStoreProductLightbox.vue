@@ -271,6 +271,11 @@ defineExpose({ open });
   font-size: 16px;
 }
 
+.fashion-product-lightbox-close:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
 .fashion-product-lightbox-previous,
 .fashion-product-lightbox-next {
   top: 50%;
@@ -307,6 +312,20 @@ defineExpose({ open });
     right: 12px;
     width: 44px;
     height: 44px;
+    border-radius: 0;
+    background: transparent !important;
+  }
+
+  .fashion-product-lightbox-close::before {
+    position: absolute;
+    inset: 7px;
+    border-radius: 50%;
+    background: rgb(255 255 255 / 74%);
+    content: "";
+  }
+
+  .fashion-product-lightbox-close :deep(svg) {
+    position: relative;
   }
 
   .fashion-product-lightbox-previous,

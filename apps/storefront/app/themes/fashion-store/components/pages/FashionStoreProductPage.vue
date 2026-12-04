@@ -506,7 +506,7 @@ watch(
       :data-runtime-status="runtimeState.kind"
     >
       <section
-        class="top-space-margin bg-gradient-very-light-gray pt-20px pb-20px ps-45px pe-45px sm-ps-15px sm-pe-15px"
+        class="fashion-product-breadcrumb top-space-margin bg-gradient-very-light-gray pt-20px pb-20px ps-45px pe-45px sm-ps-15px sm-pe-15px"
       >
         <div class="container-fluid">
           <div class="row align-items-center">
@@ -521,7 +521,7 @@ watch(
                   <span v-else>Shop</span>
                   <FashionStoreIcon name="chevron-right" class="fashion-breadcrumb-separator" />
                 </li>
-                <li>{{ presentation.name }}</li>
+                <li aria-current="page">{{ presentation.name }}</li>
               </ul>
             </nav>
           </div>
@@ -589,14 +589,6 @@ watch(
               <h4 v-if="!storeProduct" class="alt-font text-dark-gray fw-500 mb-5px" role="heading" aria-level="2">
                 {{ presentation.name }}
               </h4>
-              <a
-                v-if="storeProduct && presentation.purchaseStatus !== 'unverified'"
-                class="fashion-product-purchase-link"
-                href="#product-purchase-options"
-              >
-                Purchase options
-                <FashionStoreIcon name="chevron-down" aria-hidden="true" />
-              </a>
               <div
                 v-if="presentation.reviewSummary.count || (presentation.purchaseStatus !== 'unverified' && selectedVariant?.sku)"
                 class="d-block d-sm-flex align-items-center mb-15px fashion-product-rating-line"
@@ -648,16 +640,10 @@ watch(
 
               <div
                 v-if="presentation.purchaseStatus !== 'unverified'"
-                id="product-purchase-options"
                 class="fashion-product-options mt-20px"
-                tabindex="-1"
               >
                 <template v-for="(group, groupIndex) in displayedOptionGroups" :key="group.name">
-                  <p v-if="group.values.length === 1" class="mb-2">
-                    <span class="text-dark-gray alt-font fw-500">{{ optionDisplayName(group.name) }}:</span>
-                    {{ group.values[0] }}
-                  </p>
-                  <fieldset v-else class="border-0 p-0 m-0">
+                  <fieldset class="border-0 p-0 m-0">
                     <legend class="visually-hidden">{{ optionDisplayName(group.name) }}</legend>
                     <div
                       class="d-flex align-items-center"
@@ -1489,27 +1475,38 @@ watch(
   margin-bottom: 5px;
 }
 
-.fashion-product-purchase-link {
-  display: none;
+@media (min-width: 992px) {
+  .released-product .fashion-product-detail {
+    padding-top: 48px !important;
+  }
 }
 
-@media (max-width: 991px) {
-  .fashion-product-purchase-link {
-    display: inline-flex;
-    align-items: center;
-    justify-self: start;
-    gap: 8px;
-    min-height: 44px;
-    margin-bottom: 10px;
-    color: var(--dark-gray);
-    font-weight: 600;
-    text-decoration: underline;
-    text-underline-offset: 3px;
-  }
+.released-product .fashion-product-breadcrumb ul {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+}
 
-  #product-purchase-options {
-    scroll-margin-top: 85px;
-  }
+.released-product .fashion-product-breadcrumb li:not([aria-current="page"]) {
+  flex: none;
+}
+
+.released-product .fashion-product-breadcrumb li[aria-current="page"] {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.released-product .shop-size input + label span {
+  width: auto;
+  min-width: 37px;
+  padding-inline: 6px;
+}
+
+.released-product .shop-size input:checked + label span::after {
+  right: -1px;
+  width: auto;
 }
 
 @media (min-width: 768px) and (max-width: 991px) {
@@ -1525,6 +1522,12 @@ watch(
   }
 }
 @media (max-width: 767px) {
+  .released-product .fashion-product-breadcrumb {
+    padding-block: 8px !important;
+  }
+  .released-product .fashion-product-detail {
+    padding-top: 20px !important;
+  }
   .released-product .fashion-product-detail > .container > .row {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -1543,11 +1546,8 @@ watch(
   .released-product .product-info > .product-price {
     order: 2;
   }
-  .released-product .product-info > .fashion-product-purchase-link {
-    order: 3;
-  }
   .released-product .fashion-product-gallery {
-    order: 4;
+    order: 3;
   }
 }
 </style>
