@@ -105,21 +105,9 @@ function cardImage(card: FashionStoreCollectionCardPresentation): string | undef
 </template>
 
 <style scoped>
-.fashion-collection-grid > .categories-style-02:only-child {
-  width: min(100%, 560px);
-  margin-inline: auto;
-}
-
-.categories-style-02:only-child .categories-box img {
-  display: block;
-  width: 100%;
-  aspect-ratio: 4 / 3;
-  object-fit: cover;
-}
-
 @media (max-width: 575px) {
-  .categories-box img,
-  .fashion-store-collection-placeholder {
+  .categories-style-02:not(:only-child) .categories-box img,
+  .categories-style-02:not(:only-child) .fashion-store-collection-placeholder {
     display: block;
     width: 100%;
     height: min(76vw, 280px);

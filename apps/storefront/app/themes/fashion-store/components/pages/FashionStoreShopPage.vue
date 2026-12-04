@@ -29,7 +29,14 @@ const sort = ref<CatalogSort>("featured");
 const availability = shallowRef<RuntimeCatalogVariant[]>();
 const availabilityStatus = ref<"idle" | "loading" | "failed">("idle");
 const retryCount = ref(0);
-const catalogControls = ref<HTMLElement | null>(null);
+const sortSelect = ref<HTMLSelectElement | null>(null);
+const filtersExpanded = ref(false);
+const filterFieldsId = useId();
+const hasFilterOptions = computed(() => Boolean(
+  properties.presentation.availableOptions?.color.length ||
+  properties.presentation.availableOptions?.size.length,
+));
+const activeFilterCount = computed(() => Number(Boolean(activeFilters.color)) + Number(Boolean(activeFilters.size)));
 const hasLiveSelection = computed(() => Boolean(properties.presentation.availableOptions &&
   (activeFilters.color || activeFilters.size || sort.value !== "featured")));
 const currency = computed(() => properties.presentation.items[0]?.product.commerce?.currency);
@@ -66,7 +73,7 @@ const visibleProducts = computed(() => {
 });
 function restoreFilterFocus(event: MouseEvent): void {
   if (document.activeElement === event.currentTarget) {
-    catalogControls.value?.querySelector("select")?.focus();
+    sortSelect.value?.focus();
   }
 }
 
@@ -113,6 +120,7 @@ watch(
       delete activeFilters[group];
     }
     sort.value = "featured";
+    filtersExpanded.value = false;
     currentPage.value = 2;
     arrivalIndex.value = 0;
   },
@@ -167,27 +175,49 @@ function recordProductIntent(kind: "cart" | "quickView" | "wishlist"): void {
           <p v-if="presentation.description" class="text-center mb-3">
             {{ presentation.description }}
           </p>
-          <div v-if="hydrated && commerce?.availableVariants && presentation.availableOptions && presentation.items.length" ref="catalogControls" class="catalog-controls">
-            <label v-if="presentation.availableOptions.color.length">Color
-              <select v-model="activeFilters.color" class="form-select">
-                <option :value="undefined">All colors</option>
-                <option v-for="color in presentation.availableOptions.color" :key="color">{{ color }}</option>
-              </select>
-            </label>
-            <label v-if="presentation.availableOptions.size.length">Size
-              <select v-model="activeFilters.size" class="form-select">
-                <option :value="undefined">All sizes</option>
-                <option v-for="size in presentation.availableOptions.size" :key="size">{{ size }}</option>
-              </select>
-            </label>
+          <div
+            v-if="hydrated && commerce?.availableVariants && presentation.availableOptions && presentation.items.length"
+            class="catalog-controls"
+            :class="{ 'catalog-controls--sortable-only': !hasFilterOptions }"
+          >
+            <button
+              v-if="hasFilterOptions"
+              type="button"
+              class="catalog-filter-toggle"
+              :aria-controls="filterFieldsId"
+              :aria-expanded="filtersExpanded"
+              @click="filtersExpanded = !filtersExpanded"
+            >
+              {{ activeFilterCount ? `Filters (${activeFilterCount})` : "Filters" }}
+              <FashionStoreIcon name="chevron-down" />
+            </button>
+            <div
+              v-if="hasFilterOptions"
+              :id="filterFieldsId"
+              class="catalog-filter-fields"
+              :class="{ 'catalog-filter-fields--expanded': filtersExpanded }"
+            >
+              <label v-if="presentation.availableOptions.color.length">Color
+                <select v-model="activeFilters.color" class="form-select">
+                  <option :value="undefined">All colors</option>
+                  <option v-for="color in presentation.availableOptions.color" :key="color">{{ color }}</option>
+                </select>
+              </label>
+              <label v-if="presentation.availableOptions.size.length">Size
+                <select v-model="activeFilters.size" class="form-select">
+                  <option :value="undefined">All sizes</option>
+                  <option v-for="size in presentation.availableOptions.size" :key="size">{{ size }}</option>
+                </select>
+              </label>
+            </div>
+            <button v-if="hasLiveSelection" type="button" class="catalog-clear text-decoration-underline" @click="clearSelection">Clear filters</button>
             <label class="catalog-sort">Sort by
-              <select v-model="sort" class="form-select">
+              <select ref="sortSelect" v-model="sort" class="form-select">
                 <option value="featured">Featured</option>
                 <option value="price-asc">Price: low to high</option>
                 <option value="price-desc">Price: high to low</option>
               </select>
             </label>
-            <button v-if="hasLiveSelection" type="button" class="catalog-clear text-decoration-underline" @click="clearSelection">Clear filters</button>
           </div>
           <p v-if="availabilityStatus === 'loading'" role="status">Checking availability…</p>
           <p v-if="availabilityStatus === 'failed'" class="fashion-retry-notice" role="status">
@@ -392,19 +422,29 @@ main[data-fashion-store-shop] > section.catalog-body {
   margin-top: 12px !important;
 }
 
-.catalog-controls {
+.catalog-controls,
+.catalog-filter-fields {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 6px 12px;
-  margin-bottom: 8px;
+}
+.catalog-controls {
+  margin-bottom: 12px;
+}
+.catalog-filter-toggle {
+  display: none;
 }
 .catalog-controls label {
   color: var(--dark-gray, #232323);
   font-weight: 500;
-  min-width: 7rem;
+  width: 9rem;
   font-size: 14px;
   line-height: 20px;
+}
+.catalog-controls .catalog-sort {
+  width: 11rem;
+  margin-inline-start: auto;
 }
 .catalog-controls select {
   min-height: 44px;
@@ -423,29 +463,62 @@ main[data-fashion-store-shop] > section.catalog-body {
   outline: 2px solid #232323;
   outline-offset: 2px;
 }
-@media (max-width: 575px) {
-  .catalog-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .catalog-controls label { min-width: 0; }
-  .catalog-sort { grid-column: 1 / -1; }
-  .catalog-clear { justify-self: start; }
-}
-
-@media (max-width: 575px), (max-height: 500px) and (max-width: 991px) {
-  .shop-modern :deep(> .grid-item) {
-    padding-top: 8px;
+@media (max-width: 767px) {
+  .catalog-controls {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 8px 12px;
   }
 
-  .shop-modern :deep(.shop-image) {
-    margin-bottom: 8px !important;
+  .catalog-filter-toggle {
+    display: flex;
+    align-items: center;
+    padding: 0 12px;
+    min-height: 44px;
+    border: 1px solid var(--extra-medium-gray, #e4e4e4);
+    border-radius: 4px;
+    background: transparent;
+    color: var(--dark-gray, #232323);
+    font-size: 16px;
+    font-weight: 500;
   }
 
-  .shop-modern :deep(.shop-image img),
-  .shop-modern :deep(.fashion-store-product-placeholder) {
-    display: block;
+  .catalog-filter-toggle .fashion-store-icon {
+    margin-inline-start: 8px;
+  }
+
+  .catalog-filter-toggle[aria-expanded="true"] .fashion-store-icon {
+    transform: rotate(180deg);
+  }
+
+  .catalog-filter-fields {
+    display: none;
+  }
+
+  .catalog-filter-fields--expanded {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr));
+  }
+
+  .catalog-controls label,
+  .catalog-controls .catalog-sort {
     width: 100%;
-    height: clamp(100px, calc(40svh - 56px), 260px);
-    object-fit: contain;
-    background-color: var(--very-light-gray, #f7f7f7);
+  }
+
+  .catalog-sort {
+    grid-row: 1;
+    grid-column: 2;
+  }
+
+  .catalog-controls--sortable-only .catalog-sort {
+    grid-column: 1 / -1;
+  }
+
+  .catalog-clear {
+    grid-column: 1 / -1;
+    justify-self: start;
   }
 }
+
 </style>

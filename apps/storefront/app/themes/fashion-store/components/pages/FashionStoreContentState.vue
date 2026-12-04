@@ -84,6 +84,24 @@ const mediaSource = computed(() =>
 </template>
 
 <style scoped>
+.fashion-wishlist-grid :deep(.shop-image) {
+  aspect-ratio: 600 / 765;
+  overflow: hidden;
+}
+
+.fashion-wishlist-grid :deep(.shop-image > a),
+.fashion-wishlist-grid :deep(.shop-image > a > img),
+.fashion-wishlist-grid :deep(.fashion-store-product-placeholder) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.fashion-wishlist-grid :deep(.shop-image > a > img) {
+  object-fit: cover;
+}
+
 .fashion-recovery-actions {
   display: flex;
   flex-wrap: wrap;
