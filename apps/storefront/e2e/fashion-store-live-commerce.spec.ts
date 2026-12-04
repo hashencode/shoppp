@@ -617,9 +617,11 @@ test("a mobile collection filters a single sellable variant and recovers when in
   await expect(cards).toHaveCount(5);
   expect(requests).toBe(0);
   const filters = page.getByRole("button", { name: /^Filters/ });
-  const color = page.getByRole("combobox", { name: "Color", exact: true });
-  const size = page.getByRole("combobox", { name: "Size", exact: true });
+  const color = page.getByRole("button", { name: "Blue", exact: true });
+  const size = page.getByRole("button", { name: "M", exact: true });
   const sort = page.getByRole("combobox", { name: "Sort by", exact: true });
+  const resultCount = page.locator(".catalog-result-count");
+  await expect(resultCount).toHaveText("5 products");
   await expect(filters).toHaveAttribute("aria-expanded", "false");
   await expect(color).toBeHidden();
   await expect(sort).toBeVisible();
@@ -627,20 +629,19 @@ test("a mobile collection filters a single sellable variant and recovers when in
   await page.keyboard.press("Enter");
   await expect(filters).toHaveAttribute("aria-expanded", "true");
   await page.keyboard.press("Tab");
-  await expect(color).toBeFocused();
-  await page.keyboard.press("Tab");
-  await expect(size).toBeFocused();
-  await page.keyboard.press("Tab");
   await expect(sort).toBeFocused();
-  await color.selectOption("Blue");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("group", { name: "Color" }).getByRole("button").first()).toBeFocused();
+  await color.click();
   await expect(page.getByText(/Showing the full collection/)).toBeVisible();
   await expect(cards).toHaveCount(5);
+  await expect(resultCount).toHaveText("5 products");
   const retry = page.getByRole("button", { name: "Try again" });
   const clearFilters = page.getByRole("button", { name: "Clear filters" });
   await expect(retry).toHaveCSS("border-top-width", "0px");
   await expect(retry).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(retry).toHaveCSS("text-decoration-line", "underline");
-  await sort.focus();
+  await clearFilters.focus();
   await page.keyboard.press("Tab");
   await expect(retry).toBeFocused();
   await expect(retry).toHaveCSS("outline-style", "solid");
@@ -649,22 +650,33 @@ test("a mobile collection filters a single sellable variant and recovers when in
   await expect(cards).toHaveCount(2);
   await sort.selectOption("price-asc");
   await expect(cards.first()).toContainText("$20.00");
-  await size.selectOption("M");
+  await size.click();
   await expect(cards).toHaveCount(1);
+  await expect(resultCount).toHaveText("1 product");
   await expect(cards.first()).toContainText("Textured sweater");
   await expect(filters).toHaveAccessibleName("Filters (2)");
   await filters.click();
   await expect(color).toBeHidden();
   await expect(sort).toHaveValue("price-asc");
+  const removeSize = page.getByRole("button", { name: "Remove size filter: M" });
+  await removeSize.focus();
+  await page.keyboard.press("Enter");
+  await expect(filters).toBeFocused();
+  await expect(resultCount).toHaveText("2 products");
   await filters.click();
-  await expect(color).toHaveValue("Blue");
-  await expect(size).toHaveValue("M");
-  await size.selectOption("S");
+  await expect(color).toHaveAttribute("aria-pressed", "true");
+  await expect(size).toHaveAttribute("aria-pressed", "false");
+  await page.getByRole("button", { name: "S", exact: true }).click();
   await expect(page.getByText("No products match your selection.")).toBeVisible();
+  await expect(resultCount).toHaveText("0 products");
   await clearFilters.click();
-  await expect(sort).toBeFocused();
+  await expect(filters).toBeFocused();
   await expect(filters).toHaveAccessibleName("Filters");
+  await expect(resultCount).toHaveText("5 products");
+  await expect(sort).toHaveValue("price-asc");
+  await sort.selectOption("featured");
   await expect(cards).toHaveCount(5);
+  await expect(resultCount).toHaveText("5 products");
   expect(requests).toBe(2);
 
   const staticContext = await browser.newContext({ javaScriptEnabled: false, baseURL });
@@ -675,7 +687,7 @@ test("a mobile collection filters a single sellable variant and recovers when in
     await expect(staticPage.getByRole("link", { name: "Textured sweater", exact: true })).toHaveAttribute(
       "href", "/products/textured-sweater-01",
     );
-    await expect(staticPage.getByRole("combobox", { name: "Color", exact: true })).toHaveCount(0);
+    await expect(staticPage.getByRole("button", { name: "Filters", exact: true })).toHaveCount(0);
   } finally {
     await staticContext.close();
   }
@@ -1194,6 +1206,30 @@ test("live Product enables retry after initial Commerce revalidation fails", asy
     "was added to your cart",
   );
   expect(cartPosts).toBe(1);
+});
+
+test("the phone campaign gallery fits its content as viewport height changes", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  const gallery = page.locator("#fashion-store-decor-hero");
+  await expect(gallery).toHaveAttribute("data-runtime-status", "operational");
+  await page.evaluate(() => document.fonts.ready);
+  const first = gallery.locator('[data-hero-slide="1"]');
+  const next = first.locator('[data-hero-layer="next"]');
+  const image = first.locator('[data-hero-layer="product"]');
+  const nextBox = await next.boundingBox();
+  const imageBox = await image.boundingBox();
+  if (!nextBox || !imageBox) throw new Error("Missing campaign image or next control");
+  expect(nextBox.height).toBeGreaterThanOrEqual(44);
+  expect(nextBox.y).toBeGreaterThanOrEqual(imageBox.y + imageBox.height - 1);
+  await expect(next).toBeInViewport({ ratio: 1 });
+
+  const initialHeight = await gallery.evaluate((el) => el.clientHeight);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expect.poll(() => gallery.evaluate((el) => el.clientHeight)).toBe(initialHeight);
+  await next.click();
+  await expect(gallery).toHaveAttribute("data-active-slide", "2");
 });
 
 test("live Home preserves all sections and card outcomes across input modes", async ({

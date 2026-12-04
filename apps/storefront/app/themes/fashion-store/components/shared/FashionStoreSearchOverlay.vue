@@ -90,12 +90,6 @@ function resetSearchResults(): void {
   activeResult.value = 0;
 }
 
-function clearSearch(): void {
-  searchQuery.value = "";
-  resetSearchResults();
-  focusSearchInput();
-}
-
 async function moveResult(direction: 1 | -1): Promise<void> {
   if (searchResults.value.length === 0) return;
   activeResult.value =
@@ -190,15 +184,6 @@ defineExpose({ closeSearch, openSearch });
                 @keydown.up.prevent="moveResult(-1)"
                 @keydown.enter.prevent="openActiveResult"
               />
-              <button
-                v-if="searchQuery"
-                type="button"
-                class="search-clear"
-                aria-label="Clear search"
-                @click="clearSearch"
-              >
-                <FashionStoreIcon name="x" />
-              </button>
               <button type="submit" class="search-button" aria-label="Search catalog">
                 <FashionStoreIcon name="header-search" aria-hidden="true" />
               </button>
@@ -258,7 +243,7 @@ defineExpose({ closeSearch, openSearch });
   max-height: 85dvh;
 }
 
-.search-form-wrapper :is(.search-close, .search-clear, .search-button):focus-visible {
+.search-form-wrapper :is(.search-close, .search-button):focus-visible {
   outline: 2px solid currentColor;
   outline-offset: -2px;
 }
@@ -279,15 +264,11 @@ defineExpose({ closeSearch, openSearch });
 .search-input-row {
   display: flex;
   align-items: center;
-  padding: 4px;
-  border: 1px solid #d4d0c9;
-  border-radius: 8px;
-  background: #faf9f7;
+  border-bottom: 1px solid var(--black);
 }
 
 .search-input-row:focus-within {
-  border-color: #75716b;
-  box-shadow: 0 0 0 2px #e9e6e1;
+  border-bottom-width: 2px;
 }
 
 .search-form-wrapper .search-form .search-input {
@@ -295,7 +276,7 @@ defineExpose({ closeSearch, openSearch });
   min-width: 0;
   height: 48px;
   margin: 0;
-  padding: 0 12px;
+  padding: 0 8px 0 0;
   border: 0;
   font-size: 16px;
   line-height: 1.4;
@@ -306,7 +287,7 @@ defineExpose({ closeSearch, openSearch });
   opacity: 1;
 }
 
-.search-form-wrapper .search-form :is(.search-clear, .search-button) {
+.search-form-wrapper .search-form .search-button {
   position: static;
   display: grid;
   flex: none;
@@ -315,28 +296,10 @@ defineExpose({ closeSearch, openSearch });
   height: 44px;
   padding: 0;
   border: 0;
-  border-radius: 5px;
   background: transparent;
   color: var(--dark-gray);
   font-size: 18px;
   cursor: pointer;
-}
-
-.search-form-wrapper .search-form .search-clear:hover {
-  background: #ece9e4;
-}
-
-.search-form-wrapper .search-form .search-button {
-  background: var(--dark-gray);
-  color: var(--white);
-}
-
-.search-form-wrapper .search-form .search-button:hover {
-  background: #41403e;
-}
-
-.search-form-wrapper .search-form .search-button:focus-visible {
-  outline-offset: -4px;
 }
 
 .search-feedback {
@@ -390,10 +353,6 @@ defineExpose({ closeSearch, openSearch });
   #fashion-store-search-title {
     font-size: 26px;
     margin-bottom: 10px !important;
-  }
-
-  .search-input-row {
-    padding-block: 0;
   }
 }
 </style>
