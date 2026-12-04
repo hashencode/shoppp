@@ -39,7 +39,7 @@ const mediaSource = computed(() =>
       >
         {{ presentation.message }}
       </p>
-      <div class="d-flex gap-15px justify-content-center flex-wrap">
+      <div class="fashion-recovery-actions">
         <a
           v-if="presentation.action?.target"
           :href="presentation.action.target"
@@ -51,10 +51,10 @@ const mediaSource = computed(() =>
           v-if="presentation.relatedAction?.target"
           :href="presentation.relatedAction.target"
           data-fashion-store-route
-          class="btn btn-transparent-dark-gray btn-medium"
+          class="fashion-recovery-secondary"
           >{{ presentation.relatedAction.label }}</a
         >
-        <a href="/" data-fashion-store-route class="btn btn-transparent-dark-gray btn-medium">
+        <a href="/" data-fashion-store-route class="fashion-recovery-secondary">
           Return home
         </a>
       </div>
@@ -70,7 +70,7 @@ const mediaSource = computed(() =>
         Continue shopping
       </h2>
       <ul
-        class="shop-modern shop-wrapper grid grid-4col xl-grid-3col sm-grid-2col xs-grid-1col gutter-extra-large text-center"
+        class="shop-modern shop-wrapper grid grid-4col xl-grid-3col sm-grid-2col xs-grid-1col gutter-extra-large text-center fashion-wishlist-grid"
       >
         <FashionStoreProductCard
           v-for="product in presentation.products"
@@ -82,3 +82,22 @@ const mediaSource = computed(() =>
     </div>
   </section>
 </template>
+
+<style scoped>
+.fashion-recovery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px 20px;
+}
+
+.fashion-recovery-secondary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--dark-gray);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+</style>

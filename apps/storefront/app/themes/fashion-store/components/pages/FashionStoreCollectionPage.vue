@@ -45,7 +45,7 @@ function cardImage(card: FashionStoreCollectionCardPresentation): string | undef
     :show-sticky-socials="false"
   >
     <main id="fashion-store-main" data-fashion-store-collection data-runtime-status="ready">
-      <FashionStorePageTitle :title="presentation.title" />
+      <FashionStorePageTitle :title="presentation.title" compact />
       <section class="pt-0">
         <div class="container">
           <div
@@ -103,3 +103,27 @@ function cardImage(card: FashionStoreCollectionCardPresentation): string | undef
     </main>
   </FashionStoreShell>
 </template>
+
+<style scoped>
+.fashion-collection-grid > .categories-style-02:only-child {
+  width: min(100%, 560px);
+  margin-inline: auto;
+}
+
+.categories-style-02:only-child .categories-box img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+}
+
+@media (max-width: 575px) {
+  .categories-box img,
+  .fashion-store-collection-placeholder {
+    display: block;
+    width: 100%;
+    height: min(76vw, 280px);
+    object-fit: cover;
+  }
+}
+</style>

@@ -386,6 +386,23 @@
   overflow-x: hidden;
 }
 
+[data-fashion-store-document] #storefront-policy-main .prose,
+[data-fashion-store-released-content] .released-content__body,
+[data-fashion-store-released-content] .released-content__summary {
+  color: #484848;
+  font-size: clamp(16px, 1.12rem, 18px);
+  line-height: 1.65;
+}
+
+[data-fashion-store-document] #storefront-policy-main .prose > section {
+  margin-block-start: clamp(24px, 3vw, 36px);
+  padding: 0;
+}
+
+[data-fashion-store-document] #storefront-policy-main .prose > section p {
+  margin-block-end: 0;
+}
+
 body[data-fashion-store-shell="true"] {
   --fashion-store-shell-gutter: 30px;
   --fashion-store-shell-main-offset: 80px;

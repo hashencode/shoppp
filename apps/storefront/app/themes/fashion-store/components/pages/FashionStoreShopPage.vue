@@ -157,10 +157,14 @@ function recordProductIntent(kind: "cart" | "quickView" | "wishlist"): void {
       :data-visible-product-count="visibleProducts.length"
       :data-active-tag="activeFilters.tag || undefined"
     >
-      <FashionStorePageTitle :title="presentation.title" />
-      <section class="pt-0 ps-6 pe-6 lg-ps-2 lg-pe-2 sm-ps-0 sm-pe-0">
+      <FashionStorePageTitle
+        :collection-breadcrumb="presentation.collectionBreadcrumb"
+        :title="presentation.title"
+        compact
+      />
+      <section class="catalog-body pt-0 ps-6 pe-6 lg-ps-2 lg-pe-2 sm-ps-0 sm-pe-0">
         <div class="container-fluid">
-          <p v-if="presentation.description" class="text-center mb-45px">
+          <p v-if="presentation.description" class="text-center mb-3">
             {{ presentation.description }}
           </p>
           <div v-if="hydrated && commerce?.availableVariants && presentation.availableOptions && presentation.items.length" ref="catalogControls" class="catalog-controls">
@@ -384,27 +388,36 @@ function recordProductIntent(kind: "cart" | "quickView" | "wishlist"): void {
 </template>
 
 <style scoped>
+main[data-fashion-store-shop] > section.catalog-body {
+  margin-top: 12px !important;
+}
+
 .catalog-controls {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: 12px;
-  margin-bottom: 24px;
+  gap: 6px 12px;
+  margin-bottom: 8px;
 }
 .catalog-controls label {
   color: var(--dark-gray, #232323);
   font-weight: 500;
   min-width: 7rem;
+  font-size: 14px;
+  line-height: 20px;
 }
 .catalog-controls select {
-  margin: 4px 0 0;
-  padding-right: 2rem;
+  min-height: 44px;
+  margin: 0;
+  padding: 6px 2rem 6px 10px;
+  font-size: 16px;
 }
 .catalog-clear {
   background: transparent;
   border: 0;
   color: inherit;
-  padding: 6px 0;
+  min-height: 44px;
+  padding: 0;
 }
 .catalog-controls :is(select, button):focus-visible {
   outline: 2px solid #232323;
@@ -415,5 +428,24 @@ function recordProductIntent(kind: "cart" | "quickView" | "wishlist"): void {
   .catalog-controls label { min-width: 0; }
   .catalog-sort { grid-column: 1 / -1; }
   .catalog-clear { justify-self: start; }
+}
+
+@media (max-width: 575px), (max-height: 500px) and (max-width: 991px) {
+  .shop-modern :deep(> .grid-item) {
+    padding-top: 8px;
+  }
+
+  .shop-modern :deep(.shop-image) {
+    margin-bottom: 8px !important;
+  }
+
+  .shop-modern :deep(.shop-image img),
+  .shop-modern :deep(.fashion-store-product-placeholder) {
+    display: block;
+    width: 100%;
+    height: clamp(100px, calc(40svh - 56px), 260px);
+    object-fit: contain;
+    background-color: var(--very-light-gray, #f7f7f7);
+  }
 }
 </style>

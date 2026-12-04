@@ -26,7 +26,7 @@ test(`${product.name} at ${productPath} has approved static content and canonica
 }) => {
   const response = await page.goto(productPath);
   expect(response?.status()).toBe(200);
-  const title = page.locator("[data-fashion-store-product] .product-info > h4");
+  const title = page.getByRole("heading", { level: 1 });
   await expect(title).toHaveText(product.name);
   await expect(title).toBeVisible();
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", canonicalUrl);
@@ -44,14 +44,18 @@ test("shop navigation hydrates the approved product route", async ({ page }, tes
   test.skip(testInfo.project.name === "no-js-desktop");
   const response = await page.goto("/shop");
   expect(response?.status()).toBe(200);
-  await page.locator(`a[href="${validation.productPath}"]`).first().click();
-  await expect(page).toHaveURL(new RegExp(`${validation.productPath}/?$`));
-  const title = page.locator("[data-fashion-store-product] .product-info > h4");
-  await expect(title).toHaveText(validation.product.name);
-  await expect(title).toBeVisible();
+  const link = page.locator('[data-fashion-store-product-card] a[href^="/products/"]').first();
+  const href = await link.getAttribute("href");
+  const approved = input.catalogRelease.products.find(
+    (item) => item.status === "published" && `/products/${item.slug}` === href,
+  );
+  if (!approved) throw new Error(`Shop card links outside the published catalog: ${href}`);
+  await link.click();
+  await expect(page).toHaveURL((url) => url.pathname.replace(/\/$/, "") === href);
+  await expect(page.getByRole("heading", { level: 1, name: approved.name, exact: true })).toBeVisible();
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
     "href",
-    validation.canonicalUrl,
+    new URL(`/products/${approved.slug}`, input.catalogRelease.site.origin).href,
   );
 });
 
@@ -97,7 +101,7 @@ test("public transaction pages preserve no-JavaScript recovery without a hydrati
         expect(await buttons.count()).toBeGreaterThan(0);
         for (const button of await buttons.all()) await expect(button).toBeDisabled();
       } else {
-        await expect(main.getByRole("button", { name: "Place order", exact: true })).toBeDisabled();
+        await expect(main.getByRole("button", { name: "Continue to secure payment", exact: true })).toBeDisabled();
       }
     } else {
       await expect(notice).toHaveCount(0);

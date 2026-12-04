@@ -1,4 +1,4 @@
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, readdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
 import AxeBuilder from "@axe-core/playwright";
@@ -524,7 +524,7 @@ test("live Cart and Checkout remain content-complete and transaction-read-only w
     await expect(noJsPage.getByRole("region", { name: "JavaScript limitations" })).toContainText(
       "Shopping actions require JavaScript.",
     );
-    await expect(checkoutPage.getByRole("button", { name: "Place order" })).toBeDisabled();
+    await expect(checkoutPage.getByRole("button", { name: "Continue to secure payment" })).toBeDisabled();
     await expect(checkoutPage.getByRole("link", { name: "Return to bag" })).toHaveAttribute(
       "href",
       "/cart",
@@ -801,7 +801,7 @@ test("live browse-to-order journey converges on an authoritative paid return", a
   await page.getByLabel("Email address *").fill("ada@example.test");
   await expect(page.getByRole("radio", { name: "Tracked delivery" })).toBeChecked();
   const terms = page.locator("#fashion-checkout-terms");
-  const submit = page.getByRole("button", { name: "Place order" });
+  const submit = page.getByRole("button", { name: "Continue to secure payment" });
   await expect(submit).toBeEnabled();
   await page.getByRole("link", { name: "privacy policy." }).focus();
   await page.keyboard.press("Tab");
@@ -869,7 +869,7 @@ test("live Product requires a valid grouped option combination and stays truthfu
       await cartResponse;
       await route.fulfill({
         contentType: "application/json",
-        json: { data: cart({ quantity: Number(submitted.quantity) }) },
+        json: { data: cart({ quantity: Number(submitted.quantity), variantId: String(submitted.variantId) }) },
       });
       return;
     }
@@ -882,12 +882,16 @@ test("live Product requires a valid grouped option combination and stays truthfu
   await expect(product.getByRole("group", { name: "Size" })).toBeVisible();
   await expect(product.getByRole("radio", { name: "Green" })).toBeChecked();
   await expect(product.getByRole("radio", { name: "XL" })).toBeChecked();
+  const purchaseStatus = product.locator("[data-live-product-status]");
+  await expect(purchaseStatus).toContainText("The price has changed.");
   await product.getByRole("radio", { name: "Gold" }).check();
   await product.getByRole("radio", { name: "S" }).check();
+  await expect(purchaseStatus).toHaveText("");
   await product.getByRole("radio", { name: "Green" }).check();
   await expect(product.getByRole("radio", { name: "M" })).toBeDisabled();
   await product.getByRole("radio", { name: "XL" }).check();
   await expect(product.locator("[data-live-product-price]")).toContainText("$67.00");
+  await expect(purchaseStatus).toContainText("The price has changed.");
   await product.getByLabel("Quantity", { exact: true }).fill("3.8");
   await product.getByLabel("Quantity", { exact: true }).press("Tab");
   await expect(product.getByLabel("Quantity", { exact: true })).toHaveValue("3");
@@ -930,8 +934,10 @@ test("live Product requires a valid grouped option combination and stays truthfu
     .click();
   await expect(page).toHaveURL(/\/products\/textured-sweater-01$/);
   await expect(page.locator(".product-info h1")).toHaveText("Textured sweater");
-  await expect(page.getByRole("group", { name: "Color" })).toBeVisible();
-  await expect(page.getByRole("radio", { name: "Blue" })).toBeChecked();
+  const sweaterOptions = product.locator(".fashion-product-options");
+  await expect(sweaterOptions).toContainText("Color: Blue");
+  await expect(sweaterOptions).toContainText("Size: M");
+  await expect(sweaterOptions.getByRole("radio")).toHaveCount(0);
   await expect(page.locator("[data-live-product-price]")).toContainText("$189.00");
   await expect(page.getByLabel("Quantity", { exact: true })).toHaveValue("1");
   await expect(page.locator("[data-fashion-store-product]")).toHaveAttribute(
@@ -939,6 +945,10 @@ test("live Product requires a valid grouped option combination and stays truthfu
     "0",
   );
   expect(await page.evaluate(() => performance.timeOrigin)).toBe(timeOrigin);
+  await addButton.click();
+  await expect(addButton).toHaveText("Added · Add another");
+  expect(submitted).toMatchObject({ quantity: 1, variantId: texturedVariantId });
+  expect(addRequests).toBe(3);
 
   await page.goBack();
   await expect(page).toHaveURL(/\/products\/relaxed-corduroy-shirt$/);
@@ -962,7 +972,7 @@ test("live Product requires a valid grouped option combination and stays truthfu
     await noJsPage.goto(new URL("/products/relaxed-corduroy-shirt", page.url()).href);
     const noJsProduct = noJsPage.locator("[data-fashion-store-product]");
     await expect(noJsProduct.getByText("Shopping actions require JavaScript.")).toBeVisible();
-    await expect(noJsProduct.getByRole("button", { name: "Add to cart" })).toBeDisabled();
+    await expect(noJsProduct.locator("button.btn-cart")).toBeDisabled();
     await expect(
       noJsProduct.getByRole("link", { name: "Return to the storefront" }),
     ).toHaveAttribute("href", "/");
@@ -1242,19 +1252,28 @@ test("live Home preserves all sections and card outcomes across input modes", as
         ),
     )
     .toBe(true);
-  expect(
-    await home
-      .locator(
-        '[data-home-section]:not([data-home-section="hero"]):not([data-home-section="best-sellers"]):not([data-home-section="featured-products"]):not([data-home-section="product-merchandising"]) img',
-      )
-      .evaluateAll((images) =>
-        images.every(
-          (image) =>
-            image.getAttribute("src")?.startsWith("/_nuxt/themes/fashion-store/") &&
-            (image as HTMLImageElement).naturalWidth > 0,
-        ),
-      ),
-  ).toBe(true);
+  const packagedImages = await readdir(
+    new URL("../app/themes/fashion-store/upstream/images/", import.meta.url),
+  );
+  const sectionImages = await home
+    .locator(
+      '[data-home-section]:not([data-home-section="hero"]):not([data-home-section="best-sellers"]):not([data-home-section="featured-products"]):not([data-home-section="product-merchandising"]) img',
+    )
+    .evaluateAll((images) =>
+      images.map((image) => ({
+        src: image.getAttribute("src") ?? "",
+        width: (image as HTMLImageElement).naturalWidth,
+      })),
+    );
+  expect(sectionImages.length).toBeGreaterThan(0);
+  for (const image of sectionImages) {
+    const asset = new URL(image.src, page.url());
+    expect(asset.origin).toBe(new URL(page.url()).origin);
+    expect(asset.pathname).toMatch(/^\/_nuxt\//);
+    const filename = asset.pathname.split("/").at(-1)!.replace(/\.[\w-]{8,}(?=\.[^.]+$)/, "");
+    expect(packagedImages).toContain(filename);
+    expect(image.width).toBeGreaterThan(0);
+  }
 
   const cards = home.locator(
     '[data-home-section="product-merchandising"] [data-fashion-store-product-card]',
@@ -1733,7 +1752,7 @@ for (const routeName of ["cart", "checkout"]) {
       await expect(main.getByRole("alert")).toContainText("Cart is temporarily unavailable.");
       await expect(retry).toBeEnabled();
       await expect(main.locator(".total-price-table, .fashion-checkout-billing")).toHaveCount(0);
-      await expect(main.getByRole("button", { name: /^(Empty cart|Calculate shipping|Place order)$/ })).toHaveCount(0);
+      await expect(main.getByRole("button", { name: /^(Empty cart|Calculate shipping|Continue to secure payment)$/ })).toHaveCount(0);
       await expect(main.getByText("$0.00", { exact: true })).toHaveCount(0);
 
       const url = page.url();
@@ -1798,7 +1817,7 @@ test("a delivery estimate carries only the buyer's destination into checkout", a
   await page.locator("#fashion-city").fill("Toronto");
   await page.locator("#fashion-postal").fill("M5V 2T6");
   await expect(page.getByRole("alert")).toContainText("Delivery to Canada was disabled.");
-  await expect(page.getByRole("button", { name: "Place order" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Continue to secure payment" })).toBeDisabled();
   expect(committedAddresses.at(-1)).toMatchObject({
     shippingAddress: { name: "Ada Buyer", line1: "100 Test Street", countryCode: "CA", region: "Ontario" },
   });

@@ -31,6 +31,7 @@ import { fashionStoreRoutePaths } from "../themes/fashion-store/page-contracts";
 import { normalizeThemeRoutePath, type ResolvedThemeRouteContract } from "./routes";
 import { collectionOptionValue, formatCommerceMoney } from "./runtime-commerce";
 import {
+  defaultContactMessage,
   platformRoutePresentationViewModelSchema,
   presentationShellViewModelSchema,
   productViewModelSchema,
@@ -1259,7 +1260,7 @@ export function contentViewModel(
     const contactMessage = requiredTextSetting(
       settings,
       "contact.message",
-      "Get in touch with us.",
+      defaultContactMessage,
     );
     return presentationViewModelSchema.parse({
       contactVersion: contact.version,
@@ -1270,7 +1271,7 @@ export function contentViewModel(
       media: editorMedia(release, settings["contact.image"]),
       message: hasPublicDetails
         ? contactMessage === "Merchant contact details will appear here."
-          ? "Choose a published channel below to reach us."
+          ? defaultContactMessage
           : contactMessage
         : unavailableContent.contact.message,
       presentationStyle: settings["content-style"] === "editorial" ? "editorial" : "standard",

@@ -226,6 +226,8 @@ const productSummarySchema = z
   })
   .strict();
 
+export const defaultContactMessage = "Get in touch with us.";
+
 export const publicPaymentBrands = [
   "visa",
   "mastercard",

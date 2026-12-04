@@ -1960,7 +1960,7 @@ describe("theme-neutral storefront composer", () => {
       route: testRoute("content", "/contact"),
     });
     expect(placeholderRoute.viewModels["contact-content"]).toMatchObject({
-      message: "Choose a published channel below to reach us.",
+      message: "Get in touch with us.",
       state: "populated",
     });
     const emptyRoute = composeExperienceRoute({

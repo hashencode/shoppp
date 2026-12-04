@@ -40,6 +40,7 @@ export interface FashionStoreCatalogGridItem {
 export interface FashionStoreCatalogGridPresentation {
   announcement?: string;
   arrivals: readonly (readonly FashionStoreShopArrival[])[];
+  collectionBreadcrumb?: boolean;
   description?: string;
   emptyMessage: string;
   filters: Partial<
@@ -123,6 +124,7 @@ function liveGrid(
   return {
     arrivals: [],
     availableOptions: viewModel.optionValues,
+    collectionBreadcrumb: !shopRoute && !!viewModel.resource,
     description: viewModel.description,
     emptyMessage: "This collection does not have published products yet.",
     filters: {},

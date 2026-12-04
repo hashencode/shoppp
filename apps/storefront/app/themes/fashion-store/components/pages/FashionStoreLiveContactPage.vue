@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ThemeAssetResolver } from "../../../../theme-engine/assets";
-import type { PresentationViewModel } from "../../../../theme-engine/view-models";
+import { defaultContactMessage, type PresentationViewModel } from "../../../../theme-engine/view-models";
 import { resolveFashionStoreEditorMedia } from "../../resources";
 import FashionStorePageTitle from "../shared/FashionStorePageTitle.vue";
 import FashionStoreShell from "../shared/FashionStoreShell.vue";
@@ -21,11 +21,12 @@ const heading = computed(() =>
     ? properties.presentation.title
     : properties.presentation.heading,
 );
-const message = computed(() =>
-  properties.presentation.kind === "released-content"
-    ? properties.presentation.summary
-    : properties.presentation.message,
-);
+const message = computed(() => {
+  const model = properties.presentation;
+  if (model.kind === "released-content") return model.summary;
+  if (model.state === "populated" && model.message === defaultContactMessage) return undefined;
+  return model.message;
+});
 const state = computed(() => properties.presentation.state);
 const weekdayLabels = {
   monday: "Monday",
@@ -71,10 +72,35 @@ const hasGeneralDetails = computed(() =>
       :data-contact-version="presentation.contactVersion"
     >
       <FashionStorePageTitle :title="heading" />
-      <section class="pt-0 pb-60px sm-pb-40px">
+      <section
+        v-if="hasGeneralDetails"
+        class="pt-0 pb-60px sm-pb-40px"
+      >
+        <div class="container">
+          <div class="row row-cols-1 row-cols-md-2 g-4">
+            <div v-if="contact?.supportEmail" class="col" data-contact-channel="support-email">
+              <span class="d-block fw-600 text-dark-gray">Customer support</span>
+              <a :href="`mailto:${contact.supportEmail}`">{{ contact.supportEmail }}</a>
+            </div>
+            <div v-if="contact?.privacyEmail" class="col" data-contact-channel="privacy-email">
+              <span class="d-block fw-600 text-dark-gray">Privacy inquiries</span>
+              <a :href="`mailto:${contact.privacyEmail}`">{{ contact.privacyEmail }}</a>
+            </div>
+            <div v-if="contact?.publicPhone" class="col" data-contact-channel="phone">
+              <span class="d-block fw-600 text-dark-gray">Phone</span>
+              <a :href="`tel:${contact.publicPhone}`">{{ contact.publicPhone }}</a>
+            </div>
+          </div>
+          <p v-if="serviceHoursText && contact?.timeZone" class="mt-25px mb-0">
+            Service hours: {{ serviceHoursText }} ({{ contact.timeZone }})
+          </p>
+        </div>
+      </section>
+
+      <section v-if="message || mediaSource" class="pt-0 pb-60px sm-pb-40px">
         <div class="container">
           <div class="row align-items-center gy-4">
-            <div class="col-lg-7">
+            <div v-if="message" class="col-lg-7">
               <p class="alt-font fs-22 text-dark-gray mb-0">
                 {{ message }}
               </p>
@@ -119,35 +145,6 @@ const hasGeneralDetails = computed(() =>
               >
             </p>
           </template>
-        </div>
-      </section>
-
-      <section
-        v-if="hasGeneralDetails"
-        class="pt-0 pb-60px sm-pb-40px"
-        aria-labelledby="contact-channels-heading"
-      >
-        <div class="container">
-          <h2 id="contact-channels-heading" class="alt-font text-dark-gray fw-600 fs-28 mb-25px">
-            Contact details
-          </h2>
-          <div class="row row-cols-1 row-cols-md-2 g-4">
-            <div v-if="contact?.supportEmail" class="col" data-contact-channel="support-email">
-              <span class="d-block fw-600 text-dark-gray">Customer support</span>
-              <a :href="`mailto:${contact.supportEmail}`">{{ contact.supportEmail }}</a>
-            </div>
-            <div v-if="contact?.privacyEmail" class="col" data-contact-channel="privacy-email">
-              <span class="d-block fw-600 text-dark-gray">Privacy inquiries</span>
-              <a :href="`mailto:${contact.privacyEmail}`">{{ contact.privacyEmail }}</a>
-            </div>
-            <div v-if="contact?.publicPhone" class="col" data-contact-channel="phone">
-              <span class="d-block fw-600 text-dark-gray">Phone</span>
-              <a :href="`tel:${contact.publicPhone}`">{{ contact.publicPhone }}</a>
-            </div>
-          </div>
-          <p v-if="serviceHoursText && contact?.timeZone" class="mt-25px mb-0">
-            Service hours: {{ serviceHoursText }} ({{ contact.timeZone }})
-          </p>
         </div>
       </section>
 

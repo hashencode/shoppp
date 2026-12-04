@@ -29,6 +29,9 @@ const editorMode = inject(storefrontEditorModeKey, false);
 const commerceMode = inject(liveCommerceModeKey, false);
 const editingStore = editorMode && commerceMode;
 const isLive = computed(() => properties.viewModel.kind === "checkout");
+const submitLabel = computed(() =>
+  properties.viewModel.kind === "checkout" ? properties.viewModel.action.label : "Place order",
+);
 const initialFixtureData =
   properties.viewModel.kind === "theme-section"
     ? (properties.viewModel.data as unknown as FashionStoreLegacyCheckoutData)
@@ -991,7 +994,7 @@ onBeforeUnmount(() => {
                   "
                 >
                   <span
-                    ><span class="btn-double-text" data-text="Place order">Place order</span></span
+                    ><span class="btn-double-text" :data-text="submitLabel">{{ submitLabel }}</span></span
                   >
                 </button>
                 <p v-if="submitError || (!isLive && loadError)" class="form-error mt-15px" role="alert">
@@ -1047,6 +1050,9 @@ onBeforeUnmount(() => {
     grid-template-columns: max-content minmax(0, 1fr);
   }
 
+  .fashion-checkout-submit.btn-switch-text.btn-large > span {
+    padding-inline: 0.25em;
+  }
 }
 
 @media (min-width: 576px) {
