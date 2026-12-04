@@ -14,8 +14,9 @@ test("published Product without reviews or assurance keeps each visible state tr
 
     const product = page.locator("[data-fashion-store-product]");
     await expect(product).toBeVisible();
-    await expect(product.locator(".fashion-product-rating-count")).toHaveText("0 Reviews");
-    const reviewsTab = product.getByRole("tab", { name: "Reviews (0)" });
+    await expect(product.locator(".fashion-product-rating-star-group")).toHaveCount(0);
+    await expect(product.locator(".fashion-product-rating-count")).toHaveCount(0);
+    const reviewsTab = product.getByRole("tab", { name: "Write a review" });
     await expect(reviewsTab).toBeVisible();
     await expect(product.locator("[data-product-assurance]")).toContainText(
       "Delivery timing: Not available",
@@ -33,10 +34,10 @@ test("published Product without reviews or assurance keeps each visible state tr
     await page.screenshot({ path: `${captureDirectory}/product-${width}.png`, fullPage: true });
 
     await reviewsTab.click();
-    const reviews = product.getByRole("tabpanel", { name: "Reviews (0)" });
+    const reviews = product.getByRole("tabpanel", { name: "Write a review" });
     await expect(reviews).toBeVisible();
     await expect(product.locator("#product-panel-description")).toBeHidden();
-    await expect(reviews).toContainText("No published reviews are available.");
+    await expect(reviews).not.toContainText("No published reviews are available.");
     await expect(reviews.locator(".fashion-product-reviews")).toHaveCount(0);
     await expect(reviews.getByRole("button", { name: "Submit review" })).toBeVisible();
     await expect(reviews.locator(".fashion-product-rating-distribution")).toHaveCount(0);

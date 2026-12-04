@@ -3,8 +3,10 @@ import FashionStoreIcon from "./FashionStoreIcon.vue";
 const properties = defineProps<{
   alt: string;
   current: number;
+  height: number;
   src: string;
   total: number;
+  width: number;
 }>();
 
 const emit = defineEmits<{
@@ -140,8 +142,16 @@ defineExpose({ open });
   >
     <div class="modal-dialog modal-fullscreen m-0">
       <div class="modal-content border-0 rounded-0">
-        <figure class="fashion-product-lightbox-figure">
-          <img :src="properties.src" :alt="properties.alt" width="600" height="765" />
+        <figure
+          class="fashion-product-lightbox-figure"
+          :style="{ '--preview-ratio': properties.width / properties.height }"
+        >
+          <img
+            :src="properties.src"
+            :alt="properties.alt"
+            :width="properties.width"
+            :height="properties.height"
+          />
           <figcaption class="fashion-product-lightbox-caption">
             <span>{{ properties.alt }}</span>
             <span>{{ properties.current }} of {{ properties.total }}</span>
@@ -157,6 +167,7 @@ defineExpose({ open });
           <FashionStoreIcon name="x" aria-hidden="true" />
         </button>
         <button
+          v-if="properties.total > 1"
           class="fashion-product-lightbox-previous"
           type="button"
           aria-label="Previous preview image"
@@ -165,6 +176,7 @@ defineExpose({ open });
           <FashionStoreIcon name="arrow-left" aria-hidden="true" />
         </button>
         <button
+          v-if="properties.total > 1"
           class="fashion-product-lightbox-next"
           type="button"
           aria-label="Next preview image"
@@ -189,6 +201,8 @@ defineExpose({ open });
 }
 
 .fashion-product-lightbox .modal-content {
+  display: grid;
+  place-items: center;
   height: 100%;
   background: rgb(11 11 11 / 80%);
 }
@@ -199,36 +213,39 @@ defineExpose({ open });
 }
 
 .fashion-product-lightbox-figure {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  max-width: calc(100vw - 180px);
-  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  width: min(calc(100vw - 180px), calc((100dvh - 116px) * var(--preview-ratio)));
+  max-height: calc(100dvh - 100px);
   margin: 0;
-  line-height: 0;
-  transform: translate(-50%, -50%);
   animation: fashion-product-lightbox-fade 0.4s both;
 }
 
 .fashion-product-lightbox-figure img {
   display: block;
-  width: auto;
-  height: 100%;
-  max-width: 100%;
-  padding: 40px 0;
+  width: 100%;
+  height: auto;
+  min-height: 0;
   object-fit: contain;
 }
 
 .fashion-product-lightbox-caption {
-  position: absolute;
-  right: 0;
-  bottom: 6px;
-  left: 0;
   display: flex;
+  gap: 8px;
   justify-content: space-between;
+  margin-top: 6px;
   color: #f3f3f3;
   font-size: 12px;
   line-height: 18px;
+}
+
+.fashion-product-lightbox-caption span:first-child {
+  overflow-wrap: anywhere;
+}
+
+.fashion-product-lightbox-caption span:last-child {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .fashion-product-lightbox button {
@@ -282,42 +299,31 @@ defineExpose({ open });
 
 @media (max-width: 800px) {
   .fashion-product-lightbox-figure {
-    max-width: calc(100vw - 12px);
-  }
-
-  .fashion-product-lightbox-figure img {
-    width: 100%;
-    height: auto;
-    max-height: 100dvh;
-    padding: 0;
-  }
-
-  .fashion-product-lightbox-caption {
-    bottom: 3px;
-    padding: 3px 5px;
-    background: rgb(0 0 0 / 60%);
+    width: min(calc(100vw - 24px), calc((100dvh - 116px) * var(--preview-ratio)));
   }
 
   .fashion-product-lightbox-close {
-    top: 0;
-    right: 0;
-    width: 35px;
-    height: 35px;
-    border-radius: 0;
-    background: rgb(0 0 0 / 60%) !important;
-    color: #fff !important;
+    top: 8px;
+    right: 12px;
+    width: 44px;
+    height: 44px;
+  }
+
+  .fashion-product-lightbox-previous,
+  .fashion-product-lightbox-next {
+    top: auto;
+    bottom: 8px;
+    width: 44px;
+    height: 44px;
+    transform: none;
   }
 
   .fashion-product-lightbox-previous {
-    left: 0;
-    transform: translateY(-50%) scale(0.75);
-    transform-origin: left center;
+    left: 12px;
   }
 
   .fashion-product-lightbox-next {
-    right: 0;
-    transform: translateY(-50%) scale(0.75);
-    transform-origin: right center;
+    right: 12px;
   }
 }
 

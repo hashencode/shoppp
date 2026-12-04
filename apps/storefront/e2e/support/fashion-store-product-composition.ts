@@ -28,12 +28,8 @@ export async function expectFashionStoreProductComposition(
   await expect(secondaryActions.locator(".icon-with-text-style-08 .feature-box")).toHaveCount(
     expectation.secondaryActionCount,
   );
-  await expect(
-    product.locator(".fashion-product-options > fieldset:not(:last-child) > .d-flex.mb-20px"),
-  ).toHaveCount(1);
-  await expect(
-    product.locator(".fashion-product-options > fieldset:last-child > .d-flex.mb-35px"),
-  ).toHaveCount(1);
+  await expect(product.getByRole("group", { name: "Color" })).toBeVisible();
+  await expect(product.getByRole("group", { name: "Size" })).toBeVisible();
 
   const swatches = product.locator("[data-product-option-swatch]");
   await expect(swatches).toHaveCount(expectation.expectedSwatches.length);

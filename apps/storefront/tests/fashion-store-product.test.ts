@@ -227,7 +227,7 @@ describe("Fashion Store product detail", () => {
     ).toBe(true);
     expect(JSON.stringify(fashionStoreProductRegionLedger)).not.toContain("fixtureTreatments");
     expect(JSON.stringify(fashionStoreProductRegionLedger)).not.toContain("liveTreatments");
-    for (const id of ["information-panel", "shipping-panel", "reviews-panel"]) {
+    for (const id of ["information-panel", "shipping-panel"]) {
       expect(
         fashionStoreProductRegionLedger.find((region) => region.id === id)?.allowedTreatments,
       ).toContain("source-shaped-empty");
@@ -285,13 +285,11 @@ describe("Fashion Store product detail", () => {
     expect(component).toContain(
       "v-else-if=\"presentation.optionalRegions.shipping === 'source-shaped-empty'\"",
     );
-    expect(component).toContain(
-      "v-else-if=\"presentation.optionalRegions.reviews === 'source-shaped-empty'\"",
-    );
+    expect(component).not.toContain("No published reviews are available.");
     expect(component).not.toContain("25,000+");
     expect(component).not.toContain("<strong>Express:</strong>");
-    expect(component).toContain("Related products are not available for this item.");
-    expect(component).not.toContain(
+    expect(component).not.toContain("Related products are not available for this item.");
+    expect(component).toContain(
       '<section v-if="presentation.relatedProducts.length" class="pt-0 fashion-product-related">',
     );
     expect(component).not.toContain("2,488 Reviews");

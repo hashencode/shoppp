@@ -328,13 +328,13 @@ export const fashionStoreProductRegionLedger = [
     sourceSelector: "#tab_five3 > .row",
   },
   {
-    allowedTreatments: ["populated", "source-shaped-empty"],
+    allowedTreatments: ["populated", "hidden"],
     dataOwner: "published review capability",
     forbiddenWhenUnavailable: ["25,000+", "2,488 Reviews", "Average customer ratings"],
     geometryAnchors: [{ classes: ["row", "align-items-center"], viewport: "all" }],
     id: "reviews-panel",
-    implementationEvidence: ['data-product-region-state="reviews"'],
-    implementationSelector: "#product-panel-reviews [data-product-region-state='reviews']",
+    implementationEvidence: ['v-if="showReviews"', 'id="product-panel-reviews"'],
+    implementationSelector: "#product-panel-reviews",
     sourceClasses: ["row", "align-items-center", "mb-6", "sm-mb-10"],
     sourceEvidence: [
       '<div class="tab-pane fade in" id="tab_five4">',
@@ -343,7 +343,7 @@ export const fashionStoreProductRegionLedger = [
     sourceSelector: "#tab_five4 > .row.align-items-center",
   },
   {
-    allowedTreatments: ["populated", "source-shaped-empty"],
+    allowedTreatments: ["populated", "hidden"],
     dataOwner: "Catalog related products",
     geometryAnchors: [
       { classes: ["grid-4col", "md-grid-3col"], viewport: "desktop" },

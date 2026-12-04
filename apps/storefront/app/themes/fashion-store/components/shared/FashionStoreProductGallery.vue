@@ -219,7 +219,10 @@ defineExpose({ restoreImageFocus, select });
 
 <template>
   <div class="row overflow-hidden position-relative">
-    <div class="col-12 col-lg-10 position-relative order-lg-2 product-image ps-30px md-ps-15px">
+    <div
+      class="col-12 position-relative order-lg-2 product-image"
+      :class="{ 'col-lg-10 ps-30px md-ps-15px': loopEnabled }"
+    >
       <Swiper
         class="product-image-slider"
         tabindex="0"
@@ -276,7 +279,7 @@ defineExpose({ restoreImageFocus, select });
         </SwiperSlide>
       </Swiper>
     </div>
-    <div class="col-12 col-lg-2 order-lg-1 position-relative single-product-thumb">
+    <div v-if="loopEnabled" class="col-12 col-lg-2 order-lg-1 position-relative single-product-thumb">
       <Swiper
         class="product-image-thumb slider-vertical"
         slides-per-view="auto"

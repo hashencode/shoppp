@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { liveCommerceModeKey } from "../../../../theme-engine/runtime-commerce";
 import type { ThemeAssetResolver } from "../../../../theme-engine/assets";
+import { storefrontEditorModeKey } from "../../../../theme-engine/editor-context";
 import type { ProductPageModel } from "../../../../theme-engine/view-models";
 import {
   normalizeFashionStoreProductPresentation,
@@ -28,16 +29,42 @@ const properties = defineProps<{
 const presentation = computed(() => normalizeFashionStoreProductPresentation(properties.viewModel));
 const actionPort = useFashionStoreProductActionPort(presentation);
 const storeProduct = inject(liveCommerceModeKey, false) || actionPort.authoritative;
+const canSubmitReview = !inject(storefrontEditorModeKey, false);
 const runtimeProduct = ref<FashionStoreProductRuntimeState | null>(null);
-const runtimeState = ref<{ kind: "checking" | "error" | "ready"; message: string }>({
+const runtimeState = ref<{
+  kind: "checking" | "error" | "ready";
+  message: string;
+  messageVariantId?: string;
+}>({
   kind: actionPort.authoritative ? "checking" : "ready",
   message: actionPort.authoritative
     ? "Checking current price and availability…"
     : "Preview product details are available.",
 });
 const hydrated = ref(false);
-const initialVariant = presentation.value.variants.find(({ selected }) => selected);
-const selectedOptions = ref<Record<string, string>>({ ...(initialVariant?.optionValues ?? {}) });
+// Keep the release's option order and labels when Commerce refreshes stock and prices.
+const displayedOptionGroups = computed(() =>
+  presentation.value.optionGroups.map((group) => {
+    const releasedValues = group.values.filter((value) =>
+      presentation.value.variants.some(({ optionValues }) => optionValues[group.name] === value),
+    );
+    return releasedValues.length === 1 ? { ...group, values: releasedValues } : group;
+  }),
+);
+const fixedOptions = computed(() =>
+  Object.fromEntries(
+    displayedOptionGroups.value.flatMap(({ name, values }) =>
+      values.length === 1 ? [[name, values[0]!] as const] : [],
+    ),
+  ),
+);
+function initialOptions(): Record<string, string> {
+  return {
+    ...fixedOptions.value,
+    ...presentation.value.variants.find(({ selected }) => selected)?.optionValues,
+  };
+}
+const selectedOptions = ref(initialOptions());
 const quantity = ref(1);
 const optionError = ref("");
 const optionErrorElement = ref<HTMLElement | null>(null);
@@ -45,7 +72,17 @@ const galleryIndex = ref(0);
 const galleryPaused = ref(false);
 const failedDescriptionMediaSource = ref("");
 const activeTab = ref<"description" | "information" | "shipping" | "reviews">("description");
-const tabIds = ["description", "information", "shipping", "reviews"] as const;
+const allTabIds = ["description", "information", "shipping", "reviews"] as const;
+const hasPublishedReviews = computed(() => presentation.value.optionalRegions.reviews === "populated");
+const showReviews = computed(() => hasPublishedReviews.value || canSubmitReview);
+const tabIds = computed(() =>
+  showReviews.value ? allTabIds : allTabIds.filter((tab) => tab !== "reviews"),
+);
+const reviewTabLabel = computed(() => {
+  const count = presentation.value.reviewSummary.count;
+  if (count) return `Reviews (${count})`;
+  return hasPublishedReviews.value ? "Reviews" : "Write a review";
+});
 const cartAddCount = ref(0);
 const pendingCartAdd = ref<symbol | null>(null);
 const cartAdded = ref(false);
@@ -74,9 +111,6 @@ const productGallery = ref<InstanceType<typeof FashionStoreProductGallery>>();
 const lightbox = ref<InstanceType<typeof FashionStoreProductLightbox>>();
 let revalidationVersion = 0;
 
-// Labels and ordering are immutable release presentation. Commerce revalidation may only
-// refresh mutable variant availability, pricing, inventory-derived outcomes, and media.
-const displayedOptionGroups = computed(() => presentation.value.optionGroups);
 const displayedVariants = computed(
   () => runtimeProduct.value?.variants ?? presentation.value.variants,
 );
@@ -88,6 +122,7 @@ const displayedGallery = computed(
 const galleryImages = computed(() =>
   displayedGallery.value.map((item) => (item.kind === "theme-asset" ? item.path : item)),
 );
+const activeImage = computed(() => displayedGallery.value[galleryIndex.value]);
 const selectedVariant = computed(() =>
   displayedVariants.value.find((variant) =>
     displayedOptionGroups.value.every(
@@ -95,6 +130,10 @@ const selectedVariant = computed(() =>
     ),
   ),
 );
+const runtimeMessage = computed(() => {
+  const { message, messageVariantId } = runtimeState.value;
+  return messageVariantId && messageVariantId !== selectedVariant.value?.id ? "" : message;
+});
 const displayedPrice = computed(
   () => selectedVariant.value?.priceLabel ?? presentation.value.priceLabel,
 );
@@ -226,7 +265,11 @@ function optionValueAvailable(groupName: string, value: string): boolean {
       variant.optionValues[groupName] === value &&
       displayedOptionGroups.value.every(({ name }, index) => {
         const selected = selectedOptions.value[name];
-        return index >= groupIndex || !selected || variant.optionValues[name] === selected;
+        return (
+          (index >= groupIndex && !Object.hasOwn(fixedOptions.value, name)) ||
+          !selected ||
+          variant.optionValues[name] === selected
+        );
       }),
   );
 }
@@ -234,14 +277,17 @@ function optionValueAvailable(groupName: string, value: string): boolean {
 function selectOption(groupName: string, value: string): void {
   if (selectedOptions.value[groupName] === value) return;
   const groupIndex = displayedOptionGroups.value.findIndex(({ name }) => name === groupName);
-  selectedOptions.value = Object.fromEntries([
-    ...displayedOptionGroups.value
-      .slice(0, groupIndex)
-      .flatMap(({ name }) =>
-        selectedOptions.value[name] ? [[name, selectedOptions.value[name]!] as const] : [],
-      ),
-    [groupName, value],
-  ]);
+  selectedOptions.value = {
+    ...fixedOptions.value,
+    ...Object.fromEntries(
+      displayedOptionGroups.value
+        .slice(0, groupIndex)
+        .flatMap(({ name }) =>
+          selectedOptions.value[name] ? [[name, selectedOptions.value[name]!] as const] : [],
+        ),
+    ),
+    [groupName]: value,
+  };
   if (groupName === "color") galleryIndex.value = 0;
   optionError.value = "";
   cartAdded.value = false;
@@ -273,14 +319,20 @@ async function revalidate(): Promise<boolean> {
     ) {
       return false;
     }
+    const previousPrice = displayedPrice.value;
     runtimeProduct.value = nextRuntimeProduct;
-    runtimeState.value = {
-      kind: "ready",
-      message:
-        runtimeProduct.value?.availability === "in-stock"
-          ? "Current price and availability verified."
-          : "This product is currently unavailable.",
-    };
+    let message = "";
+    let messageVariantId: string | undefined;
+    if (runtimeProduct.value?.availability !== "in-stock") {
+      message = "This product is currently unavailable.";
+    } else if (selectedVariant.value?.availability === "out-of-stock") {
+      message = "The selected option is unavailable. Choose another option.";
+      messageVariantId = selectedVariant.value.id;
+    } else if (displayedPrice.value !== previousPrice) {
+      message = "The price has changed. Review the current price before adding this item.";
+      messageVariantId = selectedVariant.value?.id;
+    }
+    runtimeState.value = { kind: "ready", message, messageVariantId };
     return Boolean(runtimeProduct.value);
   } catch {
     if (version !== revalidationVersion) return false;
@@ -302,8 +354,7 @@ function resetProductState(): void {
       ? "Checking current price and availability…"
       : "Preview product details are available.",
   };
-  const nextInitialVariant = presentation.value.variants.find(({ selected }) => selected);
-  selectedOptions.value = { ...(nextInitialVariant?.optionValues ?? {}) };
+  selectedOptions.value = initialOptions();
   quantity.value = 1;
   optionError.value = "";
   galleryIndex.value = 0;
@@ -407,17 +458,18 @@ function handleGalleryClosed(): void {
   productGallery.value?.restoreImageFocus(hiddenPreview ?? null);
 }
 
-async function showSpecifications() {
-  activeTab.value = "information";
+async function showProductTab(tab: "information" | "reviews") {
+  activeTab.value = tab;
   await nextTick();
-  document.getElementById("product-tab-information")?.focus();
+  document.getElementById(`product-tab-${tab}`)?.focus();
 }
 
 function handleTabKey(event: KeyboardEvent, index: number): void {
   if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
   event.preventDefault();
+  const tabs = tabIds.value;
   activeTab.value =
-    tabIds[(index + (event.key === "ArrowRight" ? 1 : -1) + tabIds.length) % tabIds.length]!;
+    tabs[(index + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length]!;
   void nextTick(() =>
     document.querySelector<HTMLButtonElement>(`#product-tab-${activeTab.value}`)?.focus(),
   );
@@ -500,10 +552,12 @@ watch(
                 :aria-label="presentation.name"
               />
               <FashionStoreProductLightbox
-                v-if="displayedGallery[galleryIndex]"
+                v-if="activeImage"
                 ref="lightbox"
                 :src="gallerySource(galleryIndex)"
-                :alt="displayedGallery[galleryIndex]!.alt ?? presentation.name"
+                :alt="activeImage.alt ?? presentation.name"
+                :width="activeImage.kind === 'url' ? activeImage.width : 600"
+                :height="activeImage.kind === 'url' ? activeImage.height : 765"
                 :current="galleryIndex + 1"
                 :total="displayedGallery.length"
                 @previous="showGallery(galleryIndex - 1)"
@@ -535,8 +589,19 @@ watch(
               <h4 v-if="!storeProduct" class="alt-font text-dark-gray fw-500 mb-5px" role="heading" aria-level="2">
                 {{ presentation.name }}
               </h4>
-              <div class="d-block d-sm-flex align-items-center mb-15px fashion-product-rating-line">
-                <div class="me-10px xs-me-0 fashion-product-rating-star-group">
+              <a
+                v-if="storeProduct && presentation.purchaseStatus !== 'unverified'"
+                class="fashion-product-purchase-link"
+                href="#product-purchase-options"
+              >
+                Purchase options
+                <FashionStoreIcon name="chevron-down" aria-hidden="true" />
+              </a>
+              <div
+                v-if="presentation.reviewSummary.count || (presentation.purchaseStatus !== 'unverified' && selectedVariant?.sku)"
+                class="d-block d-sm-flex align-items-center mb-15px fashion-product-rating-line"
+              >
+                <div v-if="presentation.reviewSummary.count" class="me-10px xs-me-0 fashion-product-rating-star-group">
                   <span
                     class="ls-minus-1px icon-small"
                     role="img"
@@ -552,9 +617,10 @@ watch(
                   </span>
                 </div>
                 <button
+                  v-if="presentation.reviewSummary.count"
                   type="button"
                   class="me-25px text-dark-gray fw-500 section-link xs-me-0 fashion-product-rating-count"
-                  @click="activeTab = 'reviews'"
+                  @click="showProductTab('reviews')"
                 >
                   {{ presentation.reviewSummary.label }}
                 </button>
@@ -582,75 +648,79 @@ watch(
 
               <div
                 v-if="presentation.purchaseStatus !== 'unverified'"
+                id="product-purchase-options"
                 class="fashion-product-options mt-20px"
+                tabindex="-1"
               >
-                <fieldset
-                  v-for="(group, groupIndex) in displayedOptionGroups"
-                  :key="group.name"
-                  class="border-0 p-0 m-0"
-                >
-                  <legend class="visually-hidden">{{ optionDisplayName(group.name) }}</legend>
-                  <div
-                    class="d-flex align-items-center"
-                    :class="groupIndex === displayedOptionGroups.length - 1 ? 'mb-35px' : 'mb-20px'"
-                  >
-                    <span class="text-dark-gray alt-font me-15px fw-500">{{
-                      optionDisplayName(group.name)
-                    }}</span>
-                    <ul
-                      :class="
-                        optionDefinition(group.name)?.presentation === 'color' &&
-                        optionDefinition(group.name)?.values.every(({ swatch }) => Boolean(swatch))
-                          ? 'shop-color fashion-product-color-swatches'
-                          : 'shop-size'
-                      "
-                      class="mb-0"
+                <template v-for="(group, groupIndex) in displayedOptionGroups" :key="group.name">
+                  <p v-if="group.values.length === 1" class="mb-2">
+                    <span class="text-dark-gray alt-font fw-500">{{ optionDisplayName(group.name) }}:</span>
+                    {{ group.values[0] }}
+                  </p>
+                  <fieldset v-else class="border-0 p-0 m-0">
+                    <legend class="visually-hidden">{{ optionDisplayName(group.name) }}</legend>
+                    <div
+                      class="d-flex align-items-center"
+                      :class="groupIndex === displayedOptionGroups.length - 1 ? 'mb-35px' : 'mb-20px'"
                     >
-                      <li v-for="(value, valueIndex) in group.values" :key="value">
-                        <input
-                          :id="optionInputId(groupIndex, valueIndex)"
-                          class="fashion-product-option-input"
-                          type="radio"
-                          :name="`product-${group.name}`"
-                          :value="value"
-                          :checked="selectedOptions[group.name] === value"
-                          :disabled="
-                            (actionPort.authoritative &&
-                              (!hydrated || runtimeState.kind !== 'ready')) ||
-                            !optionValueAvailable(group.name, value)
-                          "
-                          aria-describedby="product-option-error"
-                          @change="selectOption(group.name, value)"
-                        />
-                        <label :for="optionInputId(groupIndex, valueIndex)">
-                          <span
-                            v-if="
-                              optionDefinition(group.name)?.presentation === 'color' &&
-                              Boolean(optionValueDefinition(group.name, value)?.swatch)
+                      <span class="text-dark-gray alt-font me-15px fw-500">{{
+                        optionDisplayName(group.name)
+                      }}</span>
+                      <ul
+                        :class="
+                          optionDefinition(group.name)?.presentation === 'color' &&
+                          optionDefinition(group.name)?.values.every(({ swatch }) => Boolean(swatch))
+                            ? 'shop-color fashion-product-color-swatches'
+                            : 'shop-size'
+                        "
+                        class="mb-0"
+                      >
+                        <li v-for="(value, valueIndex) in group.values" :key="value">
+                          <input
+                            :id="optionInputId(groupIndex, valueIndex)"
+                            class="fashion-product-option-input"
+                            type="radio"
+                            :name="`product-${group.name}`"
+                            :value="value"
+                            :checked="selectedOptions[group.name] === value"
+                            :disabled="
+                              (actionPort.authoritative &&
+                                (!hydrated || runtimeState.kind !== 'ready')) ||
+                              !optionValueAvailable(group.name, value)
                             "
-                            data-product-option-swatch
-                            :data-product-option-label="value"
-                            :style="{
-                              backgroundColor: optionValueDefinition(group.name, value)?.swatch,
-                            }"
-                          ></span>
-                          <span
-                            v-if="
-                              optionDefinition(group.name)?.presentation === 'color' &&
-                              Boolean(optionValueDefinition(group.name, value)?.swatch)
-                            "
-                            class="visually-hidden"
-                            >{{ value }}</span
-                          >
-                          <span v-else>{{ value }}</span>
-                        </label>
-                      </li>
-                    </ul>
-                  </div>
+                            aria-describedby="product-option-error"
+                            @change="selectOption(group.name, value)"
+                          />
+                          <label :for="optionInputId(groupIndex, valueIndex)">
+                            <span
+                              v-if="
+                                optionDefinition(group.name)?.presentation === 'color' &&
+                                Boolean(optionValueDefinition(group.name, value)?.swatch)
+                              "
+                              data-product-option-swatch
+                              :data-product-option-label="value"
+                              :style="{
+                                backgroundColor: optionValueDefinition(group.name, value)?.swatch,
+                              }"
+                            ></span>
+                            <span
+                              v-if="
+                                optionDefinition(group.name)?.presentation === 'color' &&
+                                Boolean(optionValueDefinition(group.name, value)?.swatch)
+                              "
+                              class="visually-hidden"
+                              >{{ value }}</span
+                            >
+                            <span v-else>{{ value }}</span>
+                          </label>
+                        </li>
+                      </ul>
+                    </div>
+                  </fieldset>
                   <button v-if="storeProduct && group.name.toLowerCase() === 'size' && presentation.specifications.length"
                     type="button" class="border-0 bg-transparent p-0 mb-15px fs-14 text-decoration-underline"
-                    @click="showSpecifications">View specifications</button>
-                </fieldset>
+                    @click="showProductTab('information')">View specifications</button>
+                </template>
               </div>
 
               <p
@@ -716,12 +786,12 @@ watch(
               <p
                 v-if="actionPort.authoritative && presentation.purchaseStatus !== 'unverified'"
                 class="mt-15px"
-                :class="{ 'visually-hidden': cartAdded }"
+                :class="{ 'visually-hidden': cartAdded || !runtimeMessage }"
                 :role="runtimeState.kind === 'error' ? 'alert' : 'status'"
                 aria-live="polite"
                 data-live-product-status
               >
-                {{ runtimeState.message }}
+                {{ runtimeMessage }}
               </p>
               <div v-if="!storeProduct" class="row mb-20px fashion-product-secondary-actions">
                 <div
@@ -860,7 +930,7 @@ watch(
                         : tab === "shipping"
                           ? "Shipping and return"
                           : tab === "reviews"
-                            ? `Reviews (${presentation.reviewSummary.count})`
+                            ? reviewTabLabel
                             : "Description"
                     }}
                     <span class="tab-border bg-dark-gray"></span>
@@ -1036,6 +1106,7 @@ watch(
                   </div>
                 </div>
                 <div
+                  v-if="showReviews"
                   id="product-panel-reviews"
                   class="tab-pane fade in fashion-product-tab-panel"
                   :class="{ active: activeTab === 'reviews', show: activeTab === 'reviews' }"
@@ -1043,8 +1114,9 @@ watch(
                   aria-labelledby="product-tab-reviews"
                   :hidden="activeTab !== 'reviews'"
                 >
-                  <template v-if="presentation.optionalRegions.reviews === 'populated'">
+                  <template v-if="hasPublishedReviews">
                     <div
+                      v-if="presentation.reviewSummary.count"
                       class="row align-items-center mb-6 sm-mb-10 fashion-product-review-overview"
                     >
                       <div class="col-lg-4 col-md-12 col-sm-7 md-mb-30px text-center text-lg-start">
@@ -1152,18 +1224,7 @@ watch(
                       </div>
                     </div>
                   </template>
-                  <div
-                    v-else-if="presentation.optionalRegions.reviews === 'source-shaped-empty'"
-                    class="row align-items-center mb-6 sm-mb-10"
-                    data-product-region-state="reviews"
-                  >
-                    <div class="col-12 text-center">
-                      <h5 class="alt-font text-dark-gray fw-500 mb-0">
-                        No published reviews are available.
-                      </h5>
-                    </div>
-                  </div>
-                  <div class="row justify-content-center fashion-product-review-form">
+                  <div v-if="canSubmitReview" class="row justify-content-center fashion-product-review-form">
                     <div class="col-12">
                       <div class="p-7 lg-p-5 sm-p-7 bg-very-light-gray">
                         <div class="row justify-content-center mb-30px sm-mb-10px">
@@ -1386,7 +1447,7 @@ watch(
         </div>
       </section>
 
-      <section class="pt-0 fashion-product-related">
+      <section v-if="presentation.relatedProducts.length" class="pt-0 fashion-product-related">
         <div class="container">
           <div class="row mb-5">
             <div class="col-12 text-center">
@@ -1399,7 +1460,6 @@ watch(
             </div>
           </div>
           <ul
-            v-if="presentation.relatedProducts.length"
             class="shop-modern shop-wrapper grid grid-4col md-grid-3col sm-grid-2col xs-grid-1col gutter-extra-large text-center"
           >
             <li class="grid-sizer" aria-hidden="true"></li>
@@ -1410,9 +1470,6 @@ watch(
               :resolve-asset="resolveAsset"
             />
           </ul>
-          <p v-else class="mb-0 text-center" data-product-region-state="related-products">
-            Related products are not available for this item.
-          </p>
         </div>
       </section>
 
@@ -1431,6 +1488,30 @@ watch(
   line-height: 1.2;
   margin-bottom: 5px;
 }
+
+.fashion-product-purchase-link {
+  display: none;
+}
+
+@media (max-width: 991px) {
+  .fashion-product-purchase-link {
+    display: inline-flex;
+    align-items: center;
+    justify-self: start;
+    gap: 8px;
+    min-height: 44px;
+    margin-bottom: 10px;
+    color: var(--dark-gray);
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  #product-purchase-options {
+    scroll-margin-top: 85px;
+  }
+}
+
 @media (min-width: 768px) and (max-width: 991px) {
   .released-product .fashion-product-gallery {
     width: 54%;
@@ -1452,7 +1533,7 @@ watch(
     display: contents;
   }
   .released-product .product-info > * {
-    order: 4;
+    order: 5;
     margin-inline: 15px;
   }
   .released-product .product-info > .fashion-product-heading {
@@ -1462,8 +1543,11 @@ watch(
   .released-product .product-info > .product-price {
     order: 2;
   }
-  .released-product .fashion-product-gallery {
+  .released-product .product-info > .fashion-product-purchase-link {
     order: 3;
+  }
+  .released-product .fashion-product-gallery {
+    order: 4;
   }
 }
 </style>
