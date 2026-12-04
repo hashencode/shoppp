@@ -12,7 +12,7 @@ import {
   experienceBuildInputSchema,
   renderActiveThemeModule,
 } from "../apps/storefront/scripts/prepare-experience";
-import { fashionStoreEditorDescriptor, fashionStoreVisualV13Package } from "../apps/storefront/app/themes/fashion-store/authoring/package";
+import { fashionStoreCampaignV14Package, fashionStoreEditorDescriptor, fashionStoreVisualV13Package } from "../apps/storefront/app/themes/fashion-store/authoring/package";
 import { fashionStoreSuccessorPackage } from "../apps/storefront/app/themes/fashion-store/package-registry";
 
 const source = resolve(import.meta.dir, "../apps/storefront");
@@ -101,7 +101,7 @@ try {
   });
   if (input.environment !== "public") throw new Error("Expected an approved public input.");
   // Old exact readers remain buildable with the current selectable catalog.
-  for (const retained of [fashionStoreSuccessorPackage, fashionStoreVisualV13Package]) {
+  for (const retained of [fashionStoreSuccessorPackage, fashionStoreVisualV13Package, fashionStoreCampaignV14Package]) {
     const previous = experienceSnapshotSchema.parse({
       ...snapshot,
       themeVersion: retained.manifest.themeVersion,

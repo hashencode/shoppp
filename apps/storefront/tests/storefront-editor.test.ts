@@ -9,7 +9,7 @@ import { catalogReleaseV3Schema, type PageTemplate, themePackageSchema } from "@
 import { composeEditorExperienceRoute } from "../app/theme-engine/composer";
 import { fashionStoreCompositionAdapter } from "../app/themes/fashion-store/composition";
 import { fashionStoreSectionComposition } from "../app/themes/fashion-store/successor/composition";
-import { fashionStoreEditorPackage } from "../app/themes/fashion-store/authoring/package";
+import { fashionStoreCampaignV14Package, fashionStoreEditorPackage } from "../app/themes/fashion-store/authoring/package";
 import { editorDocument, editorRelease } from "./fixtures/editor-context";
 import { themeStyleCss } from "../app/theme-engine/styles";
 import { fashionStoreSuccessorPackage } from '../app/themes/fashion-store/package-registry';
@@ -22,6 +22,20 @@ function compose(document = editorDocument, release = editorRelease) {
   });
 }
 describe("transient visual editor composition", () => {
+  test("limits campaign destinations by exact package version", () => {
+    for (const source of [fashionStoreCampaignV14Package, fashionStoreEditorPackage]) {
+      const theme = structuredClone(source);
+      const settings = theme.presets[0]!.templates[0]!.sections[0]!.blocks[0]!.settings;
+      settings.destination = { label: "Summer edit", targetBehavior: "same-window", target: {
+        kind: "internal", reference: { kind: "page", id: "page.summer" },
+      } };
+      expect(themePackageSchema.safeParse(theme).success).toBe(source === fashionStoreEditorPackage);
+      settings.destination = { label: "External", targetBehavior: "same-window", target: {
+        kind: "external", url: "https://example.com/summer",
+      } };
+      expect(themePackageSchema.safeParse(theme).success).toBe(false);
+    }
+  });
   test("previews and publishes the same campaign destination and price", () => {
     const document = structuredClone(editorDocument);
     const home = document.templates[0]!;
@@ -30,7 +44,7 @@ describe("transient visual editor composition", () => {
     const release = structuredClone(editorRelease);
     const collection = release.collections.find((item) => item.productIds.length > 1)!;
     const product = release.products.find((item) => collection.productIds.includes(item.id))!;
-    const setTarget = (kind: "product" | "collection", id: string) => {
+    const setTarget = (kind: "product" | "collection" | "page", id: string) => {
       slide.settings.destination = { label: "Shop", target: { kind: "internal", reference: { kind, id } }, targetBehavior: "same-window" };
     };
     const check = (expected: { href: string; price: string; buttonLabel?: string }) => {
@@ -74,6 +88,18 @@ describe("transient visual editor composition", () => {
     check({ href: "", price: "" });
     slide.settings.price = "$72.00";
     check({ href: "", price: "$72.00" });
+    const campaign = {
+      id: "page.summer", kind: "page" as const, slug: "summer", route: "/pages/summer",
+      title: "Summer edit", digest: "a".repeat(64), version: 1, payload: { sections: [{ id: "intro", kind: "paragraph" as const, text: "A summer collection." }] },
+    };
+    release.content.push(campaign);
+    setTarget("page", campaign.id);
+    slide.settings.price = "";
+    check({ href: "", price: "" });
+    release.routes.push(campaign.route);
+    release.routeOutput.push(campaign.route);
+    slide.settings["button-label"] = "Explore the summer edit";
+    check({ href: campaign.route, price: "", buttonLabel: "Explore the summer edit" });
   });
   test("upgrades saved campaign destinations while preserving manual prices and source overrides", () => {
     const slide = structuredClone(editorDocument.templates[0]!.sections[0]!.blocks[0]!);

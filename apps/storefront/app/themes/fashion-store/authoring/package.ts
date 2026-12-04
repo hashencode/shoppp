@@ -151,7 +151,17 @@ campaignSlide.settings = campaignSlide.settings.map((setting) => {
     return { id: "destination", kind: "link", label: "Destination", allowedTargets: ["product", "collection"], required: false };
   return setting;
 });
-export const fashionStoreEditorPackage = themePackageSchema.parse(campaignPackage);
+export const fashionStoreCampaignV14Package = themePackageSchema.parse(campaignPackage);
+
+const pageCampaignPackage = structuredClone(fashionStoreCampaignV14Package);
+pageCampaignPackage.manifest.themeVersion = "1.5.0";
+pageCampaignPackage.manifest.configurationSchemaVersion = 6;
+const campaignDestination = pageCampaignPackage.manifest.componentRegistry.blocks
+  .find(({ type }) => type === "fashion-store.hero-slide")!
+  .settings.find(({ id }) => id === "destination");
+if (campaignDestination?.kind !== "link") throw new Error("Expected a Hero slide destination link.");
+campaignDestination.allowedTargets.push("page");
+export const fashionStoreEditorPackage = themePackageSchema.parse(pageCampaignPackage);
 
 export const fashionStoreEditorDescriptor: StorefrontThemeDescriptor = {
   id: "fashion-store",

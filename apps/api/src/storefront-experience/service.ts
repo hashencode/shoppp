@@ -52,6 +52,7 @@ import { sha256Hex } from "../orders/tokens";
 import fashionStoreFixture from "../../../storefront/fixtures/experience/fashion-store.json";
 import { migrateFashionStoreVisualBindings } from "../../../storefront/app/themes/fashion-store/authoring/migration";
 import { fashionStoreSectionReadsBinding } from "../../../storefront/app/themes/fashion-store/successor/composition";
+import { campaignPageHref } from "../../../storefront/app/themes/fashion-store/editor-destinations";
 import { storefrontThemeCatalog } from "../generated/storefront-theme-catalog";
 import type { ApiEnvironment } from "../http/context";
 import { ApiError } from "../http/errors";
@@ -738,7 +739,7 @@ function resolveDraft(
     ),
   );
   const visualFashionStore =
-    selectedPackage.manifest.id === "fashion-store" && [4, 5].includes(selectedPackage.manifest.configurationSchemaVersion);
+    selectedPackage.manifest.id === "fashion-store" && [4, 5, 6].includes(selectedPackage.manifest.configurationSchemaVersion);
   const checkRequiredBindings = !(visualFashionStore && options?.allowIncompleteBindings);
   const sectionsById = new Map(
     resolvedTemplates.flatMap(({ sections }) => sections.map((section) => [section.id, section] as const)),
@@ -823,7 +824,12 @@ function resolveDraft(
             : link.success && link.data.target.kind === "internal"
               ? link.data.target.reference
               : null;
-          if (target && !referenceKeys.has(`${target.kind}:${target.id}`)) {
+          if (!target) continue;
+          const available = catalogRelease && instance.type === "fashion-store.hero-slide" &&
+            definition.id === "destination" && target.kind === "page"
+            ? Boolean(campaignPageHref(catalogRelease, target.id))
+            : referenceKeys.has(`${target.kind}:${target.id}`);
+          if (!available) {
             issues.push({
               code: "content_reference_missing",
               message: `Content reference ${target.id} is not in the selected Catalog Release.`,

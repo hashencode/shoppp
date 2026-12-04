@@ -55,6 +55,7 @@ describe("Fashion Store exact package registry", () => {
       themeVersion: "1.2.0",
     });
     expect(fashionStoreDirectMigrationBoundaries).toEqual([
+      { source: { configurationSchemaVersion: 5, themeVersion: "1.4.0" }, target: { configurationSchemaVersion: 6, themeVersion: "1.5.0" }, themeId: "fashion-store" },
       { source: { configurationSchemaVersion: 4, themeVersion: "1.3.0" }, target: { configurationSchemaVersion: 5, themeVersion: "1.4.0" }, themeId: "fashion-store" },
       { source: { configurationSchemaVersion: 3, themeVersion: "1.2.0" }, target: { configurationSchemaVersion: 4, themeVersion: "1.3.0" }, themeId: "fashion-store" },
       {
@@ -92,6 +93,7 @@ describe("Fashion Store exact package registry", () => {
       },
       { lifecycle: "successor", schemaVersion: 4, themeVersion: "1.3.0" },
       { lifecycle: "successor", schemaVersion: 5, themeVersion: "1.4.0" },
+      { lifecycle: "successor", schemaVersion: 6, themeVersion: "1.5.0" },
     ]);
     expect(Object.isFrozen(fashionStorePackageRegistrations)).toBe(true);
     expect(Object.isFrozen(fashionStoreDirectMigrationBoundaries)).toBe(true);
@@ -118,6 +120,7 @@ describe("Fashion Store exact package registry", () => {
 
   test("freezes the supported Release × Experience × Fashion reader matrix", () => {
     expect(fashionStoreReaderCompatibilityMatrix).toEqual([
+      { experienceSchemaVersion: 6, packageVersion: "1.5.0", reader: "canonical", releaseSchemaVersion: 3 },
       { experienceSchemaVersion: 5, packageVersion: "1.4.0", reader: "canonical", releaseSchemaVersion: 3 },
       { experienceSchemaVersion: 4, packageVersion: "1.3.0", reader: "canonical", releaseSchemaVersion: 3 },
       {
@@ -155,8 +158,8 @@ describe("Fashion Store exact package registry", () => {
       ]),
     );
     for (const releaseSchemaVersion of [2, 3]) {
-      for (const experienceSchemaVersion of [1, 2, 3, 4, 5]) {
-        for (const packageVersion of ["1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0"]) {
+      for (const experienceSchemaVersion of [1, 2, 3, 4, 5, 6]) {
+        for (const packageVersion of ["1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0", "1.5.0"]) {
           expect(
             resolveFashionStoreReader({
               experienceSchemaVersion,
@@ -170,7 +173,7 @@ describe("Fashion Store exact package registry", () => {
         }
       }
     }
-    expect(supported.size).toBe(6);
+    expect(supported.size).toBe(7);
   });
 
   test("removes legacy claim writes while retaining presentation-only operations", () => {

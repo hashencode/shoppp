@@ -5,7 +5,7 @@ import type { StorefrontThemeDescriptor } from "@shoppp/contracts";
 
 export const storefrontThemeCatalog = [
   {
-    "configurationSchemaVersion": 5,
+    "configurationSchemaVersion": 6,
     "id": "fashion-store",
     "platformCompatibility": {
       "maxExclusive": "2.0.0",
@@ -24,6 +24,6 @@ export const storefrontThemeCatalog = [
       "checkout",
       "content"
     ],
-    "themeVersion": "1.4.0"
+    "themeVersion": "1.5.0"
   }
 ] as const satisfies readonly StorefrontThemeDescriptor[];

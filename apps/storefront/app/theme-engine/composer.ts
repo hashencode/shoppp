@@ -24,6 +24,7 @@ import {
   fashionStoreSectionReadsBinding,
 } from "../themes/fashion-store/successor/composition";
 import { campaignReference } from "../themes/fashion-store/contracts/block-destinations";
+import { campaignPageHref } from "../themes/fashion-store/editor-destinations";
 import { legacyFashionStoreReleasedNavigation } from "../themes/fashion-store/contracts/navigation-characterization";
 import { resolveFashionStoreReader } from "../themes/fashion-store/package-registry";
 import { normalizeThemeRoutePath, type ResolvedThemeRouteContract } from "./routes";
@@ -912,9 +913,13 @@ export function heroDestinations(
   collections: ReadonlyMap<string, CatalogCollection>,
 ) {
   const routes = new Set(release.routes);
-  return section.blocks.flatMap((block) => {
+  return section.blocks.flatMap<Extract<PresentationViewModel, { kind: "home" }>["resourceDestinations"][number]>((block) => {
     const target = campaignReference(block);
     if (!target) return [];
+    if (target.kind === "page") {
+      const href = campaignPageHref(release, target.id);
+      return href ? [{ ...target, href }] : [];
+    }
     const product = target.kind === "product" ? products.get(target.id) : undefined;
     const collection = target.kind === "collection" ? collections.get(target.id) : undefined;
     const item = product ?? collection;
@@ -1729,7 +1734,7 @@ export function composeEditorExperienceRoute(
       template,
       canonicalClaims,
       visualFashionStore:
-        experience.themeId === "fashion-store" && [4, 5].includes(experience.configurationSchemaVersion),
+        experience.themeId === "fashion-store" && [4, 5, 6].includes(experience.configurationSchemaVersion),
     });
     return {
       diagnostics: declared.diagnostics,

@@ -47,6 +47,12 @@ export function fashionStoreEditorDestinations(release: StorefrontCatalogRelease
   ];
 }
 
+export function campaignPageHref(release: StorefrontCatalogRelease, id: string): string | undefined {
+  if (release.schemaVersion !== 3) return;
+  const page = release.content.find((record) => record.kind === "page" && record.id === id);
+  return page && release.routes.includes(page.route) ? page.route : undefined;
+}
+
 export function fashionStoreReferenceHref(
   release: StorefrontCatalogRelease,
   reference: StorefrontResourceReference,

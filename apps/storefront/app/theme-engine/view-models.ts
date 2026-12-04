@@ -348,7 +348,7 @@ export const homeViewModelSchema = z
           .object({
             href: z.string().startsWith("/"),
             id: z.string().min(1).max(160),
-            kind: z.enum(["article", "collection", "product"]),
+            kind: z.enum(["article", "collection", "page", "product"]),
             startingPrice: z.string().optional(),
           })
           .strict(),

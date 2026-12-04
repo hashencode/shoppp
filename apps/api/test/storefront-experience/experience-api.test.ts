@@ -779,7 +779,8 @@ describe("storefront experience API", () => {
       expectedVersion: 1, confirm: true, reason: "Keep winter campaign", migrationId: migration.id,
     }, "campaign-v14-approve"), env);
     expect(approved.status, await approved.clone().text()).toBe(201);
-    expect(await approved.json()).toMatchObject({ data: {
+    const v14 = await approved.json<{ data: { id: string; overrides: ThemeOverride[] } }>();
+    expect(v14).toMatchObject({ data: {
       themeVersion: "1.4.0", configurationSchemaVersion: 5, overrides: [{ operations: [
         { settingId: "destination", value: { target: { kind: "internal", reference } } },
         { settingId: "price", value: "$77" },
@@ -788,6 +789,82 @@ describe("storefront experience API", () => {
     expect(await (await app.fetch(request(base), env)).json()).toMatchObject({
       data: { themeVersion: "1.3.0", overrides: [{ operations: [{ value: reference }, { value: "$77" }] }] },
     });
+    const next = `/admin/storefront-experiences/drafts/${v14.data.id}`;
+    expect(await (await validateDraft(app, v14.data.id, 1, "campaign-v14-validate", catalogId)).json())
+      .toMatchObject({ data: { status: "valid" } });
+    const review = await app.fetch(writeRequest(`${next}/migrations/dry-run`, {
+      expectedVersion: 1, targetThemeVersion: "1.5.0", targetConfigurationSchemaVersion: 6, catalogReleaseId: catalogId,
+    }, "campaign-v15-dry-run"), env);
+    expect(review.status, await review.clone().text()).toBe(200);
+    const { data: reviewed } = await review.json<{ data: { id: string; conflicts: unknown[] } }>();
+    expect(reviewed.conflicts).toEqual([]);
+    const successor = await app.fetch(writeRequest(`${next}/migrations/approve`, {
+      expectedVersion: 1, confirm: true, reason: "Enable campaign pages", migrationId: reviewed.id,
+    }, "campaign-v15-approve"), env);
+    expect(successor.status, await successor.clone().text()).toBe(201);
+    expect(await successor.json()).toMatchObject({ data: {
+      themeVersion: "1.5.0", overrides: v14.data.overrides.map((override) => ({ ...override, schemaVersion: 6 })),
+    } });
+    expect(await (await app.fetch(request(next), env)).json()).toMatchObject({ data: {
+      themeVersion: "1.4.0", configurationSchemaVersion: 5, overrides: v14.data.overrides,
+    } });
+  });
+
+  test("approves campaign page links only when the selected release contains the published landing route", async () => {
+    const app = createApp({
+      testIdentityVerifier: async () => ({ email: "theme-admin@example.test", principalKind: "human", subject: "theme-admin" }),
+      experienceBuildTrigger: async () => ({ correlationId: "campaign-page-preview" }),
+    });
+    const releaseId = "campaign-page-catalog";
+    const page = {
+      id: "page.summer", kind: "page", version: 1, title: "Summer edit", slug: "summer",
+      route: "/pages/summer", digest: "b".repeat(64), payload: { sections: [{ id: "intro", kind: "paragraph", text: "The summer edit." }] },
+    };
+    const routes = [...editorRelease.routes, page.route];
+    await seedPreviewCatalogRelease(releaseId, catalogReleaseV3Schema.parse({
+      ...editorRelease, routes, routeOutput: routes, content: [page],
+      sourceVersionVector: [...editorRelease.sourceVersionVector, { id: page.id, kind: "page", version: 1, digest: page.digest }],
+    }));
+    const home = fashionStoreSuccessorPackage.presets[0]!.templates.find(({ pageType }) => pageType === "home")!;
+    const slide = home.sections[0]!.blocks[0]!;
+    for (const id of [page.id, "page.home", "page.deleted"]) {
+      const reference = { kind: "page" as const, id };
+      const created = await createDraft(app, `campaign-${id}-create`, {
+        ...draftInput, themeVersion: "1.5.0", bindings: editorBindings,
+        overrides: [{ templateId: home.id, presetId: draftInput.presetId, schemaVersion: 6, operations: [{
+          kind: "set-setting", instanceId: slide.id, settingId: "destination",
+          value: { label: "Summer edit", target: { kind: "internal", reference }, targetBehavior: "same-window" },
+        }] }],
+      });
+      expect(created.response.status).toBe(201);
+      const validation = await validateDraft(app, created.body.data.id, 1, `campaign-${id}-validate`, releaseId);
+      expect(validation.status, await validation.clone().text()).toBe(200);
+      if (id === page.id) {
+        expect(await validation.json()).toMatchObject({ data: { status: "valid", issues: [] } });
+        const preview = await app.fetch(writeRequest(`/admin/storefront-experiences/drafts/${created.body.data.id}/preview`, {
+          expectedVersion: 1, catalogReleaseId: releaseId, reason: "Preview summer campaign",
+        }, "campaign-page-preview"), env);
+        expect(preview.status, await preview.clone().text()).toBe(202);
+        const { data } = await preview.json<{ data: { build: { id: string }; snapshot: { id: string } } }>();
+        const digest = "c".repeat(64);
+        const deployed = await app.fetch(request(`/build/storefront-experiences/builds/${data.build.id}/status`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${env.PREVIEW_BUILD_CALLBACK_TOKEN}`, "Idempotency-Key": "campaign-page-deployed" },
+          body: JSON.stringify({ artifactDigest: digest, artifactPrefix: `snapshots/${data.snapshot.id}/${releaseId}/${digest}`,
+            expiresAt: "2099-12-01T00:00:00.000Z", status: "deployed" }),
+        }), env);
+        expect(deployed.status, await deployed.clone().text()).toBe(200);
+        const approved = await app.fetch(writeRequest(`/admin/storefront-experiences/drafts/${created.body.data.id}/approve`, {
+          expectedVersion: 1, catalogReleaseId: releaseId, confirm: true, reason: "Publish summer campaign",
+        }, "campaign-page-approve"), env);
+        expect(approved.status, await approved.clone().text()).toBe(200);
+        expect(await approved.json()).toMatchObject({ data: { kind: "approved" } });
+      } else {
+        expect(await validation.json()).toMatchObject({ data: {
+          status: "invalid", issues: [{ code: "content_reference_missing", path: `${slide.id}.destination` }],
+        } });
+      }
+    }
   });
 
   test("migrates saved presentation into a fresh visual draft with an independent shared shell", async () => {
@@ -1472,7 +1549,7 @@ describe("storefront experience API", () => {
             expect.objectContaining({ id: "source-parity" }),
             expect.objectContaining({ id: "unified-store", label: "Unified store" }),
           ],
-          themeVersion: "1.4.0",
+          themeVersion: "1.5.0",
         },
       ],
     });

@@ -131,6 +131,13 @@ export function migrateFashionStorePresentationOnlyOverrides(
 }
 
 export const fashionStoreConfigurationMigrations = [
+  {
+    fromConfigurationSchemaVersion: 5,
+    toConfigurationSchemaVersion: 6,
+    themeId: fashionStoreManifest.id,
+    migrate: (overrides: readonly ThemeOverride[]) =>
+      overrides.map((override) => ({ ...structuredClone(override), schemaVersion: 6 })),
+  },
   { fromConfigurationSchemaVersion: 4, toConfigurationSchemaVersion: 5, themeId: fashionStoreManifest.id, migrate: migrateFashionStoreCampaignOverrides },
   { fromConfigurationSchemaVersion: 3, toConfigurationSchemaVersion: 4, themeId: "fashion-store",
     migrate: migrateFashionStoreVisualOverrides,

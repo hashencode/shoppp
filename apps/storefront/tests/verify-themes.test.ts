@@ -140,6 +140,7 @@ describe("storefront theme matrix", () => {
       ({ descriptor }) => descriptor.id === "fashion-store",
     );
     expect(fashionStore?.directPackageBoundaries).toEqual([
+      { fromSchemaVersion: 5, toSchemaVersion: 6 },
       { fromSchemaVersion: 4, toSchemaVersion: 5 },
       { fromSchemaVersion: 3, toSchemaVersion: 4 },
       { fromSchemaVersion: 1, toSchemaVersion: 2 },

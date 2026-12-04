@@ -49,7 +49,8 @@ export function campaignReference(block: SectionInstance["blocks"][number]) {
   if ("kind" in link && link.kind === "collection") return link;
   if ("target" in link && link.target.kind === "internal") {
     const reference = link.target.reference;
-    if (reference.kind === "collection" || reference.kind === "product") return reference;
+    if (reference.kind === "collection" || reference.kind === "product" || reference.kind === "page")
+      return reference;
   }
   return undefined;
 }
