@@ -6,35 +6,64 @@ import {
   type CatalogSearchState,
 } from "../../../../theme-engine/search";
 
+type BootstrapModal = {
+  dispose(): void;
+  hide(): void;
+  show(relatedTarget?: Element): void;
+};
+
 const searchOpen = defineModel<boolean>({ default: false });
 const catalogIndex = inject(catalogSearchIndexKey, null);
 const searchError = ref(false);
 const searchQuery = ref("");
+const searchDialog = ref<HTMLElement>();
 const searchInput = ref<HTMLInputElement>();
 const searchTrigger = ref<HTMLAnchorElement>();
 const searchState = ref<CatalogSearchState>({ results: [], status: "idle" });
 const searchResults = computed(() => searchState.value.results);
 const searchStatus = computed(() => searchState.value.status);
 const activeResult = ref(0);
-let searchFocusTimer: ReturnType<typeof setTimeout> | undefined;
+let modal: BootstrapModal | undefined;
+let openRequested = false;
+let restoreFocusOnClose = true;
 
 async function openSearch(): Promise<void> {
+  if (openRequested) return;
+  openRequested = true;
+  if (!modal) {
+    // @ts-expect-error bootstrap/js/dist/modal has no declaration file.
+    const { default: Modal } = await import("bootstrap/js/dist/modal").catch((error) => {
+      openRequested = false;
+      throw error;
+    });
+    const element = searchDialog.value;
+    if (!openRequested || !element) return;
+    modal = new Modal(element, { backdrop: false }) as BootstrapModal;
+    element.addEventListener("shown.bs.modal", focusSearchInput);
+    element.addEventListener("hidden.bs.modal", handleClosed);
+  }
+  restoreFocusOnClose = true;
   searchOpen.value = true;
   await nextTick();
-  if (searchFocusTimer) clearTimeout(searchFocusTimer);
-  searchFocusTimer = setTimeout(() => {
-    if (searchOpen.value) searchInput.value?.focus();
-  }, 250);
+  if (openRequested) modal.show(searchTrigger.value);
 }
 
-async function closeSearch(restoreFocus = false): Promise<void> {
-  if (searchFocusTimer) clearTimeout(searchFocusTimer);
+function closeSearch(restoreFocus = false): void {
+  openRequested = false;
+  restoreFocusOnClose = restoreFocus;
+  modal?.hide();
+  searchOpen.value = false;
+}
+
+function focusSearchInput(): void {
+  searchInput.value?.focus();
+}
+
+function handleClosed(): void {
+  openRequested = false;
   searchOpen.value = false;
   resetSearchResults();
-  if (restoreFocus) {
-    await nextTick();
-    searchTrigger.value?.focus();
-  }
+  if (restoreFocusOnClose) searchTrigger.value?.focus();
 }
 
 async function submitSearch(): Promise<void> {
@@ -72,25 +101,15 @@ async function openActiveResult(): Promise<void> {
     await submitSearch();
     return;
   }
-  await closeSearch(false);
+  closeSearch(false);
   await navigateTo(result.href);
 }
 
-function handleDocumentKeydown(event: KeyboardEvent): void {
-  if (event.key === "Escape" && searchOpen.value) {
-    event.preventDefault();
-    void closeSearch(true);
-  }
-}
-
-watch(searchOpen, (open) => {
-  if (open) document.addEventListener("keydown", handleDocumentKeydown);
-  else document.removeEventListener("keydown", handleDocumentKeydown);
-});
-
 onBeforeUnmount(() => {
-  if (searchFocusTimer) clearTimeout(searchFocusTimer);
-  document.removeEventListener("keydown", handleDocumentKeydown);
+  searchDialog.value?.removeEventListener("shown.bs.modal", focusSearchInput);
+  searchDialog.value?.removeEventListener("hidden.bs.modal", handleClosed);
+  closeSearch();
+  modal?.dispose();
 });
 
 defineExpose({ closeSearch, openSearch });
@@ -104,6 +123,7 @@ defineExpose({ closeSearch, openSearch });
       class="search-form-icon header-search-form fashion-store-header-labeled-action"
       aria-label="Search"
       aria-controls="fashion-store-search"
+      aria-haspopup="dialog"
       :aria-expanded="searchOpen"
       @click.prevent="openSearch"
       ><FashionStoreIcon name="search" class="me-5px" /><span class="d-none d-xxl-inline-block"
@@ -111,76 +131,116 @@ defineExpose({ closeSearch, openSearch });
       ></a
     >
     <div
+      ref="searchDialog"
       id="fashion-store-search"
-      class="search-form-wrapper"
-      :aria-hidden="!searchOpen"
+      class="modal search-form-wrapper"
+      tabindex="-1"
+      aria-hidden="true"
+      aria-labelledby="fashion-store-search-title"
       @click.self="closeSearch(true)"
     >
-      <button title="Close" type="button" class="search-close alt-font" @click="closeSearch(true)">
-        ×
-      </button>
-      <form
-        id="search-form"
-        role="search"
-        class="search-form text-left"
-        @submit.prevent="submitSearch"
-      >
-        <div class="search-form-box">
-          <h2 class="text-dark-gray text-center mb-4 fw-600 alt-font ls-minus-1px">
-            What are you looking for?
-          </h2>
-          <div class="search-input-row">
-            <input
-              ref="searchInput"
-              v-model="searchQuery"
-              class="search-input alt-font"
-              :class="{ 'search-error': searchError }"
-              id="search-form-input5e219ef164995"
-              placeholder="Enter your keywords..."
-              name="s"
-              type="text"
-              autocomplete="off"
-              @input="resetSearchResults"
-              @keydown.down.prevent="moveResult(1)"
-              @keydown.up.prevent="moveResult(-1)"
-              @keydown.enter.prevent="openActiveResult"
-            />
-            <button type="submit" class="search-button" aria-label="Search catalog">
-              <FashionStoreIcon name="search" aria-hidden="true" />
-            </button>
+      <div class="modal-dialog">
+        <button
+          aria-label="Close search"
+          type="button"
+          class="search-close alt-font"
+          @click="closeSearch(true)"
+        >
+          ×
+        </button>
+        <form
+          id="search-form"
+          role="search"
+          class="search-form text-left"
+          @submit.prevent="submitSearch"
+        >
+          <div class="search-form-box">
+            <h2
+              id="fashion-store-search-title"
+              class="text-dark-gray text-center mb-4 fw-600 alt-font ls-minus-1px"
+            >
+              What are you looking for?
+            </h2>
+            <div class="search-input-row">
+              <input
+                ref="searchInput"
+                v-model="searchQuery"
+                class="search-input alt-font"
+                :class="{ 'search-error': searchError }"
+                id="search-form-input5e219ef164995"
+                aria-label="Search keywords"
+                placeholder="Enter your keywords..."
+                name="s"
+                type="text"
+                autocomplete="off"
+                @input="resetSearchResults"
+                @keydown.down.prevent="moveResult(1)"
+                @keydown.up.prevent="moveResult(-1)"
+                @keydown.enter.prevent="openActiveResult"
+              />
+              <button type="submit" class="search-button" aria-label="Search catalog">
+                <FashionStoreIcon name="search" aria-hidden="true" />
+              </button>
+            </div>
+            <p v-if="searchStatus === 'loading'" class="search-feedback" role="status">
+              Searching published catalog…
+            </p>
+            <p v-else-if="searchStatus === 'empty'" class="search-feedback" role="status">
+              No published catalog results match this search.
+            </p>
+            <p v-else-if="searchStatus === 'unavailable'" class="search-feedback" role="status">
+              Catalog search is unavailable. Browse the published catalog instead.
+            </p>
+            <ul
+              v-else-if="searchStatus === 'results'"
+              class="search-feedback search-results"
+              aria-label="Catalog search results"
+            >
+              <li v-for="(result, index) in searchResults" :key="`${result.kind}:${result.id}`">
+                <a
+                  :href="result.href"
+                  data-fashion-store-route
+                  :aria-current="index === activeResult ? 'true' : undefined"
+                  @focus="activeResult = index"
+                >
+                  {{ result.label }} <span class="visually-hidden">({{ result.kind }})</span>
+                </a>
+              </li>
+            </ul>
           </div>
-          <p v-if="searchStatus === 'loading'" class="search-feedback" role="status">
-            Searching published catalog…
-          </p>
-          <p v-else-if="searchStatus === 'empty'" class="search-feedback" role="status">
-            No published catalog results match this search.
-          </p>
-          <p v-else-if="searchStatus === 'unavailable'" class="search-feedback" role="status">
-            Catalog search is unavailable. Browse the published catalog instead.
-          </p>
-          <ul
-            v-else-if="searchStatus === 'results'"
-            class="search-feedback search-results"
-            aria-label="Catalog search results"
-          >
-            <li v-for="(result, index) in searchResults" :key="`${result.kind}:${result.id}`">
-              <a
-                :href="result.href"
-                data-fashion-store-route
-                :aria-current="index === activeResult ? 'true' : undefined"
-                @focus="activeResult = index"
-              >
-                {{ result.label }} <span class="visually-hidden">({{ result.kind }})</span>
-              </a>
-            </li>
-          </ul>
-        </div>
-      </form>
+        </form>
+      </div>
     </div>
   </div>
 </template>
 
 <style scoped>
+.search-form-wrapper:not(.show) {
+  display: none !important;
+}
+
+.search-form-wrapper.show,
+.search-form-wrapper.show .search-form {
+  opacity: 1;
+  visibility: visible;
+  transition-property: opacity;
+}
+
+.search-form-wrapper .modal-dialog {
+  display: contents;
+  pointer-events: auto;
+}
+
+.search-form-wrapper .search-form {
+  height: 50%;
+  max-height: 85dvh;
+}
+
+.search-form-wrapper :is(.search-close, .search-input, .search-button):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
 .search-form-icon {
   display: inline-flex;
   min-width: 24px;

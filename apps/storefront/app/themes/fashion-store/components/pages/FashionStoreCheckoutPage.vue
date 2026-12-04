@@ -77,7 +77,8 @@ const loadError = ref("");
 const loadNotice = ref("");
 const submitError = ref("");
 const shippingError = ref("");
-const addressLoading = ref(true);
+const cartStatus = ref<"error" | "loading" | "ready">("loading");
+const hasCartItems = computed(() => cartStatus.value === "ready" && Boolean(cart.value?.lines.length));
 const securityConfigurationLoading = ref(true);
 const securityConfigurationError = ref("");
 const turnstileRequired = ref(true);
@@ -247,7 +248,7 @@ function selectPayment(id: string): void {
 }
 
 async function requestShipping(shippingMethodId?: string): Promise<void> {
-  if (!isLive.value || !checkoutAdapter || !shippingAddressComplete.value) return;
+  if (!isLive.value || !checkoutAdapter || !hasCartItems.value || !shippingAddressComplete.value) return;
   const sequence = ++shippingSequence;
   selectedMethod.value = undefined;
   shippingBusy.value = true;
@@ -276,7 +277,7 @@ function updateShipping(): void {
   void requestShipping(selectedMethod.value);
 }
 
-watch([shippingAddressFingerprint, cartContentsFingerprint], () => {
+watch([shippingAddressFingerprint, cartContentsFingerprint, hasCartItems], () => {
   if (!isLive.value) return;
   if (shippingTimer) {
     clearTimeout(shippingTimer);
@@ -285,7 +286,7 @@ watch([shippingAddressFingerprint, cartContentsFingerprint], () => {
   shippingSequence += 1;
   selectedMethod.value = undefined;
   shippingError.value = "";
-  if (!shippingAddressComplete.value) {
+  if (!hasCartItems.value || !shippingAddressComplete.value) {
     shippingBusy.value = false;
     return;
   }
@@ -351,24 +352,33 @@ async function continueCheckout(): Promise<void> {
   }
 }
 
+async function loadCart(): Promise<void> {
+  if (!checkoutAdapter) return;
+  cartStatus.value = "loading";
+  try {
+    applyCart(await checkoutAdapter.ensure(), true);
+    loadNotice.value = checkoutAdapter.status().notice ?? "";
+    loadError.value = "";
+    cartStatus.value = "ready";
+  } catch {
+    loadError.value = checkoutAdapter.status().error ?? "The cart could not be loaded. Please try again.";
+    cartStatus.value = "error";
+  }
+}
+
 onMounted(async () => {
   hydrated.value = true;
   if (editingStore || !checkoutAdapter) {
-    if (!editingStore && !initialFixtureData) loadError.value = "Checkout is unavailable for this cart.";
+    if (!editingStore && isLive.value) {
+      loadError.value = "Checkout is unavailable for this cart.";
+      cartStatus.value = "error";
+    }
     turnstileRequired.value = false;
     securityConfigurationLoading.value = false;
     return;
   }
-  const configuration = Promise.allSettled([checkoutAdapter.configuration()]);
-  try {
-    applyCart(await checkoutAdapter.ensure(), true);
-    loadNotice.value = checkoutAdapter.status().notice ?? "";
-    addressLoading.value = false;
-  } catch {
-    loadError.value = checkoutAdapter.status().error ?? "Checkout is unavailable for this cart.";
-  }
-
-  const [configurationResult] = await configuration;
+  void loadCart();
+  const [configurationResult] = await Promise.allSettled([checkoutAdapter.configuration()]);
   if (configurationResult.status === "fulfilled") {
     turnstileRequired.value = configurationResult.value.turnstile.required;
     turnstileSiteKey.value = configurationResult.value.turnstile.siteKey ?? "";
@@ -399,7 +409,7 @@ onBeforeUnmount(() => {
     <main
       id="fashion-store-main"
       data-fashion-store-checkout
-      :data-runtime-status="loadError ? 'error' : editingStore || cart || initialFixtureData ? 'ready' : 'loading'"
+      :data-runtime-status="editingStore || initialFixtureData ? 'ready' : cartStatus"
       :data-local-action-count="localActionCount"
       :data-session-count="sessionCount"
     >
@@ -443,6 +453,17 @@ onBeforeUnmount(() => {
 
       <section class="pt-0 fashion-checkout-body">
         <div class="container">
+          <div v-if="isLive && loadError" class="fashion-retry-notice">
+            <p class="mb-0" role="alert">{{ loadError }}</p>
+            <button type="button" class="fashion-retry-button"
+              :disabled="cartStatus === 'loading' || !checkoutAdapter" @click="loadCart">Retry loading cart</button>
+          </div>
+          <div v-else-if="isLive && cartStatus === 'ready' && !hasCartItems" class="text-center">
+            <p v-if="loadNotice" role="status">{{ loadNotice }}</p>
+            <p class="text-dark-gray mb-15px">Your shopping cart is empty.</p>
+            <a :href="fashionStoreRoutePaths['shop-left']" data-fashion-store-route
+              class="btn btn-small border-1 btn-transparent-light-gray btn-round-edge text-transform-none">Continue shopping</a>
+          </div>
           <div
             v-if="initialFixtureData && !editingStore"
             class="row justify-content-center mb-8 lg-mb-10 align-items-center fashion-checkout-helpers"
@@ -517,10 +538,15 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <form ref="form" class="row align-items-start" @submit.prevent="continueCheckout">
+          <form
+            v-if="!isLive || editingStore || (!loadError && (cartStatus === 'loading' || hasCartItems))"
+            ref="form"
+            class="row align-items-start"
+            @submit.prevent="continueCheckout"
+          >
             <fieldset
               class="col-lg-7 pe-50px md-pe-15px md-mb-50px xs-mb-35px fashion-checkout-billing"
-              :disabled="isLive && !editingStore && addressLoading"
+              :disabled="isLive && !editingStore && cartStatus === 'loading'"
               aria-labelledby="fashion-billing-heading"
             >
               <span id="fashion-billing-heading" class="fs-26 alt-font fw-600 text-dark-gray mb-20px d-block"
@@ -925,13 +951,14 @@ onBeforeUnmount(() => {
                 >
                   <label>
                     <input
+                      id="fashion-checkout-terms"
                       v-model="termsAccepted"
                       type="checkbox"
                       required
                       class="check-box align-middle"
                     />
                     <span class="box fs-14 lh-28"
-                      >I have agree to the website
+                      >I agree to the
                       <a
                         href="/policies/terms"
                         data-fashion-store-route
@@ -967,8 +994,8 @@ onBeforeUnmount(() => {
                     ><span class="btn-double-text" data-text="Place order">Place order</span></span
                   >
                 </button>
-                <p v-if="loadError || submitError" class="form-error mt-15px" role="alert">
-                  {{ loadError || submitError }}
+                <p v-if="submitError || (!isLive && loadError)" class="form-error mt-15px" role="alert">
+                  {{ submitError || loadError }}
                 </p>
                 <p v-if="loadNotice" class="mt-15px" role="status" aria-live="polite">
                   {{ loadNotice }}

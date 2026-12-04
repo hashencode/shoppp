@@ -1023,6 +1023,12 @@ test("header search works and the preview cart starts empty", async ({ page }, t
   await expect(searchTrigger).toHaveAttribute("aria-expanded", "true");
   await expect(searchOverlay).toBeVisible();
   await expect(page.getByPlaceholder("Enter your keywords...")).toBeFocused();
+  for (const key of ["Tab", "Shift+Tab"]) {
+    for (let step = 0; step < 4; step++) {
+      await page.keyboard.press(key);
+      await expect(searchOverlay.locator(":focus")).toBeVisible();
+    }
+  }
   await page.keyboard.press("Escape");
   await expect(page.locator("body")).not.toHaveClass(/show-search-popup/);
   await expect(searchOverlay).toBeHidden();

@@ -296,9 +296,8 @@ describe("Fashion Store product detail", () => {
     );
     expect(component).not.toContain("2,488 Reviews");
     expect(component).not.toContain('href="/shop"');
-    expect(component).toContain(
-      ":href=\"publishedRouteHref(fashionStoreRoutePaths['shop-left'])\"",
-    );
+    expect(component).toContain('v-if="shopHref" :href="shopHref"');
+    expect(component).toContain("<span v-else>Shop</span>");
     expect(shell).not.toContain('href="/shop"');
     expect(searchOverlay).not.toContain('href="/shop"');
     expect(header).toContain('<div v-if="!liveMode" class="widget-text icon alt-font">');

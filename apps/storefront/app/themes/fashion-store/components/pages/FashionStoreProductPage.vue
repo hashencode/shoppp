@@ -47,6 +47,8 @@ const failedDescriptionMediaSource = ref("");
 const activeTab = ref<"description" | "information" | "shipping" | "reviews">("description");
 const tabIds = ["description", "information", "shipping", "reviews"] as const;
 const cartAddCount = ref(0);
+const pendingCartAdd = ref<symbol | null>(null);
+const cartAdded = ref(false);
 const optionUpdateCount = ref(0);
 const previewIntentCount = ref(0);
 const visibleReviewCount = ref(3);
@@ -105,7 +107,7 @@ const addDisabled = computed(
   () =>
     presentation.value.purchaseStatus === "unverified" ||
     (actionPort.authoritative && !hydrated.value) ||
-    runtimeState.value.kind === "checking" ||
+    (runtimeState.value.kind === "checking" && !pendingCartAdd.value) ||
     runtimeProduct.value?.availability === "out-of-stock" ||
     runtimeProduct.value?.availability === "unavailable",
 );
@@ -209,9 +211,11 @@ function optionDisplayName(name: string): string {
   return name ? `${name[0]!.toLocaleUpperCase()}${name.slice(1)}` : name;
 }
 
-function publishedRouteHref(path: string): string | undefined {
-  return presentation.value.publishedRoutes.includes(path) ? path : undefined;
-}
+const shopHref = computed(() =>
+  presentation.value.publishedRoutes.includes(fashionStoreRoutePaths["shop-left"])
+    ? fashionStoreRoutePaths["shop-left"]
+    : undefined,
+);
 
 function optionValueAvailable(groupName: string, value: string): boolean {
   if (!actionPort.authoritative || !runtimeProduct.value) return true;
@@ -240,12 +244,14 @@ function selectOption(groupName: string, value: string): void {
   ]);
   if (groupName === "color") galleryIndex.value = 0;
   optionError.value = "";
+  cartAdded.value = false;
   optionUpdateCount.value += 1;
 }
 
 function updateQuantity(value: number): void {
   if (quantity.value === value) return;
   quantity.value = value;
+  cartAdded.value = false;
   optionUpdateCount.value += 1;
 }
 
@@ -305,6 +311,8 @@ function resetProductState(): void {
   failedDescriptionMediaSource.value = "";
   activeTab.value = "description";
   cartAddCount.value = 0;
+  pendingCartAdd.value = null;
+  cartAdded.value = false;
   optionUpdateCount.value = 0;
   previewIntentCount.value = 0;
   visibleReviewCount.value = 3;
@@ -322,42 +330,61 @@ function resetProductState(): void {
 }
 
 async function addToCart(): Promise<void> {
-  if (presentation.value.purchaseStatus === "unverified") return;
-  if (runtimeState.value.kind === "error" && !(await revalidate())) return;
-  const missing = displayedOptionGroups.value
-    .map(({ name }) => name)
-    .filter((name) => !selectedOptions.value[name]);
-  if (missing.length) {
-    await showOptionError(`Choose ${missing.join(" and ")} before adding this item.`);
-    return;
-  }
-  const variant = selectedVariant.value;
-  if (!variant || variant.availability === "out-of-stock") {
-    await showOptionError("That option combination is unavailable. Choose another combination.");
-    return;
-  }
-  optionError.value = "";
-  runtimeState.value = { kind: "checking", message: "Adding the verified item to your cart…" };
-  const outcome = await actionPort.addToCart({
-    currency: presentation.value.currency,
-    media: displayedGallery.value[0],
-    optionValues: selectedOptions.value,
-    priceLabel: displayedPrice.value,
-    productId: presentation.value.productId,
-    productName: presentation.value.name,
-    quantity: quantity.value,
-    slug: presentation.value.slug,
-    variantId: variant.id,
-  });
-  if (outcome.kind === "succeeded") {
-    if (actionPort.authoritative) cartAddCount.value += 1;
-    else previewIntentCount.value += 1;
-    runtimeState.value = { kind: "ready", message: outcome.message };
-  } else {
+  if (addDisabled.value || pendingCartAdd.value) return;
+  const request = Symbol();
+  pendingCartAdd.value = request;
+  cartAdded.value = false;
+  try {
+    if (runtimeState.value.kind === "error" && !(await revalidate())) return;
+    if (pendingCartAdd.value !== request) return;
+
+    const missing = displayedOptionGroups.value
+      .map(({ name }) => name)
+      .filter((name) => !selectedOptions.value[name]);
+    if (missing.length) {
+      await showOptionError(`Choose ${missing.join(" and ")} before adding this item.`);
+      return;
+    }
+    const variant = selectedVariant.value;
+    if (!variant || variant.availability === "out-of-stock") {
+      await showOptionError("That option combination is unavailable. Choose another combination.");
+      return;
+    }
+    optionError.value = "";
+    const submittedQuantity = quantity.value;
+    runtimeState.value = { kind: "checking", message: "Adding the verified item to your cart…" };
+    const outcome = await actionPort.addToCart({
+      currency: presentation.value.currency,
+      media: displayedGallery.value[0],
+      optionValues: selectedOptions.value,
+      priceLabel: displayedPrice.value,
+      productId: presentation.value.productId,
+      productName: presentation.value.name,
+      quantity: submittedQuantity,
+      slug: presentation.value.slug,
+      variantId: variant.id,
+    });
+    if (pendingCartAdd.value !== request) return;
+    if (outcome.kind === "succeeded") {
+      if (actionPort.authoritative) {
+        cartAddCount.value += 1;
+        cartAdded.value =
+          selectedVariant.value?.id === variant.id && quantity.value === submittedQuantity;
+      } else previewIntentCount.value += 1;
+    }
     runtimeState.value = {
       kind: outcome.kind === "failed" ? "error" : "ready",
       message: outcome.message,
     };
+  } catch {
+    if (pendingCartAdd.value === request) {
+      runtimeState.value = {
+        kind: "error",
+        message: "The item was not added. Review any changes and try again.",
+      };
+    }
+  } finally {
+    if (pendingCartAdd.value === request) pendingCartAdd.value = null;
   }
 }
 
@@ -438,12 +465,8 @@ watch(
                   <FashionStoreIcon name="chevron-right" class="fashion-breadcrumb-separator" />
                 </li>
                 <li>
-                  <a
-                    :href="publishedRouteHref(fashionStoreRoutePaths['shop-left'])"
-                    :aria-disabled="!publishedRouteHref(fashionStoreRoutePaths['shop-left'])"
-                    data-fashion-store-route
-                    >Shop</a
-                  >
+                  <a v-if="shopHref" :href="shopHref" data-fashion-store-route>Shop</a>
+                  <span v-else>Shop</span>
                   <FashionStoreIcon name="chevron-right" class="fashion-breadcrumb-separator" />
                 </li>
                 <li>{{ presentation.name }}</li>
@@ -661,11 +684,14 @@ watch(
                   type="button"
                   class="btn btn-cart btn-extra-large btn-switch-text btn-box-shadow btn-none-transform btn-dark-gray left-icon btn-round-edge border-0 me-15px xs-me-0 order-3 order-sm-2"
                   :disabled="addDisabled"
+                  :aria-disabled="pendingCartAdd ? true : undefined"
                   @click="addToCart"
                 >
                   <span>
                     <FashionStoreIcon name="shopping-bag" />
-                    <span class="btn-double-text ls-0px">Add to cart</span>
+                    <span class="btn-double-text ls-0px">{{
+                      cartAdded ? "Added · Add another" : "Add to cart"
+                    }}</span>
                   </span>
                 </button>
                 <button
@@ -690,6 +716,7 @@ watch(
               <p
                 v-if="actionPort.authoritative && presentation.purchaseStatus !== 'unverified'"
                 class="mt-15px"
+                :class="{ 'visually-hidden': cartAdded }"
                 :role="runtimeState.kind === 'error' ? 'alert' : 'status'"
                 aria-live="polite"
                 data-live-product-status
@@ -1394,6 +1421,11 @@ watch(
 </template>
 
 <style scoped>
+.btn-cart:focus-visible {
+  outline: 2px solid #232323;
+  outline-offset: 2px;
+}
+
 .fashion-product-heading {
   font-size: var(--h4-font-size, 2rem);
   line-height: 1.2;

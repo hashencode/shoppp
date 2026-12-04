@@ -15,6 +15,7 @@ const properties = defineProps<{
 }>();
 
 const cartOpen = ref(false);
+const cartTrigger = ref<HTMLButtonElement>();
 const actionAdapter = inject(storefrontActionAdapterKey);
 const checkoutAdapter = inject(storefrontCheckoutAdapterKey);
 const liveCommerceMode = inject(liveCommerceModeKey, false);
@@ -26,12 +27,42 @@ const liveCartCount = computed(
 const cartCount = computed(() =>
   liveCommerceMode ? liveCartCount.value : previewCart.count.value,
 );
-const liveCartError = ref("");
+const lineIds = computed(() =>
+  (liveCommerceMode ? (liveCart.value?.lines ?? []) : previewCart.lines.value).map(
+    (line) => line.variantId,
+  ),
+);
+const cartReadError = ref("");
+const cartRemoveError = ref("");
+const liveCartError = computed(() => cartRemoveError.value || cartReadError.value);
 const liveCartNotice = ref("");
 const liveCartBusy = ref(false);
 let cartActivationPrepared = false;
 let cartOpenBeforeActivation = false;
 let touchActivation = false;
+
+watch(liveCart, (cart) => {
+  if (cart) cartReadError.value = "";
+});
+
+watch(lineIds, (remainingIds) => {
+  const list = cartTrigger.value?.parentElement?.querySelector(".cart-item-list");
+  const active = document.activeElement;
+  if (!cartOpen.value || !(active instanceof HTMLButtonElement) || !list?.contains(active)) {
+    return;
+  }
+  const buttons = Array.from(list.querySelectorAll<HTMLButtonElement>("[data-remove-variant]"));
+  const index = buttons.indexOf(active);
+  const removedId = active.dataset.removeVariant;
+  if (index < 0 || !removedId || remainingIds.includes(removedId)) return;
+
+  // Move focus while the old row is still mounted.
+  const remains = (button: HTMLButtonElement) =>
+    remainingIds.some((id) => id === button.dataset.removeVariant);
+  const next = buttons.slice(index + 1).find(remains);
+  const previous = buttons.slice(0, index).reverse().find(remains);
+  (next ?? previous ?? cartTrigger.value)?.focus();
+});
 
 function handleCartFocusOut(event: FocusEvent): void {
   const cart = event.currentTarget;
@@ -71,7 +102,7 @@ async function removeLine(variantId: string): Promise<void> {
   }
   if (!actionAdapter || liveCartBusy.value) return;
   liveCartBusy.value = true;
-  liveCartError.value = "";
+  cartRemoveError.value = "";
   try {
     await actionAdapter({
       context: "fashion-store.live-mini-cart.remove",
@@ -79,7 +110,7 @@ async function removeLine(variantId: string): Promise<void> {
       variantId,
     });
   } catch {
-    liveCartError.value =
+    cartRemoveError.value =
       checkoutAdapter?.status().error ?? "The cart could not be updated. Try again.";
   } finally {
     liveCartBusy.value = false;
@@ -92,7 +123,7 @@ onMounted(async () => {
     await checkoutAdapter.ensure();
     liveCartNotice.value = checkoutAdapter.status().notice ?? "";
   } catch {
-    liveCartError.value =
+    cartReadError.value =
       checkoutAdapter.status().error ?? "Your current cart is unavailable. Try again.";
   }
 });
@@ -113,6 +144,7 @@ defineExpose({ closeCart });
       @focusout="handleCartFocusOut"
     >
       <button
+        ref="cartTrigger"
         type="button"
         class="fashion-store-source-action"
         aria-label="Open cart"
@@ -145,7 +177,8 @@ defineExpose({ closeCart });
             type="button"
             class="alt-font close fashion-store-source-action"
             :aria-label="`Remove ${line.productName} from cart`"
-            :disabled="liveCartBusy"
+            :aria-disabled="liveCartBusy || undefined"
+            :data-remove-variant="line.variantId"
             @click="removeLine(line.variantId)"
           >
             ×
@@ -193,6 +226,7 @@ defineExpose({ closeCart });
               type="button"
               class="alt-font close fashion-store-source-action"
               :aria-label="`Remove ${line.name} from cart`"
+              :data-remove-variant="line.variantId"
               @click="removeLine(line.variantId)"
             >
               ×

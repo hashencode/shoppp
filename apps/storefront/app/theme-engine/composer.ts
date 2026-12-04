@@ -27,6 +27,7 @@ import { campaignReference } from "../themes/fashion-store/contracts/block-desti
 import { campaignPageHref } from "../themes/fashion-store/editor-destinations";
 import { legacyFashionStoreReleasedNavigation } from "../themes/fashion-store/contracts/navigation-characterization";
 import { resolveFashionStoreReader } from "../themes/fashion-store/package-registry";
+import { fashionStoreRoutePaths } from "../themes/fashion-store/page-contracts";
 import { normalizeThemeRoutePath, type ResolvedThemeRouteContract } from "./routes";
 import { collectionOptionValue, formatCommerceMoney } from "./runtime-commerce";
 import {
@@ -144,6 +145,7 @@ export interface ComposeExperienceRouteInput {
   release: StorefrontCatalogRelease;
   route: ResolvedThemeRouteContract;
   sectionComposition?: ThemeCompositionDescriptor;
+  themePaths?: readonly string[];
 }
 
 function matchingTemplate(
@@ -223,10 +225,16 @@ export function productViewModel(
   relatedCollection?: CatalogCollection,
   settings: Readonly<Record<string, unknown>> = {},
   canonicalClaims = false,
+  themePaths?: readonly string[],
 ): ProductPageModel | undefined {
   const pricedProduct = activeVariantsWithDefaultMoney(product, release.site.defaultCurrency);
   if (!pricedProduct) return undefined;
   const { variants } = pricedProduct;
+  const shopPath = fashionStoreRoutePaths["shop-left"];
+  const publishedRoutes = themePaths
+    ? release.routes.filter((route) => route !== shopPath)
+    : release.routes;
+  if (themePaths?.includes(shopPath)) publishedRoutes.push(shopPath);
   const presentation = product.presentation;
   const presentationMedia = product.media
     .filter(({ id }) => !presentation?.detailMediaId || id !== presentation.detailMediaId)
@@ -361,7 +369,7 @@ export function productViewModel(
         ? settings["shipping-returns-summary"].trim()
         : undefined,
     priceLabel: formatCommerceMoney(money.amount, money.currency, locale),
-    publishedRoutes: release.routes,
+    publishedRoutes,
     relatedProducts,
     relatedCollection: relatedCollection
       ? {
@@ -1354,6 +1362,7 @@ function composeDeclaredSections(input: {
   productsById: ReadonlyMap<string, CatalogProduct>;
   release: StorefrontCatalogRelease;
   template: PageTemplate;
+  themePaths: readonly string[] | undefined;
   canonicalClaims: boolean;
   visualFashionStore: boolean;
 }): Pick<ComposedExperienceRoute, "diagnostics" | "shell" | "viewModels"> {
@@ -1500,6 +1509,7 @@ function composeDeclaredSections(input: {
         undefined,
         section.settings,
         input.canonicalClaims,
+        input.themePaths,
       );
     } else if (contract.live.resolver === "home" && firstCollection && input.adapter) {
       const featuredProduct = firstProduct
@@ -1732,6 +1742,7 @@ export function composeEditorExperienceRoute(
       productsById,
       release,
       template,
+      themePaths: input.themePaths,
       canonicalClaims,
       visualFashionStore:
         experience.themeId === "fashion-store" && [4, 5, 6].includes(experience.configurationSchemaVersion),
@@ -1872,6 +1883,7 @@ export function composeEditorExperienceRoute(
         relatedCollection,
         instance.settings,
         canonicalClaims,
+        input.themePaths,
       );
       if (!viewModel) {
         diagnostics.push({

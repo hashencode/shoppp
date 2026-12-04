@@ -12,7 +12,7 @@ import FashionStoreMiniCart from "./FashionStoreMiniCart.vue";
 import FashionStoreSearchOverlay from "./FashionStoreSearchOverlay.vue";
 
 type MiniCartHandle = { closeCart(): void };
-type SearchOverlayHandle = { closeSearch(restoreFocus?: boolean): Promise<void> };
+type SearchOverlayHandle = { closeSearch(restoreFocus?: boolean): void };
 type LegacyNavigationHandle = { close(): void };
 type HomeViewModel = Extract<PresentationViewModel, { kind: "home" }>;
 
@@ -156,7 +156,7 @@ async function closeTransient(restoreMenuFocus = false): Promise<void> {
   expandedMenuId.value = undefined;
   legacyNavigation.value?.close();
   miniCart.value?.closeCart();
-  await searchOverlay.value?.closeSearch(false);
+  searchOverlay.value?.closeSearch();
   document
     .querySelectorAll("[data-fashion-store-header] .dropdown-menu.show")
     .forEach((element) => {

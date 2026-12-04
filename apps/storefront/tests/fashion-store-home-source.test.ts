@@ -266,7 +266,7 @@ describe("Fashion Store complete static source home", () => {
     expect(header).not.toContain('class="header-top-bar');
     expect(header).toContain("<FashionStoreSearchOverlay");
     expect(header).toContain("<FashionStoreMiniCart");
-    expect(search).toContain('class="search-form-wrapper"');
+    expect(search).toMatch(/class="[^"]*\bsearch-form-wrapper\b[^"]*"/);
     expect(cart).toContain('class="header-cart dropdown"');
     expect(footer).toMatch(/<footer\s+[\s\S]*class="footer-dark/);
   });
@@ -325,7 +325,7 @@ describe("Fashion Store complete static source home", () => {
     expect(miniCart).not.toContain("homeLayout");
     expect(miniCart).not.toContain("home-layout");
     expect(miniCart).toMatch(
-      /\.header-cart > \.fashion-store-source-action[\s\S]*padding-left:\s*14px/,
+      /\.header-cart > \.fashion-store-source-action[\s\S]*padding-inline-start:\s*14px/,
     );
     expect(shell).not.toContain("home-layout");
     expect(footer).not.toContain("homeLayout");

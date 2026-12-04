@@ -743,6 +743,7 @@ test("live browse-to-order journey converges on an authoritative paid return", a
 }, testInfo) => {
   let currentCart = cart({ quantity: 0 });
   let checkoutInput: Record<string, unknown> | undefined;
+  let checkoutSessions = 0;
   let cartRefreshesAfterCheckout = 0;
   let checkoutCreated = false;
   const returnUrl = new URL("/checkout/complete", String(testInfo.project.use.baseURL)).href;
@@ -783,6 +784,7 @@ test("live browse-to-order journey converges on an authoritative paid return", a
       return;
     }
     if (path === "/checkout/sessions" && request.method() === "POST") {
+      checkoutSessions += 1;
       checkoutInput = request.postDataJSON() as Record<string, unknown>;
       checkoutCreated = true;
       currentCart = cart({ quantity: 0 });
@@ -842,9 +844,25 @@ test("live browse-to-order journey converges on an authoritative paid return", a
   await page.getByLabel("Phone (optional)").fill("");
   await page.getByLabel("Email address *").fill("ada@example.test");
   await expect(page.getByRole("radio", { name: "Tracked delivery" })).toBeChecked();
-  await page.locator(".your-order-box .terms-condition-box label").click();
-  await expect(page.locator('input[type="checkbox"][required]')).toBeChecked();
-  await page.getByRole("button", { name: "Place order" }).click();
+  const terms = page.locator("#fashion-checkout-terms");
+  const submit = page.getByRole("button", { name: "Place order" });
+  await expect(submit).toBeEnabled();
+  await page.getByRole("link", { name: "privacy policy." }).focus();
+  await page.keyboard.press("Tab");
+  await expect(terms).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "terms and conditions." })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(submit).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(terms).toBeFocused();
+  expect(checkoutSessions).toBe(0);
+  await page.keyboard.press("Space");
+  await expect(terms).toBeChecked();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(submit).toBeFocused();
+  await page.keyboard.press("Enter");
 
   await expect(page).toHaveURL(/\/checkout\/complete$/);
   const returnHeading = page.getByRole("heading", { level: 1 });
@@ -860,6 +878,7 @@ test("live browse-to-order journey converges on an authoritative paid return", a
     shippingAddress: { phone: "" },
   });
   expect(cartRefreshesAfterCheckout).toBe(1);
+  expect(checkoutSessions).toBe(1);
 });
 
 test("live Product requires a valid grouped option combination and stays truthful without JavaScript", async ({
@@ -868,6 +887,8 @@ test("live Product requires a valid grouped option combination and stays truthfu
 }) => {
   let submitted: Record<string, unknown> | undefined;
   let addRequests = 0;
+  let finishCartRequest!: () => void;
+  const cartResponse = new Promise<void>((resolve) => { finishCartRequest = resolve; });
   await installLiveCommerce(page, async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname.replace(/^\/api/, "");
@@ -889,6 +910,7 @@ test("live Product requires a valid grouped option combination and stays truthfu
     if (path === "/cart/lines" && request.method() === "POST") {
       addRequests += 1;
       submitted = request.postDataJSON() as Record<string, unknown>;
+      await cartResponse;
       await route.fulfill({
         contentType: "application/json",
         json: { data: cart({ quantity: Number(submitted.quantity) }) },
@@ -914,12 +936,35 @@ test("live Product requires a valid grouped option combination and stays truthfu
   await product.getByLabel("Quantity", { exact: true }).press("Tab");
   await expect(product.getByLabel("Quantity", { exact: true })).toHaveValue("3");
   expect(addRequests).toBe(0);
-  await product.locator("button.btn-cart").click();
+  const originalViewport = page.viewportSize()!;
+  await page.setViewportSize({ width: 320, height: 568 });
+  const addButton = product.locator("button.btn-cart");
+  await addButton.focus();
+  await addButton.evaluate((button) => {
+    window.scrollBy(0, button.getBoundingClientRect().bottom - innerHeight + 7);
+  });
+  try {
+    await page.keyboard.press("Enter");
+    await expect.poll(() => addRequests).toBe(1);
+    await expect(addButton).toBeFocused();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Space");
+  } finally {
+    finishCartRequest();
+  }
+  await expect(addButton).toHaveText("Added · Add another");
+  await expect(addButton).toBeFocused();
+  await expect(addButton).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize(originalViewport);
   await expect(product.locator("[data-live-product-status]")).toContainText(
     "was added to your cart",
   );
   expect(submitted).toMatchObject({ quantity: 3, variantId });
   expect(addRequests).toBe(1);
+
+  await addButton.click();
+  await expect.poll(() => addRequests).toBe(2);
+  await expect(addButton).toHaveText("Added · Add another");
 
   const timeOrigin = await page.evaluate(() => performance.timeOrigin);
   await product
@@ -1678,6 +1723,81 @@ test("live checkout waits for a complete address, then applies one optionless sh
   await expect(page.locator(".your-order-box")).toContainText("$77.00");
 });
 
+test("an empty cart from the footer checkout link keeps shipping and payment unavailable", async ({ page }) => {
+  const writes: string[] = [];
+  await installLiveCommerce(page, async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === "/api/cart" && request.method() === "GET") {
+      return route.fulfill({ json: { data: { ...cart({ quantity: 0 }), canCheckout: false } } });
+    }
+    if (path === "/api/platform/config") {
+      return route.fulfill({ json: { data: { turnstile: { required: false, siteKey: null } } } });
+    }
+    if (path.startsWith("/api/cart/") || path === "/api/checkout/sessions") writes.push(path);
+    return route.abort();
+  });
+  await page.goto("/cart");
+  await expect(page.locator("main").getByText("Your shopping cart is empty.")).toBeVisible();
+  await page.locator("footer").getByRole("link", { name: "Checkout", exact: true }).click();
+  const checkout = page.locator("[data-fashion-store-checkout]");
+  await expect(checkout.getByText("Your shopping cart is empty.")).toBeVisible();
+  await expect(checkout.locator("form")).toHaveCount(0);
+  await checkout.getByRole("link", { name: "Continue shopping" }).click();
+  await expect(page).toHaveURL(/\/shop\/?$/);
+  expect(writes).toEqual([]);
+});
+
+for (const routeName of ["cart", "checkout"]) {
+  for (const quantity of [0, 1]) {
+    test(`${routeName} retries a failed cart read in place and shows ${quantity ? "the existing cart" : "the empty cart"}`, async ({ page }) => {
+      let available = false;
+      const successfulReads: string[] = [];
+      const writes: string[] = [];
+      await installLiveCommerce(page, async (route) => {
+        const request = route.request();
+        const path = new URL(request.url()).pathname;
+        if (path === "/api/cart" && request.method() === "GET") {
+          if (!available) {
+            return route.fulfill({ status: 503, json: { error: { message: "Cart is temporarily unavailable." } } });
+          }
+          successfulReads.push(request.headers().authorization ?? "");
+          return route.fulfill({ json: { data: { ...cart({ quantity }), canCheckout: quantity > 0 } } });
+        }
+        if (path === "/api/platform/config") {
+          return route.fulfill({ json: { data: { turnstile: { required: false, siteKey: null } } } });
+        }
+        if (path.startsWith("/api/cart") || path === "/api/checkout/sessions") writes.push(path);
+        return route.abort();
+      });
+
+      await page.goto(`/${routeName}`);
+      const main = page.locator("main");
+      const retry = main.getByRole("button", { name: "Retry loading cart" });
+      await expect(main.getByRole("alert")).toContainText("Cart is temporarily unavailable.");
+      await expect(retry).toBeEnabled();
+      await expect(main.locator(".total-price-table, .fashion-checkout-billing")).toHaveCount(0);
+      await expect(main.getByRole("button", { name: /^(Empty cart|Calculate shipping|Place order)$/ })).toHaveCount(0);
+      await expect(main.getByText("$0.00", { exact: true })).toHaveCount(0);
+
+      const url = page.url();
+      available = true;
+      await retry.click();
+      await expect(page).toHaveURL(url);
+      await expect(main).toHaveAttribute("data-runtime-status", "ready");
+      await expect(main.getByRole("alert")).toHaveCount(0);
+      if (quantity) await expect(main).toContainText("Relaxed corduroy shirt");
+      else await expect(main.getByRole("link", { name: "Continue shopping" })).toBeVisible();
+      const miniCart = page.locator(".header-cart");
+      await miniCart.hover();
+      await expect(miniCart.getByRole("alert")).toHaveCount(0);
+      await expect(miniCart.getByText(quantity ? "Relaxed corduroy shirt" : "Your cart is empty.", { exact: true })).toBeVisible();
+      expect(successfulReads).toEqual([`CartToken ${cartToken}`]);
+      expect(writes).toEqual([]);
+    });
+  }
+}
+
 test("a delivery estimate carries only the buyer's destination into checkout", async ({ page }) => {
   const estimates: unknown[] = [];
   const committedAddresses: unknown[] = [];
@@ -1919,7 +2039,7 @@ test("live MiniCart stays mounted and reflects cart-page mutations in both direc
   });
   await expect(removeLine).toHaveCount(1);
   await expect(removeLine).toHaveClass(/\bclose\b/);
-  await removeLine.click();
+  await removeLine.press("Enter");
   await expect(page.locator(".cart-products tbody tr")).toHaveCount(0);
   const cartPage = page.locator("[data-fashion-store-cart]");
   await expect(cartPage.getByText("Your shopping cart is empty.")).toBeVisible();
@@ -1929,7 +2049,8 @@ test("live MiniCart stays mounted and reflects cart-page mutations in both direc
   await expect(cartPage.getByRole("row").filter({ hasText: "Subtotal" })).toContainText("$0.00");
   await expect(cartPage.getByRole("row").filter({ hasText: "Total" }).last()).toContainText("$0.00");
   await expect(headerCart.locator(".cart-count")).toHaveCount(0);
-  await expect(headerCart.locator(".cart-item-list")).toContainText("Your cart is empty.");
+  await expect(headerCart.getByRole("button", { name: "Open cart" })).toBeFocused();
+  await expect(headerCart.getByText("Your cart is empty.", { exact: true })).toBeVisible();
 });
 
 test("live quantity commits once, restores the authoritative value after failure, and retries", async ({

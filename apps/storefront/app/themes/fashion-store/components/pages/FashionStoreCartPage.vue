@@ -44,6 +44,7 @@ const lines = ref<FashionStoreLegacyCartLine[]>([]);
 const totals = reactive({ subtotal: "$0.00", tax: "(Includes $0.00 tax)", total: "$0.00" });
 const cartStatus = ref<"error" | "loading" | "ready">("loading");
 const cartLoadError = ref("");
+const cartMutationError = ref("");
 const continueShopping = ref<HTMLAnchorElement | null>(null);
 const secondaryActionClass =
   "cart-secondary-action btn btn-small border-1 btn-round-edge btn-transparent-light-gray text-transform-none";
@@ -120,8 +121,7 @@ watch([countryCode, region, city, postalCode, () => ownerCart?.value], () => {
   estimateError.value = "";
 });
 const busy = ref(false);
-const hydrated = ref(false);
-const liveTransactionDisabled = computed(() => editingStore || (isLive.value && !hydrated.value));
+const liveTransactionDisabled = computed(() => editingStore || (isLive.value && cartStatus.value !== "ready"));
 const noScriptNavigation =
   '<div class="container pt-15px pb-15px"><a href="/shop">Browse the published catalog</a></div>';
 const mutationCount = ref(0);
@@ -161,7 +161,7 @@ async function updateQuantity(line: FashionStoreLegacyCartLine, quantity: number
   }
   if (!actionAdapter) return;
   busy.value = true;
-  cartLoadError.value = "";
+  cartMutationError.value = "";
   try {
     applyOwnerCart(
       await actionAdapter({
@@ -173,7 +173,7 @@ async function updateQuantity(line: FashionStoreLegacyCartLine, quantity: number
     );
     mutationCount.value += 1;
   } catch {
-    cartLoadError.value =
+    cartMutationError.value =
       checkoutAdapter?.status().error ?? "The cart quantity could not be updated. Try again.";
   } finally {
     busy.value = false;
@@ -202,7 +202,7 @@ async function removeLine(line: FashionStoreLegacyCartLine): Promise<void> {
   }
   if (!actionAdapter) return;
   busy.value = true;
-  cartLoadError.value = "";
+  cartMutationError.value = "";
   let restoreFocus = false;
   try {
     applyOwnerCart(
@@ -215,7 +215,7 @@ async function removeLine(line: FashionStoreLegacyCartLine): Promise<void> {
     mutationCount.value += 1;
     restoreFocus = true;
   } catch {
-    cartLoadError.value =
+    cartMutationError.value =
       checkoutAdapter?.status().error ?? "The cart item could not be removed. Try again.";
   } finally {
     busy.value = false;
@@ -289,8 +289,8 @@ async function updateShipping(): Promise<void> {
   }
 }
 
-onMounted(async () => {
-  hydrated.value = true;
+async function loadCart(): Promise<void> {
+  cartStatus.value = "loading";
   if (editingStore) {
     cartStatus.value = "ready";
     return;
@@ -308,6 +308,7 @@ onMounted(async () => {
     applyOwnerCart(await checkoutAdapter.ensure());
     const { notice } = checkoutAdapter.status();
     if (notice) cartAnnouncements.value.unshift(notice);
+    cartLoadError.value = "";
     cartStatus.value = "ready";
   } catch {
     cartLoadError.value =
@@ -315,7 +316,9 @@ onMounted(async () => {
     if (isLive.value) cartStatus.value = "error";
     else applyFixtureCart();
   }
-});
+}
+
+onMounted(loadCart);
 </script>
 
 <template>
@@ -371,11 +374,18 @@ onMounted(async () => {
 
       <section class="pt-0 fashion-cart-body">
         <div class="container">
-          <div class="row align-items-start">
+          <div v-if="isLive && cartLoadError" class="fashion-retry-notice">
+            <p class="mb-0" role="alert">{{ cartLoadError }}</p>
+            <button type="button" class="fashion-retry-button"
+              :disabled="cartStatus === 'loading' || !checkoutAdapter" @click="loadCart">Retry loading cart</button>
+          </div>
+          <div v-else class="row align-items-start">
             <div class="col-lg-8 pe-50px md-pe-15px md-mb-50px xs-mb-35px">
               <div class="row align-items-center">
                 <div class="col-12">
-                  <p v-if="cartLoadError" class="form-error" role="alert">{{ cartLoadError }}</p>
+                  <p v-if="cartMutationError || (!isLive && cartLoadError)" class="form-error" role="alert">
+                    {{ cartMutationError || cartLoadError }}
+                  </p>
                   <ul
                     v-if="cartAnnouncements.length"
                     class="form-error"

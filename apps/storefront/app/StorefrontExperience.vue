@@ -20,7 +20,7 @@ import {
 import { createThemeAssetResolver } from "./theme-engine/assets";
 import { createFixturePresentationProvider } from "./theme-engine/providers/fixture-preview";
 import { selectLivePort, selectPresentationProvider } from "./theme-engine/providers/select";
-import { resolveThemeRoute } from "./theme-engine/routes";
+import { resolveThemeRoute, themeRoutePaths } from "./theme-engine/routes";
 import ThemeRenderer from "./theme-engine/renderer.vue";
 import { useGuestCart } from "./features/cart/use-guest-cart";
 import { checkoutReturnCartRefreshKey, storeOrderAccess } from "./features/checkout/session";
@@ -56,6 +56,7 @@ const router = useRouter();
 const currentRoute = computed(() => router.currentRoute.value);
 const routeMode =
   activeExperienceProviderInput.mode === "live" ? "live" : ("fixture-preview" as const);
+const themePaths = themeRoutePaths(activeThemeRoutes, routeMode);
 const releaseInput =
   activeExperienceProviderInput.mode === "live" ||
   activeExperienceProviderInput.mode === "fixture-preview"
@@ -85,6 +86,7 @@ const presentationProvider = computed(() => {
           release: releaseInput,
           route: pageContract.value,
           sectionComposition: themeRegistry.sectionComposition,
+          themePaths,
         }
       : undefined;
   return selectPresentationProvider({

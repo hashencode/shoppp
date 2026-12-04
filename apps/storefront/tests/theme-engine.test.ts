@@ -874,6 +874,53 @@ describe("theme-neutral storefront composer", () => {
     expect(normalizeFashionStoreProductPresentation(model).gallery).toHaveLength(13);
   });
 
+  test("passes the build's published Shop destination through the Product model", () => {
+    const release = structuredClone(canonicalRelease) as CanonicalCatalogRelease;
+    const product = release.products[0]!;
+    const productRoute = `/products/${product.slug}`;
+    const input = {
+      experience: {
+        ...liveSnapshot,
+        bindings: [],
+        resolvedTemplates: [
+          {
+            ...liveSnapshot.resolvedTemplates[0]!,
+            pageType: "product",
+            sections: [
+              {
+                ...liveSnapshot.resolvedTemplates[0]!.sections[0]!,
+                id: "product",
+                type: "fashion-store.product",
+              },
+            ],
+          },
+        ],
+      },
+      locale: "en-US",
+      path: productRoute,
+      release,
+      route: testRoute("product", productRoute, { productId: product.id, slug: product.slug }),
+    } satisfies Omit<ComposeExperienceRouteInput, "adapter">;
+    const withShop = composeExperienceRoute({
+      ...input,
+      themePaths: themeRoutePaths(fashionStoreThemeRoutes, "live"),
+    });
+    const withoutShop = composeExperienceRoute({
+      ...input,
+      themePaths: themeRoutePaths(
+        fashionStoreThemeRoutes.filter(({ path }) => path !== "/shop"),
+        "live",
+      ),
+    });
+
+    expect(withShop.ok).toBe(true);
+    expect(withShop.viewModels.product).toMatchObject({
+      publishedRoutes: [...release.routes, "/shop"],
+    });
+    expect(withoutShop.ok).toBe(true);
+    expect(withoutShop.viewModels.product).toMatchObject({ publishedRoutes: release.routes });
+  });
+
   test("projects only enabled public Product payment brands from Experience settings", () => {
     const release = structuredClone(canonicalRelease) as CanonicalCatalogRelease;
     const product = release.products[0]!;

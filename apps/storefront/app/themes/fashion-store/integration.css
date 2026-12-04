@@ -1226,7 +1226,8 @@ body[data-fashion-store-shell="true"] {
 }
 
 [data-fashion-store-account] .terms-condition-box input[type="checkbox"],
-[data-fashion-store-product] .terms-condition-box input[type="checkbox"] {
+[data-fashion-store-product] .terms-condition-box input[type="checkbox"],
+[data-fashion-store-checkout] #fashion-checkout-terms {
   width: 20px;
   height: 20px;
   visibility: visible;
@@ -1240,7 +1241,8 @@ body[data-fashion-store-shell="true"] {
 [data-fashion-store-product]
   .terms-condition-box
   input[type="checkbox"]:focus-visible
-  + .box::before {
+  + .box::before,
+[data-fashion-store-checkout] #fashion-checkout-terms:focus-visible + .box::before {
   outline: 2px solid #232323;
   outline-offset: 2px;
 }
