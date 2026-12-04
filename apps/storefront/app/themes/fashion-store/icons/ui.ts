@@ -77,5 +77,15 @@ export const fashionStoreUiIcons = {
   x: X,
 } as const;
 
+// Crafto Feather font outlines, in the original 1024-unit em box.
+export const fashionStoreHeaderIcons = {
+  "header-search":
+    "M732.843 223.488l193.323-193.28a42.667 42.667 0 0 0-60.331-60.373l-193.323 193.323a362.667 362.667 0 1 0 60.331 60.331zM448 170.667a277.333 277.333 0 1 1 0 554.667 277.333 277.333 0 0 1 0-554.667z",
+  "header-shopping-bag":
+    "M929.877 665.941A42.795 42.795 0 0 0 938.667 640v-597.333a128 128 0 0 0-128-128H213.333a128 128 0 0 0-128 128V640a42.667 42.667 0 0 0 8.789 25.941L221.867 836.267A42.667 42.667 0 0 0 256 853.333h512a42.667 42.667 0 0 0 34.133-17.067l127.744-170.325zM810.667 682.667l-64 85.333h-469.333L213.333 682.667h597.333z m42.667-85.333H170.667v-554.667a42.667 42.667 0 0 1 42.667-42.667h597.333a42.667 42.667 0 0 1 42.667 42.667V597.333z m-213.333-128a42.667 42.667 0 0 0 85.333 0 213.333 213.333 0 0 0-426.667 0 42.667 42.667 0 1 0 85.333 0 128 128 0 0 1 256 0z",
+} as const;
+
 export type FashionStoreIconName =
-  keyof typeof fashionStoreUiIcons | keyof typeof fashionStoreBrandIcons;
+  | keyof typeof fashionStoreUiIcons
+  | keyof typeof fashionStoreBrandIcons
+  | keyof typeof fashionStoreHeaderIcons;

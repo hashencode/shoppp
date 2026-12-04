@@ -153,44 +153,46 @@ defineExpose({ closeCart });
         @keydown="prepareCartToggle"
         @pointerdown="prepareCartToggle"
       >
-        <FashionStoreIcon name="shopping-bag" /><span
+        <FashionStoreIcon name="header-shopping-bag" /><span
           v-if="cartCount > 0"
           class="cart-count alt-font text-white bg-dark-gray"
           >{{ cartCount }}</span
         >
       </button>
-      <ul v-if="liveCommerceMode" class="cart-item-list" aria-live="polite">
-        <li v-if="liveCartError" class="cart-item" role="alert">{{ liveCartError }}</li>
-        <li v-else-if="liveCartNotice" class="cart-item" role="status">
-          {{ liveCartNotice }}
-        </li>
-        <li v-else-if="!liveCart" class="cart-item" role="status">Loading cart…</li>
-        <li v-else-if="liveCart.lines.length === 0" class="cart-item" role="status">
-          Your cart is empty.
-        </li>
-        <li
-          v-for="line in liveCart?.lines ?? []"
-          :key="line.variantId"
-          class="cart-item align-items-center live-cart-line"
-        >
-          <button
-            type="button"
-            class="alt-font close fashion-store-source-action"
-            :aria-label="`Remove ${line.productName} from cart`"
-            :aria-disabled="liveCartBusy || undefined"
-            :data-remove-variant="line.variantId"
-            @click="removeLine(line.variantId)"
+      <div v-if="liveCommerceMode" class="cart-item-list" aria-live="polite">
+        <ul class="cart-items-scroll">
+          <li v-if="liveCartError" class="cart-item" role="alert">{{ liveCartError }}</li>
+          <li v-else-if="liveCartNotice" class="cart-item" role="status">
+            {{ liveCartNotice }}
+          </li>
+          <li v-else-if="!liveCart" class="cart-item" role="status">Loading cart…</li>
+          <li v-else-if="liveCart.lines.length === 0" class="cart-item" role="status">
+            Your cart is empty.
+          </li>
+          <li
+            v-for="line in liveCart?.lines ?? []"
+            :key="line.variantId"
+            class="cart-item align-items-center live-cart-line"
           >
-            ×
-          </button>
-          <div class="product-detail fw-600">
-            <span>{{ line.productName }}</span>
-            <span class="item-ammount fw-400">
-              {{ line.quantity }} × {{ money(line.unitPrice.amount, liveCart!.currency) }}
-            </span>
-          </div>
-        </li>
-        <li v-if="liveCart" class="cart-total">
+            <button
+              type="button"
+              class="alt-font close fashion-store-source-action"
+              :aria-label="`Remove ${line.productName} from cart`"
+              :aria-disabled="liveCartBusy || undefined"
+              :data-remove-variant="line.variantId"
+              @click="removeLine(line.variantId)"
+            >
+              ×
+            </button>
+            <div class="product-detail fw-600">
+              <span>{{ line.productName }}</span>
+              <span class="item-ammount fw-400">
+                {{ line.quantity }} × {{ money(line.unitPrice.amount, liveCart!.currency) }}
+              </span>
+            </div>
+          </li>
+        </ul>
+        <div v-if="liveCart" class="cart-total">
           <div class="fs-18 alt-font mb-15px">
             <span class="w-50 fw-500 text-start">Subtotal:</span>
             <span class="w-50 text-end fw-700">{{
@@ -210,41 +212,43 @@ defineExpose({ closeCart });
             class="btn btn-large btn-dark-gray btn-box-shadow"
             >Checkout</NuxtLink
           >
-        </li>
-      </ul>
-      <ul v-else class="cart-item-list" aria-live="polite">
-        <li v-if="previewCart.lines.value.length === 0" class="cart-item" role="status">
-          Your cart is empty.
-        </li>
-        <template v-else>
-          <li
-            v-for="line in previewCart.lines.value"
-            :key="line.variantId"
-            class="cart-item align-items-center"
-          >
-            <button
-              type="button"
-              class="alt-font close fashion-store-source-action"
-              :aria-label="`Remove ${line.name} from cart`"
-              :data-remove-variant="line.variantId"
-              @click="removeLine(line.variantId)"
-            >
-              ×
-            </button>
-            <div class="product-image">
-              <NuxtLink :to="fashionStoreRoutePaths.product" data-fashion-store-route
-                ><img class="cart-thumb" :alt="line.name" :src="sourceAsset(line.sourceImage)"
-              /></NuxtLink>
-            </div>
-            <div class="product-detail fw-600">
-              <NuxtLink :to="fashionStoreRoutePaths.product" data-fashion-store-route>{{
-                line.name
-              }}</NuxtLink>
-              <span class="item-ammount fw-400">{{ line.quantity }} × {{ line.price }}</span>
-            </div>
+        </div>
+      </div>
+      <div v-else class="cart-item-list" aria-live="polite">
+        <ul class="cart-items-scroll">
+          <li v-if="previewCart.lines.value.length === 0" class="cart-item" role="status">
+            Your cart is empty.
           </li>
-        </template>
-        <li v-if="previewCart.lines.value.length" class="cart-total">
+          <template v-else>
+            <li
+              v-for="line in previewCart.lines.value"
+              :key="line.variantId"
+              class="cart-item align-items-center"
+            >
+              <button
+                type="button"
+                class="alt-font close fashion-store-source-action"
+                :aria-label="`Remove ${line.name} from cart`"
+                :data-remove-variant="line.variantId"
+                @click="removeLine(line.variantId)"
+              >
+                ×
+              </button>
+              <div class="product-image">
+                <NuxtLink :to="fashionStoreRoutePaths.product" data-fashion-store-route
+                  ><img class="cart-thumb" :alt="line.name" :src="sourceAsset(line.sourceImage)"
+                /></NuxtLink>
+              </div>
+              <div class="product-detail fw-600">
+                <NuxtLink :to="fashionStoreRoutePaths.product" data-fashion-store-route>{{
+                  line.name
+                }}</NuxtLink>
+                <span class="item-ammount fw-400">{{ line.quantity }} × {{ line.price }}</span>
+              </div>
+            </li>
+          </template>
+        </ul>
+        <div v-if="previewCart.lines.value.length" class="cart-total">
           <div class="fs-18 alt-font mb-15px">
             <span class="w-50 fw-500 text-start">Subtotal:</span
             ><span class="w-50 text-end fw-700">{{
@@ -263,8 +267,8 @@ defineExpose({ closeCart });
             class="btn btn-large btn-dark-gray btn-box-shadow"
             >Checkout</NuxtLink
           >
-        </li>
-      </ul>
+        </div>
+      </div>
     </div>
   </div>
 </template>
@@ -281,7 +285,7 @@ defineExpose({ closeCart });
 
 .header-cart > .fashion-store-source-action {
   display: inline-grid;
-  grid-template-columns: 1em minmax(22px, auto);
+  grid-template-columns: 1em minmax(24px, auto);
   align-items: center;
   min-height: 32px;
   padding-inline-start: 14px;
@@ -296,15 +300,15 @@ defineExpose({ closeCart });
   place-items: center;
   justify-self: start;
   width: auto;
-  min-width: 14px;
-  height: 14px;
-  margin-inline-start: -4px;
+  min-width: 17px;
+  height: 17px;
+  margin-inline-start: -6px;
   padding-inline: 3px;
   border-radius: 20px;
-  font-size: 9px;
+  font-size: 10px;
   font-variant-numeric: tabular-nums;
   line-height: 1;
-  transform: translateY(-8px);
+  transform: translateY(-7px);
 }
 
 @media (max-width: 991px) {
@@ -314,8 +318,30 @@ defineExpose({ closeCart });
   }
 }
 
-.header-cart .cart-item-list {
+.header-cart-icon .header-cart.open .cart-item-list {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 108px);
   line-height: 1.5;
+}
+
+.cart-items-scroll {
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  list-style: none;
+}
+
+.cart-total {
+  flex-shrink: 0;
+}
+
+@media (max-width: 400px) {
+  .header-cart-icon .header-cart.open .cart-item-list {
+    min-width: 240px;
+  }
 }
 
 .header-cart-icon .header-cart .cart-item-list .live-cart-line .product-detail {

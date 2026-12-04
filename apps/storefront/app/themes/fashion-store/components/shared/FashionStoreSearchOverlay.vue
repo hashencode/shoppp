@@ -19,6 +19,7 @@ const searchQuery = ref("");
 const searchDialog = ref<HTMLElement>();
 const searchInput = ref<HTMLInputElement>();
 const searchTrigger = ref<HTMLAnchorElement>();
+const searchResultList = ref<HTMLUListElement>();
 const searchState = ref<CatalogSearchState>({ results: [], status: "idle" });
 const searchResults = computed(() => searchState.value.results);
 const searchStatus = computed(() => searchState.value.status);
@@ -89,10 +90,14 @@ function resetSearchResults(): void {
   activeResult.value = 0;
 }
 
-function moveResult(direction: 1 | -1): void {
+async function moveResult(direction: 1 | -1): Promise<void> {
   if (searchResults.value.length === 0) return;
   activeResult.value =
     (activeResult.value + direction + searchResults.value.length) % searchResults.value.length;
+  await nextTick();
+  searchResultList.value
+    ?.querySelector('a[aria-current="true"]')
+    ?.scrollIntoView({ block: "nearest" });
 }
 
 async function openActiveResult(): Promise<void> {
@@ -126,7 +131,8 @@ defineExpose({ closeSearch, openSearch });
       aria-haspopup="dialog"
       :aria-expanded="searchOpen"
       @click.prevent="openSearch"
-      ><FashionStoreIcon name="search" class="me-5px" /><span class="d-none d-xxl-inline-block"
+      ><FashionStoreIcon name="header-search" class="me-5px" /><span
+        class="d-none d-xxl-inline-block"
         >Search</span
       ></a
     >
@@ -179,7 +185,7 @@ defineExpose({ closeSearch, openSearch });
                 @keydown.enter.prevent="openActiveResult"
               />
               <button type="submit" class="search-button" aria-label="Search catalog">
-                <FashionStoreIcon name="search" aria-hidden="true" />
+                <FashionStoreIcon name="header-search" aria-hidden="true" />
               </button>
             </div>
             <p v-if="searchStatus === 'loading'" class="search-feedback" role="status">
@@ -193,6 +199,7 @@ defineExpose({ closeSearch, openSearch });
             </p>
             <ul
               v-else-if="searchStatus === 'results'"
+              ref="searchResultList"
               class="search-feedback search-results"
               aria-label="Catalog search results"
             >
@@ -284,5 +291,41 @@ defineExpose({ closeSearch, openSearch });
 
 .search-results a:focus-visible {
   outline-offset: -2px;
+}
+
+@media (max-width: 991px) {
+  .search-form-icon {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .search-form-icon > .fashion-store-icon {
+    margin-inline-end: 0 !important;
+  }
+}
+
+@media (max-height: 480px) {
+  .search-form-wrapper .search-form {
+    min-height: min(216px, 100dvh);
+  }
+
+  .search-form-wrapper .search-form-box {
+    padding-block: 10px;
+  }
+
+  #fashion-store-search-title {
+    font-size: 26px;
+    margin-bottom: 10px !important;
+  }
+
+  .search-form-wrapper .search-form .search-input {
+    height: 44px;
+    padding-block: 0;
+  }
+
+  .search-form-wrapper .search-form .search-button {
+    bottom: 0;
+    min-height: 44px;
+  }
 }
 </style>

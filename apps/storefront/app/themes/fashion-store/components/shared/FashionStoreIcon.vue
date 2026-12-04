@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { fashionStoreBrandIcons } from "../../icons/brands";
-import { fashionStoreUiIcons, type FashionStoreIconName } from "../../icons/ui";
+import {
+  fashionStoreHeaderIcons,
+  fashionStoreUiIcons,
+  type FashionStoreIconName,
+} from "../../icons/ui";
 
 const properties = withDefaults(
   defineProps<{ name: FashionStoreIconName; filled?: boolean; strokeWidth?: number }>(),
@@ -12,6 +16,9 @@ const properties = withDefaults(
 );
 const uiIcon = computed(
   () => fashionStoreUiIcons[properties.name as keyof typeof fashionStoreUiIcons],
+);
+const headerIcon = computed(
+  () => fashionStoreHeaderIcons[properties.name as keyof typeof fashionStoreHeaderIcons],
 );
 const brandIcon = computed(
   () => fashionStoreBrandIcons[properties.name as keyof typeof fashionStoreBrandIcons],
@@ -30,6 +37,15 @@ const brandIcon = computed(
       aria-hidden="true"
       focusable="false"
     />
+    <svg
+      v-else-if="headerIcon"
+      viewBox="0 -896 1024 1024"
+      fill="currentColor"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path :d="headerIcon" transform="scale(1 -1)" />
+    </svg>
     <svg
       v-else-if="brandIcon"
       :viewBox="brandIcon.viewBox"

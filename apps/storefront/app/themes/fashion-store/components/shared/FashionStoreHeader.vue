@@ -323,6 +323,7 @@ defineExpose({ closeTransient });
           <button
             ref="menuToggle"
             class="navbar-toggler float-end"
+            :class="{ 'navbar-collapse-show': menuOpen }"
             type="button"
             aria-controls="navbarNav"
             aria-label="Toggle navigation"
@@ -654,7 +655,7 @@ defineExpose({ closeTransient });
     flex: 1 1 0;
   }
   .fashion-store-brand-name {
-    font-size: 18px;
+    font-size: clamp(16px, 5vw, 18px);
   }
   .fashion-store-header-canonical .menu-order {
     order: 3;
