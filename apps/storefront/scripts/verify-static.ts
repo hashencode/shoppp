@@ -130,7 +130,7 @@ if (themedBuild && activeThemeId === "fashion-store") {
 
   const checkoutComplete = await readFile(outputPath("/checkout/complete"), "utf8");
   if (
-    !checkoutComplete.includes("Provider-verified status") ||
+    !checkoutComplete.includes('id="storefront-checkout-status-main"') ||
     !/<meta[^>]+name="robots"[^>]+content="noindex, nofollow"/.test(checkoutComplete)
   ) {
     throw new Error(

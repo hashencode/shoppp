@@ -222,6 +222,29 @@ test("a guest order link keeps its token on direct entry and reload", async ({ p
   expect(lookups).toEqual([`/api${orderPath}`, `/api${orderPath}`]);
 });
 
+test("a guest order offers a useful recovery for the lookup result", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === "no-js-desktop");
+  let status = 404;
+  await page.route(`**/api/orders/${token}`, (route) =>
+    route.fulfill({ status, json: status === 200 ? { data: { status: "pending" } } : {} }),
+  );
+
+  await page.goto(`/orders/${token}`);
+  const heading = page.getByRole("heading", { level: 1 });
+  await expect(heading).toHaveText("Order link unavailable");
+  await expect(page.getByRole("link", { name: "Return to store" })).toHaveAttribute("href", "/");
+  const retry = page.getByRole("button", { name: "Try again" });
+  await expect(retry).toHaveCount(0);
+
+  status = 503;
+  await page.reload();
+  await expect(heading).toHaveText("Unable to load order");
+  status = 200;
+  await retry.click();
+  await expect(heading).toHaveText("Payment confirmation is pending");
+  await expect(heading).toBeFocused();
+});
+
 test("a forged return URL cannot approve an order", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === "no-js-desktop");
   let orderLookups = 0;
@@ -233,7 +256,7 @@ test("a forged return URL cannot approve an order", async ({ page }, testInfo) =
   await page.goto("/checkout/complete?session_id=forged");
 
   await expect(
-    page.getByText("This return cannot be matched to a secure checkout session."),
+    page.getByText("Open this page in the browser you used at checkout."),
   ).toBeVisible();
   expect(orderLookups).toBe(0);
 });

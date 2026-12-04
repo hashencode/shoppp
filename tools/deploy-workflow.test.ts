@@ -668,7 +668,7 @@ describe("production promotion workflow", () => {
     expect(workflow).toContain('"failureCode":"staging_proof_failed"');
     expect(paymentRecovery).toContain('name: "Payment status is unavailable"');
     expect(paymentRecovery).toContain(
-      "This return cannot be matched to a secure checkout session.",
+      "Open this page in the browser you used at checkout.",
     );
     expect(publication).toContain('requiredEnvironment("RELEASE_ID")');
     expect(publication).not.toContain('requiredEnvironment("E2E_LAST_KNOWN_GOOD_RELEASE_ID")');

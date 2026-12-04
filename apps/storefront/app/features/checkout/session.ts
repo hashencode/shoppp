@@ -10,7 +10,7 @@ export type PaymentReturnKind =
   "canceled" | "confirmed" | "duplicate" | "expired" | "failed" | "invalid" | "pending" | "retry";
 
 export interface PaymentReturnState {
-  readonly announcement: string;
+  readonly announcement?: string;
   readonly cartDisposition: "preserve" | "refresh";
   readonly focusTarget: "heading";
   readonly kind: PaymentReturnKind;
@@ -62,7 +62,7 @@ export function resolvePaymentReturnState(
 ): PaymentReturnState {
   if (input.requestFailed) {
     return {
-      announcement: "Payment status could not be checked. Retry the secure status check.",
+      announcement: "Check your connection and try again.",
       cartDisposition: "preserve",
       focusTarget: "heading",
       kind: "retry",
@@ -70,7 +70,7 @@ export function resolvePaymentReturnState(
   }
   if (!input.access) {
     return {
-      announcement: "This return cannot be matched to a secure checkout session.",
+      announcement: "Open this page in the browser you used at checkout.",
       cartDisposition: "preserve",
       focusTarget: "heading",
       kind: "invalid",
@@ -78,10 +78,7 @@ export function resolvePaymentReturnState(
   }
   if (input.duplicateReturn) {
     return {
-      announcement:
-        input.access.status === "paid"
-          ? "This payment return was already received. The order remains confirmed."
-          : "This payment return was already received. The latest Commerce status is shown.",
+      announcement: input.access.status === "paid" ? undefined : orderAccessMessage(input.access),
       cartDisposition: input.access.status === "paid" ? "refresh" : "preserve",
       focusTarget: "heading",
       kind: "duplicate",
@@ -89,7 +86,6 @@ export function resolvePaymentReturnState(
   }
   if (input.access.status === "paid") {
     return {
-      announcement: "Payment confirmed. Your order is ready to view.",
       cartDisposition: "refresh",
       focusTarget: "heading",
       kind: "confirmed",
@@ -97,7 +93,7 @@ export function resolvePaymentReturnState(
   }
   if (input.access.status === "expired") {
     return {
-      announcement: "The payment session expired. Your cart has been preserved.",
+      announcement: "Your items are still in your bag.",
       cartDisposition: "preserve",
       focusTarget: "heading",
       kind: "expired",
@@ -105,7 +101,7 @@ export function resolvePaymentReturnState(
   }
   if (input.access.status === "failed") {
     return {
-      announcement: "Payment was not completed. Your cart has been preserved.",
+      announcement: "Your items are still in your bag.",
       cartDisposition: "preserve",
       focusTarget: "heading",
       kind: "failed",
@@ -113,14 +109,14 @@ export function resolvePaymentReturnState(
   }
   if (input.returnIntent === "canceled") {
     return {
-      announcement: "You returned from payment without confirmation. Your cart has been preserved.",
+      announcement: "Your items are still in your bag.",
       cartDisposition: "preserve",
       focusTarget: "heading",
       kind: "canceled",
     };
   }
   return {
-    announcement: "Payment confirmation is still pending. Your cart remains unchanged.",
+    announcement: "Check again in a moment.",
     cartDisposition: "preserve",
     focusTarget: "heading",
     kind: "pending",

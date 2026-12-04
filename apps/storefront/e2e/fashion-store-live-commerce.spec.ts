@@ -249,7 +249,8 @@ async function expectLiveCanonicalShell(page: Page, home = false): Promise<void>
   );
   await expect(header).not.toHaveClass(/fashion-store-header-(?:home|layout-(?:fashion|decor))/);
   await expect(header.locator(".navbar")).not.toHaveClass(/\bcenter-logo\b/);
-  await expect(header.locator(".header-cart > button")).toHaveCSS("padding-left", "14px");
+  const cartPadding = page.viewportSize()!.width <= 991 ? "10px" : "14px";
+  await expect(header.locator(".header-cart > button")).toHaveCSS("padding-left", cartPadding);
   await expect(footer).toHaveCount(1);
   await expect(footer).not.toHaveClass(/fashion-store-footer-home/);
   await expect(footer.getByText("Quick contact", { exact: true })).toBeVisible();
@@ -280,19 +281,16 @@ async function expectLiveCanonicalShell(page: Page, home = false): Promise<void>
   await expect(page.locator("body")).toHaveClass(home ? /fashion-store-home/ : /^$/);
 }
 
-test("live public contact reaches Contact, Header, and Footer", async ({ page }) => {
+test("direct contact details stay on Contact and in the footer while header social links remain available", async ({ page }) => {
   await page.setViewportSize({ width: 1599, height: 1000 });
   await page.goto("/contact", { waitUntil: "networkidle" });
   await expectLiveCanonicalShell(page);
 
   const header = page.locator("[data-fashion-store-header]");
   const contact = page.locator("[data-fashion-store-contact-live]");
-  const supportLink = header.locator('a[href="mailto:support@shoppp.example"]');
   const instagramLink = header.locator('a[aria-label^="Instagram"]');
   const facebookLink = header.locator('a[aria-label^="Facebook"]');
-  expect(
-    await supportLink.locator("..").evaluate((element) => getComputedStyle(element).display),
-  ).not.toBe("none");
+  await expect(header.locator('a[href^="mailto:"], a[href^="tel:"]')).toHaveCount(0);
   for (const link of [instagramLink, facebookLink]) {
     expect(await link.locator("..").evaluate((element) => getComputedStyle(element).display)).toBe(
       "none",
@@ -302,6 +300,7 @@ test("live public contact reaches Contact, Header, and Footer", async ({ page })
     await page.locator("body").evaluate((body) => body.scrollWidth - body.clientWidth),
   ).toBeLessThanOrEqual(1);
   await expect(contact.getByRole("link", { name: "support@shoppp.example" })).toBeVisible();
+  await expect(page.locator('footer a[href="mailto:support@shoppp.example"]').first()).toBeVisible();
   await expect(contact.getByText("Shoppp Demo Studio", { exact: true })).toBeVisible();
   await expect(contact.locator("form")).toHaveCount(0);
   await expect(contact.locator(".fashion-contact-marker")).toHaveCount(0);
@@ -471,10 +470,12 @@ async function installOrderAccessState(page: Page) {
 test("payment cancellation and duplicate return preserve the authoritative cart", async ({
   page,
 }) => {
+  let lookups = 0;
   await installOrderAccessState(page);
   await installLiveCommerce(page, async (route) => {
     const path = new URL(route.request().url()).pathname.replace(/^\/api/, "");
     if (path === `/orders/${orderAccessToken}`) {
+      lookups += 1;
       await route.fulfill({
         contentType: "application/json",
         json: { data: { status: "pending" } },
@@ -488,13 +489,15 @@ test("payment cancellation and duplicate return preserve the authoritative cart"
   const heading = page.getByRole("heading", { level: 1 });
   await expect(heading).toHaveText("Payment was not confirmed");
   await expect(heading).toBeFocused();
-  await expect(page.getByRole("status")).toContainText("cart has been preserved");
+  await expect(page.getByRole("status")).toContainText("Your items are still in your bag.");
   await expect(page.getByRole("link", { name: "Return to bag" })).toHaveAttribute("href", "/cart");
 
+  expect(lookups).toBe(1);
   await page.reload();
   await expect(heading).toHaveText("Payment return already received");
   await expect(heading).toBeFocused();
-  await expect(page.getByRole("status")).toContainText("latest Commerce status");
+  await expect(page.getByRole("status")).toContainText("Payment confirmation is pending");
+  expect(lookups).toBe(2);
 });
 
 test("payment return retries a failed lookup and refreshes the cart only after confirmation", async ({
@@ -618,7 +621,8 @@ test("live non-Home and platform routes share Experience presentation around aut
     "href",
     "/policies/privacy",
   );
-  await expect(page.getByText("Order SHOPPP-ABC123 · ada@example.test")).toBeVisible();
+  await expect(page.getByText("Order SHOPPP-ABC123", { exact: true })).toBeVisible();
+  await expect(page.getByText("ada@example.test", { exact: true })).toBeVisible();
 
   await page.goto("/policies/privacy", { waitUntil: "networkidle" });
   await expectLiveCanonicalShell(page);

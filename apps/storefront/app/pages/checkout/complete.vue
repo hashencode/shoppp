@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Check } from "@lucide/vue";
 import type { OrderAccess } from "@shoppp/contracts";
 
 import {
@@ -15,6 +16,9 @@ import { canonicalUrl } from "~/utils/seo";
 
 const api = useCommerceApi();
 const route = useRoute();
+// Keep the payment provider's return query when hydrating this prerendered page.
+if (import.meta.server) delete useNuxtApp().payload.path;
+const returnIntent = computed(() => (route.query.return === "canceled" ? "canceled" : "success"));
 const refreshAuthoritativeCart = inject(checkoutReturnCartRefreshKey, undefined);
 const stored = ref<StoredOrderAccess | null>(null);
 const access = ref<OrderAccess | null>(null);
@@ -26,11 +30,8 @@ const cartRefreshFailed = ref(false);
 let disposed = false;
 let runVersion = 0;
 let cancelDelay: (() => void) | undefined;
-const returnIntent = computed<"canceled" | "success">(() =>
-  route.query.return === "canceled" ? "canceled" : "success",
-);
 const message = computed(() => {
-  if (loading.value || !paymentState.value) return "Checking verified payment status";
+  if (loading.value || !paymentState.value) return "Checking payment status";
   const labels: Record<PaymentReturnState["kind"], string> = {
     canceled: "Payment was not confirmed",
     confirmed: "Payment confirmed",
@@ -140,43 +141,53 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main id="storefront-checkout-status-main" class="commerce-shell status-page">
-    <p class="eyebrow">Provider-verified status</p>
-    <section role="status" aria-live="polite" aria-atomic="true">
+  <main
+    id="storefront-checkout-status-main"
+    class="commerce-shell status-page transaction-result transaction-result--notice"
+  >
+    <section class="status-message" role="status" aria-live="polite" aria-atomic="true">
+      <span
+        v-if="!loading && access?.status === 'paid'"
+        class="status-symbol status-symbol--success"
+        aria-hidden="true"
+      >
+        <Check />
+      </span>
       <h1 ref="heading" tabindex="-1">{{ message }}</h1>
-      <p v-if="loading">This page is waiting for the signed payment event.</p>
-      <template v-else-if="paymentState">
-        <p>{{ paymentState.announcement }}</p>
-        <p v-if="cartRefreshFailed">
-          Your order is confirmed, but the bag could not be refreshed. The order page remains
-          authoritative.
+      <template v-if="!loading && paymentState">
+        <p v-if="paymentState.announcement">{{ paymentState.announcement }}</p>
+        <p v-if="access?.status === 'paid'" class="status-reference">
+          Order reference: <span>{{ access.order.publicReference }}.</span>
         </p>
-        <p v-if="access?.status === 'paid'">Order reference: {{ access.order.publicReference }}.</p>
+        <p v-if="cartRefreshFailed">
+          Your bag couldn't be refreshed. You can still view your order.
+        </p>
       </template>
     </section>
 
-    <NuxtLink
-      v-if="stored && access?.status === 'paid'"
-      class="cta"
-      :to="`/orders/${stored.token}`"
-    >
-      View order
-    </NuxtLink>
-    <button
-      v-if="
-        !loading &&
-        (paymentState?.kind === 'pending' ||
+    <div v-if="!loading" class="status-actions">
+      <NuxtLink
+        v-if="stored && access?.status === 'paid'"
+        class="status-action"
+        :to="`/orders/${stored.token}`"
+      >
+        View order
+      </NuxtLink>
+      <button
+        v-if="
+          paymentState?.kind === 'pending' ||
           paymentState?.kind === 'retry' ||
-          (paymentState?.kind === 'duplicate' && access?.status === 'pending'))
-      "
-      type="button"
-      class="cta"
-      @click="checkPaymentStatus"
-    >
-      Retry status check
-    </button>
-    <NuxtLink v-if="!loading && (!access || access.status !== 'paid')" class="cta" to="/cart">
-      Return to bag
-    </NuxtLink>
+          (paymentState?.kind === 'duplicate' && access?.status === 'pending')
+        "
+        type="button"
+        class="status-action"
+        @click="checkPaymentStatus"
+      >
+        Retry status check
+      </button>
+      <NuxtLink v-if="access?.status !== 'paid'" class="status-action" to="/cart">
+        Return to bag
+      </NuxtLink>
+    </div>
   </main>
 </template>

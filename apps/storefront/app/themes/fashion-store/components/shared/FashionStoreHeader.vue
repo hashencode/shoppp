@@ -193,17 +193,8 @@ defineExpose({ closeTransient });
             class="header-icon d-none"
             :class="liveMode ? 'fashion-store-public-contact d-xxl-flex' : 'd-lg-flex'"
           >
-            <div v-if="publicContact?.supportEmail" class="widget-text icon alt-font">
-              <a :href="`mailto:${publicContact.supportEmail}`">{{ publicContact.supportEmail }}</a>
-            </div>
-            <div v-else-if="publicContact?.publicPhone" class="widget-text icon alt-font">
-              <a :href="`tel:${publicContact.publicPhone}`">{{ publicContact.publicPhone }}</a>
-            </div>
-            <div v-else-if="publicContact?.privacyEmail" class="widget-text icon alt-font">
-              <a :href="`mailto:${publicContact.privacyEmail}`">{{ publicContact.privacyEmail }}</a>
-            </div>
             <div
-              v-else-if="!publicContact && configuration?.contactCopy"
+              v-if="!publicContact && configuration?.contactCopy"
               class="widget-text icon alt-font"
             >
               <span>{{ configuration.contactCopy }}</span>
@@ -484,9 +475,11 @@ defineExpose({ closeTransient });
 .fashion-store-header-canonical .fashion-store-public-contact {
   flex: none;
   max-width: 50%;
-  margin-inline-end: 10px;
   flex-wrap: wrap;
   gap: 4px 10px;
+}
+.fashion-store-public-contact:not(:empty) {
+  margin-inline-end: 10px;
 }
 .fashion-store-public-contact .widget-text {
   min-width: 0;

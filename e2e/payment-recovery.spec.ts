@@ -8,7 +8,7 @@ test("AE4/AE7: forged returns fail closed and an exhausted notification replays 
   await page.goto("/checkout/complete?session_id=forged-release-proof");
   await expect(page.getByRole("heading", { name: "Payment status is unavailable" })).toBeVisible();
   await expect(
-    page.getByText("This return cannot be matched to a secure checkout session."),
+    page.getByText("Open this page in the browser you used at checkout."),
   ).toBeVisible();
 
   const jobId = requiredEnvironment("E2E_EXHAUSTED_NOTIFICATION_ID");

@@ -7,8 +7,8 @@ for (const width of [375, 992]) {
       ["/pages/released-story", "[data-fashion-store-released-content] h1"],
       ["/magazine/released-notes", ".released-content__eyebrow"],
       ["/policies/privacy", "#storefront-policy-main > .eyebrow"],
-      ["/checkout/complete", "#storefront-checkout-status-main > .eyebrow"],
-      ["/orders/access", "#storefront-order-main > .eyebrow"],
+      ["/checkout/complete", "#storefront-checkout-status-main h1"],
+      ["/orders/access", "#storefront-order-main h1"],
     ] as const) {
       await page.goto(path);
       const nav = page.locator("[data-fashion-store-header] > nav");
