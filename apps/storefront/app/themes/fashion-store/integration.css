@@ -1945,6 +1945,18 @@ body[data-fashion-store-shell="true"] {
   margin-top: var(--fashion-store-shell-main-offset);
 }
 
+html[data-shoppp-theme-styles] .site-shell > .fashion-store-document-header {
+  margin-top: 0 !important;
+}
+
+.fashion-store-document-header > .navbar {
+  position: relative;
+}
+
+[data-fashion-store-header].fashion-store-document-header + :is(main, article) {
+  padding-block-start: clamp(1rem, 2vw, 2rem);
+}
+
 @media (max-width: 991px) {
   .fashion-about-mission .overlap-section {
     margin-top: -133px;

@@ -21,7 +21,7 @@ const properties = withDefaults(
     announcementLink?: PresentationShellViewModel["announcementLink"];
     brandName?: string;
     contentLayout?: "source" | "wide";
-    variant?: "home" | "page";
+    variant?: "home" | "page" | "document";
     footer?: PresentationShellViewModel["footer"];
     header?: PresentationShellViewModel["header"];
     preloadImage?: string;
@@ -162,6 +162,7 @@ onMounted(() => {
   <slot name="prelude" />
   <FashionStoreHeader
     ref="headerHandle"
+    :class="{ 'fashion-store-document-header': variant === 'document' }"
     :announcement="announcement"
     :announcement-link="announcementLink"
     :brand-name="brandName"

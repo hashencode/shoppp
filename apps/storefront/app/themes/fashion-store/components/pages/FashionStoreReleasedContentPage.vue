@@ -11,7 +11,7 @@ defineProps<{
 </script>
 
 <template>
-  <FashionStoreShell :resolve-asset="resolveAsset" :show-sticky-socials="false">
+  <FashionStoreShell :resolve-asset="resolveAsset" :show-sticky-socials="false" variant="document">
     <main id="fashion-store-main" class="released-content" data-fashion-store-released-content>
       <article>
         <header class="released-content__header">

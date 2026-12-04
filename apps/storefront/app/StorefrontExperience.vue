@@ -348,6 +348,7 @@ if (import.meta.client) {
       v-else-if="activeExperienceSnapshot && rendersPlatformRoute && themeRegistry.platformShell"
       :resolve-asset="resolveThemeAsset"
       :show-sticky-socials="false"
+      variant="document"
     >
       <NuxtPage />
     </component>
