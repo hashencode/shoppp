@@ -243,7 +243,6 @@ export function buildFashionStoreProductCartRequest(
   if (!variantId)
     throw new Error(`Unavailable Fashion Store option: ${selectedColor}/${selectedSize}`);
   return {
-    expectedUnitPrice: { amount: 6_500, currency: "USD" },
     quantity: clampFashionStoreProductQuantity(quantity),
     releaseId: "representative-release-2026-07-30",
     variantId,

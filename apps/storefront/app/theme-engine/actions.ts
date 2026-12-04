@@ -1,7 +1,7 @@
 import * as z from "zod";
 import type { InjectionKey } from "vue";
 
-import type { StorefrontCart, StorefrontMoney } from "./cart-state";
+import type { StorefrontCart } from "./cart-state";
 import type { StorefrontShippingQuoteRequest } from "./checkout";
 
 export const previewActionIntentSchema = z.enum([
@@ -62,7 +62,6 @@ export type PreviewAction = z.infer<typeof previewActionSchema>;
 export type PreviewActionIntent = z.infer<typeof previewActionIntentSchema>;
 
 export interface StorefrontCartAddRequest {
-  expectedUnitPrice?: StorefrontMoney;
   quantity: number;
   releaseId?: string;
   variantId: string;
@@ -99,7 +98,6 @@ export interface StorefrontCartShippingDispatch {
 }
 
 export type StorefrontActionDispatch =
-  | { kind: "cart.acknowledge"; key: string; context: string }
   | StorefrontCartAddDispatch
   | StorefrontCartRemoveDispatch
   | StorefrontCartShippingDispatch

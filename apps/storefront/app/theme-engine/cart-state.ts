@@ -21,10 +21,7 @@ export interface StorefrontCart {
     code: string;
     key: string;
     message: string;
-    requiresAcknowledgement: boolean;
     variantId?: string;
-    previousUnitPrice?: StorefrontMoney;
-    currentUnitPrice?: StorefrontMoney;
   }[];
   canCheckout: boolean;
   currency: string;

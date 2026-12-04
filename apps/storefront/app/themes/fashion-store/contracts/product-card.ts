@@ -421,7 +421,6 @@ export interface FashionStoreProductActionInput {
 export interface FashionStoreProductActionOutcome {
   kind: "succeeded" | "unavailable" | "incomplete" | "failed";
   message: string;
-  priceLabel?: string;
 }
 
 export interface FashionStoreProductRuntimeState {

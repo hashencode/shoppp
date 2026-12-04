@@ -213,6 +213,8 @@ async function receive(event: MessageEvent) {
 function click(event: MouseEvent) {
   const target = event.target instanceof Element ? event.target : null;
   if (!target || !current) return;
+  // Let the preview's keyboard shortcut move focus within its own document.
+  if (target.closest('a.skip-link[href^="#"]')) return;
   if (current.mode === "inspect" || target.closest("[data-editor-select]")) {
     event.preventDefault();
     event.stopImmediatePropagation();

@@ -16,14 +16,12 @@ export const cartAdjustmentSchema = z
     code: z.enum([
       "availability_changed",
       "destination_changed",
-      "price_changed",
       "product_changed",
     ]),
     key: z.string().min(1),
     message: z.string().min(1),
-    previousUnitPrice: moneySchema.optional(),
-    currentUnitPrice: moneySchema.optional(),
-    requiresAcknowledgement: z.boolean(),
+    // Released storefronts expect this field on adjustments.
+    requiresAcknowledgement: z.literal(false),
     variantId: publicIdSchema.optional(),
   })
   .strict();
@@ -63,7 +61,6 @@ export const cartSchema = z
 export const createCartRequestSchema = z.object({ currency: currencyCodeSchema }).strict();
 export const addCartLineRequestSchema = z
   .object({
-    expectedUnitPrice: moneySchema.optional(),
     quantity: z.int().positive().max(MAX_CART_LINE_QUANTITY),
     releaseId: z.string().min(1).max(160).optional(),
     variantId: publicIdSchema,
@@ -71,9 +68,6 @@ export const addCartLineRequestSchema = z
   .strict();
 export const updateCartLineRequestSchema = z
   .object({ quantity: z.int().positive().max(MAX_CART_LINE_QUANTITY) })
-  .strict();
-export const acknowledgeCartAdjustmentsSchema = z
-  .object({ codes: z.array(z.string().min(1)).min(1).max(100) })
   .strict();
 export const shippingEstimateRequestSchema = shippingAddressSchema.pick({
   city: true,

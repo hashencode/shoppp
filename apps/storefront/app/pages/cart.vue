@@ -4,7 +4,11 @@ import { useGuestCart } from "~/features/cart/use-guest-cart";
 import { catalogRelease } from "~/generated/catalog";
 import { canonicalUrl } from "~/utils/seo";
 
-const { acknowledge, busy, cart, ensure, error, remove, update } = useGuestCart();
+const { busy, cart, ensure, error, remove, update } = useGuestCart();
+const canCheckDelivery = computed(() => Boolean(
+  cart.value?.lines.length &&
+  cart.value.adjustments.every(({ code }) => code === "destination_changed"),
+));
 
 useSeoMeta({ title: "Your bag | Shoppp", robots: "noindex, nofollow" });
 useHead({ link: [{ rel: "canonical", href: canonicalUrl(catalogRelease.site.origin, "/cart") }] });
@@ -28,22 +32,8 @@ onMounted(() => ensure().catch(() => undefined));
       <section v-if="cart.adjustments.length" class="adjustments" aria-labelledby="adjustments">
         <h2 id="adjustments">Review changes</h2>
         <p v-for="item in cart.adjustments" :key="item.key">{{ item.message }}</p>
-        <button
-          v-if="cart.adjustments.some((item) => item.requiresAcknowledgement)"
-          type="button"
-          :disabled="busy"
-          @click="
-            acknowledge(
-              cart.adjustments
-                .filter((item) => item.requiresAcknowledgement)
-                .map((item) => item.key),
-            )
-          "
-        >
-          Accept current prices
-        </button>
       </section>
-      <NuxtLink v-if="cart.lines.length > 0" class="cta" to="/checkout">
+      <NuxtLink v-if="canCheckDelivery" class="cta" to="/checkout">
         Check delivery options
       </NuxtLink>
     </template>

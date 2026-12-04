@@ -182,7 +182,6 @@ export function resolveFashionStoreContentPresentation<K extends FashionStoreCon
 
 export function buildFashionStoreWishlistPreviewCartRequest(): AddCartLineRequest {
   return {
-    expectedUnitPrice: { amount: 6_500, currency: "USD" },
     quantity: 1,
     releaseId: "representative-release-2026-07-30",
     variantId: "var_01JFSHIRTBLUEM00000000001",

@@ -82,6 +82,21 @@ function change(event: Event): void {
 </template>
 
 <style scoped>
+.quantity .qty-text {
+  padding-block: 0;
+  line-height: normal;
+}
+
+.cart-quantity .qty-text {
+  appearance: textfield;
+}
+
+.cart-quantity .qty-text::-webkit-inner-spin-button,
+.cart-quantity .qty-text::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+
 .cart-quantity button {
   margin: 0;
   transform: translateY(-50%);

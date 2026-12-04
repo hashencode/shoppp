@@ -247,10 +247,25 @@ describe("hosted checkout and payment convergence", () => {
     await seedLaunchFixture(env.DB);
   });
 
-  test("creates a hosted session and immutable paid order without an optional phone", async () => {
+  test("uses the price at checkout for the hosted session and immutable paid order", async () => {
     const provider = new FakePaymentProvider();
     const app = createApp({ paymentProvider: provider });
     const checkout = await seedCheckout();
+    const cart = await app.fetch(new Request("https://api.example.test/cart", {
+      headers: { Authorization: `CartToken ${checkout.cartToken}` },
+    }), env);
+    expect(await cart.json()).toMatchObject({ data: { totals: { grandTotal: 3000 } } });
+    await env.DB.prepare("UPDATE prices SET amount = 3200 WHERE id = ?")
+      .bind(publicId("price", sequence))
+      .run();
+
+    const tamperedBody = {
+      ...checkout.body,
+      grandTotal: 1,
+      idempotencyKey: "checkout-with-client-amount",
+    };
+    expect((await app.fetch(checkoutRequest({ ...checkout, body: tamperedBody }), env)).status).toBe(422);
+
     const first = await app.fetch(checkoutRequest(checkout), env);
     const replay = await app.fetch(checkoutRequest(checkout), env);
     expect(first.status).toBe(201);
@@ -266,6 +281,7 @@ describe("hosted checkout and payment convergence", () => {
       data: { attemptId: string; orderAccessToken: string };
     }>();
     const session = [...provider.sessions.values()][0]!;
+    expect(session.amountTotal).toBe(3700);
 
     const pending = await app.fetch(
       new Request(`https://api.example.test/orders/${created.data.orderAccessToken}`),
@@ -274,6 +290,12 @@ describe("hosted checkout and payment convergence", () => {
     expect(pending.status).toBe(202);
     expect(await pending.json()).toMatchObject({ data: { status: "pending" } });
 
+    await env.DB.batch([
+      env.DB.prepare("UPDATE products SET name = 'Changed catalog name' WHERE id = ?")
+        .bind(publicId("prd", sequence)),
+      env.DB.prepare("UPDATE prices SET amount = 4100 WHERE id = ?")
+        .bind(publicId("price", sequence)),
+    ]);
     provider.sessions.set(session.id, { ...session, paymentState: "approved" });
     const paidEvent = eventFor(session, `evt_paid_${sequence}`);
     const paid = await app.fetch(webhookRequest(paidEvent), env);
@@ -286,9 +308,6 @@ describe("hosted checkout and payment convergence", () => {
       data: { eventResult: "applied", replayed: true },
     });
 
-    await env.DB.prepare("UPDATE products SET name = 'Changed catalog name' WHERE id = ?")
-      .bind(publicId("prd", sequence))
-      .run();
     const access = await app.fetch(
       new Request(`https://api.example.test/orders/${created.data.orderAccessToken}`),
       env,
@@ -301,14 +320,14 @@ describe("hosted checkout and payment convergence", () => {
           email: "shopper@example.test",
           lines: [
             {
-              lineTotalAmount: 2500,
+              lineTotalAmount: 3200,
               productName: `Snapshot Product ${sequence}`,
-              unitPriceAmount: 2500,
+              unitPriceAmount: 3200,
             },
           ],
           paymentStatus: "paid",
           shippingAddress: ADDRESS,
-          totals: { grandTotal: 3000, shippingTotal: 500, subtotal: 2500 },
+          totals: { grandTotal: 3700, shippingTotal: 500, subtotal: 3200 },
         },
         status: "paid",
       },
@@ -371,6 +390,56 @@ describe("hosted checkout and payment convergence", () => {
           .first<{ count: number }>()
       )?.count,
     ).toBe(1);
+  });
+
+  test.each([
+    {
+      code: "availability_changed",
+      sql: "UPDATE inventory_items SET on_hand_quantity = 0 WHERE variant_id = ?",
+      prefix: "var",
+    },
+    {
+      code: "product_changed",
+      sql: "UPDATE product_variants SET status = 'disabled' WHERE id = ?",
+      prefix: "var",
+    },
+    {
+      code: "product_changed",
+      sql: "UPDATE price_lists SET currency = 'EUR' WHERE id = ?",
+      prefix: "pl",
+    },
+    {
+      code: "destination_changed",
+      sql: "UPDATE shipping_methods SET status = 'disabled' WHERE id = ?",
+      prefix: "ship",
+    },
+  ])("blocks checkout for $code after changing $prefix eligibility", async ({ code, sql, prefix }) => {
+    const provider = new FakePaymentProvider();
+    const app = createApp({ paymentProvider: provider });
+    const checkout = await seedCheckout();
+    await env.DB.prepare(sql)
+      .bind(prefix === "ship" ? checkout.body.shippingMethodId : publicId(prefix, sequence))
+      .run();
+
+    try {
+      const response = await app.fetch(checkoutRequest(checkout), env);
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({
+        error: {
+          code: "cart_revalidation_required",
+          details: { adjustments: [expect.objectContaining({ code })] },
+        },
+      });
+      expect(provider.sessions.size).toBe(0);
+      expect(await env.DB.prepare("SELECT reserved_quantity FROM inventory_items WHERE variant_id = ?")
+        .bind(publicId("var", sequence)).first()).toEqual({ reserved_quantity: 0 });
+    } finally {
+      if (prefix === "ship") {
+        await env.DB.prepare("UPDATE shipping_methods SET status = 'active' WHERE id = ?")
+          .bind(checkout.body.shippingMethodId)
+          .run();
+      }
+    }
   });
 
   test("expiry races are idempotent, release stock, and allow a safe retry", async () => {

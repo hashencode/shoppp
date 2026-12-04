@@ -251,6 +251,31 @@ defineExpose({ closeCart });
   font-size: 17px;
 }
 
+@media (max-width: 991px) {
+  .header-cart > .fashion-store-source-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 1px;
+    min-height: 44px;
+    padding-inline: 10px 0;
+    vertical-align: middle;
+  }
+
+  .header-cart > .fashion-store-source-action > .cart-count {
+    position: static;
+    display: grid;
+    place-items: center;
+    width: auto;
+    min-width: 17px;
+    height: 17px;
+    padding-inline: 4px;
+    border-radius: 20px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    transform: translateY(-7px);
+  }
+}
+
 .header-cart .cart-item-list {
   line-height: 1.5;
 }

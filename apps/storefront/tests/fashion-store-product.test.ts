@@ -358,7 +358,6 @@ describe("Fashion Store product detail", () => {
     expect(clampFashionStoreProductQuantity(21)).toBe(20);
     expect(clampFashionStoreProductQuantity(3.8)).toBe(3);
     expect(buildFashionStoreProductCartRequest(2, "blue", "m")).toEqual({
-      expectedUnitPrice: { amount: 6500, currency: "USD" },
       quantity: 2,
       releaseId: "representative-release-2026-07-30",
       variantId: "var_01JFSHIRTBLUEM00000000001",

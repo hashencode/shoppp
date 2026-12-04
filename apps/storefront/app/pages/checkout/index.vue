@@ -71,7 +71,7 @@ const refreshQuote = async () => {
 };
 
 const continueToPayment = async () => {
-  if (!cart.value || !selectedMethod.value || !termsAccepted.value) return;
+  if (!cart.value?.canCheckout || !selectedMethod.value || !termsAccepted.value) return;
   const idempotencyKey = `checkout-${crypto.randomUUID()}`;
   try {
     const session = await beginCheckout(

@@ -6,9 +6,3 @@ export function authoritativeTotalLabel(cart: Cart): string {
     style: "currency",
   }).format(cart.totals.grandTotal / 100);
 }
-
-export function acknowledgementKeys(cart: Cart): string[] {
-  return cart.adjustments
-    .filter((adjustment) => adjustment.requiresAcknowledgement)
-    .map((adjustment) => adjustment.key);
-}

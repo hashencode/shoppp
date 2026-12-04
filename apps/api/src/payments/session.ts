@@ -2,7 +2,7 @@ import type { CheckoutRequest, CheckoutSession } from "@shoppp/contracts";
 import { releaseInventoryReservation } from "@shoppp/db";
 import type { Context } from "hono";
 
-import { quoteCart, type CartRow } from "../cart/service";
+import { quoteCartWithLines, type CartRow } from "../cart/service";
 import type { ApiEnvironment } from "../http/context";
 import { ApiError } from "../http/errors";
 import { recordAuditEvent } from "../iam/audit";
@@ -14,13 +14,6 @@ import {
   type CheckoutSnapshotLine,
   type PaymentProvider,
 } from "./port";
-
-interface SnapshotLineRow {
-  option_values_json: string;
-  product_id: string;
-  sku: string;
-  variant_id: string;
-}
 
 function publicId(prefix: string): string {
   return `${prefix}_${crypto.randomUUID().replaceAll("-", "")}`;
@@ -88,13 +81,13 @@ async function checkoutSnapshot(
   context: Context<ApiEnvironment>,
   cart: CartRow,
   input: CheckoutRequest,
-): Promise<CheckoutSnapshot> {
-  const quote = await quoteCart(context.env.DB, cart, context.env.TAX_MODE);
+) {
+  const { lineRows, quote } = await quoteCartWithLines(context.env.DB, cart, context.env.TAX_MODE);
   if (
     input.cartId !== cart.id ||
     input.currency !== cart.currency ||
     input.countryCode !== cart.shipping_country ||
-    input.shippingMethodId !== quote.selectedShippingMethodId ||
+    input.shippingMethodId !== cart.shipping_method_id ||
     !sameAddress(input.shippingAddress, quote.shippingAddress)
   ) {
     throw new ApiError(
@@ -121,25 +114,8 @@ async function checkoutSnapshot(
       "The selected shipping method is no longer available.",
     );
   }
-  const metadata = await context.env.DB.prepare(
-    `SELECT cl.variant_id, v.product_id, v.sku, v.option_values_json
-       FROM cart_lines cl
-       JOIN product_variants v ON v.id = cl.variant_id
-      WHERE cl.cart_id = ?
-      ORDER BY cl.created_at, cl.id`,
-  )
-    .bind(cart.id)
-    .all<SnapshotLineRow>();
-  const byVariant = new Map(metadata.results.map((row) => [row.variant_id, row]));
-  const lines: CheckoutSnapshotLine[] = quote.lines.map((line) => {
-    const facts = byVariant.get(line.variantId);
-    if (!facts) {
-      throw new ApiError(
-        409,
-        "checkout_snapshot_incomplete",
-        "A cart item changed before payment.",
-      );
-    }
+  const lines: CheckoutSnapshotLine[] = lineRows.map((facts, index) => {
+    const line = quote.lines[index]!;
     return {
       currency: quote.currency,
       discountAmount: 0,
@@ -155,7 +131,7 @@ async function checkoutSnapshot(
       variantName: line.variantName,
     };
   });
-  return {
+  const snapshot: CheckoutSnapshot = {
     currency: quote.currency,
     email: input.email.toLowerCase(),
     lines,
@@ -163,6 +139,7 @@ async function checkoutSnapshot(
     shippingMethod: { amount: method.amount, id: method.id, name: method.name },
     totals: quote.totals,
   };
+  return { quote, snapshot };
 }
 
 async function recordPaymentCreationAudit(
@@ -198,8 +175,8 @@ export async function createHostedCheckout(
       "The checkout idempotency key must match the request header.",
     );
   }
-  const snapshot = await checkoutSnapshot(context, cart, input);
-  const reservation = await createCartReservation(context, cart);
+  const { quote, snapshot } = await checkoutSnapshot(context, cart, input);
+  const reservation = await createCartReservation(context, quote);
   const attemptId = publicId("chk");
   const orderAccessToken = opaqueAccessToken();
   const tokenExpiresAt = new Date(

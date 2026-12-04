@@ -34,16 +34,13 @@ export interface CartRow {
   status: string;
 }
 
-interface PricingContext {
-  pendingAdjustments: CartAdjustment[];
-  priceSnapshots: Record<string, number>;
-  releaseId?: string;
-}
-
 interface LineRow {
   available_quantity: number;
+  option_values_json: string;
+  product_id: string;
   product_name: string;
   quantity: number;
+  sku: string;
   unit_price: number | null;
   variant_id: string;
   variant_name: string;
@@ -99,14 +96,9 @@ async function sha256(value: string): Promise<string> {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-function parsePricingContext(value: string): PricingContext {
+function cartReleaseId(value: string): string | undefined {
   try {
-    const parsed = JSON.parse(value) as Partial<PricingContext>;
-    return {
-      pendingAdjustments: parsed.pendingAdjustments ?? [],
-      priceSnapshots: parsed.priceSnapshots ?? {},
-      ...(parsed.releaseId ? { releaseId: parsed.releaseId } : {}),
-    };
+    return (JSON.parse(value) as { releaseId?: string }).releaseId;
   } catch {
     throw new ApiError(500, "cart_context_invalid", "The cart pricing context is invalid.");
   }
@@ -146,8 +138,8 @@ async function assertUsableCart(context: CartContext, cart: CartRow | null): Pro
     throw new ApiError(409, "cart_expired", "This cart has expired. Start a new cart to continue.");
   }
   const authorizedReleaseId = context.req.header("x-preview-catalog-release");
-  const cartReleaseId = parsePricingContext(cart.pricing_context_json).releaseId;
-  if (authorizedReleaseId && cartReleaseId && authorizedReleaseId !== cartReleaseId) {
+  const releaseId = cartReleaseId(cart.pricing_context_json);
+  if (authorizedReleaseId && releaseId && authorizedReleaseId !== releaseId) {
     throw new ApiError(
       409,
       "cart_release_conflict",
@@ -227,72 +219,24 @@ function assertQuantity(quantity: number, available: number): void {
   }
 }
 
-function priceAdjustment(
-  variantId: string,
-  expectedAmount: number | undefined,
-  authoritativeAmount: number,
-  currency: string,
-): CartAdjustment {
-  return {
-    code: "price_changed",
-    key: `price_changed:${variantId}:${currency}:${authoritativeAmount}`,
-    message: "The price changed. Review the current price.",
-    ...(expectedAmount === undefined ? {} : { previousUnitPrice: createMoney(expectedAmount, currency) }),
-    currentUnitPrice: createMoney(authoritativeAmount, currency),
-    requiresAcknowledgement: true,
-    variantId,
-  };
-}
-
-function upsertAdjustment(
-  adjustments: CartAdjustment[],
-  adjustment: CartAdjustment,
-): CartAdjustment[] {
-  return [
-    ...adjustments.filter((item) => item.code !== adjustment.code || item.variantId !== adjustment.variantId),
-    adjustment,
-  ];
-}
-
-function lineRowsStatement(db: D1Database, cart: CartRow): D1PreparedStatement {
+function lineRowsStatement(
+  db: D1Database,
+  column: "id" | "public_token_hash",
+  value: string,
+): D1PreparedStatement {
   const now = new Date().toISOString();
   return db
     .prepare(
       `SELECT cl.variant_id, cl.quantity, p.name AS product_name, v.title AS variant_name,
-              v.weight_grams,
-              (SELECT pr.amount
-                 FROM prices pr
-                 JOIN price_lists pl ON pl.id = pr.price_list_id
-                WHERE pr.variant_id = v.id AND pl.currency = ? AND pl.status = 'active'
-                  AND (pl.starts_at IS NULL OR pl.starts_at <= ?)
-                  AND (pl.ends_at IS NULL OR pl.ends_at > ?)
-                ORDER BY pl.code LIMIT 1) AS unit_price,
-              CASE WHEN ${unverifiedPurchaseSql} THEN 0 ELSE COALESCE((SELECT SUM(i.on_hand_quantity + i.oversell_limit -
-                                         i.reserved_quantity - i.backordered_quantity)
-                          FROM inventory_items i WHERE i.variant_id = v.id), 0) END AS available_quantity
-         FROM cart_lines cl
-         JOIN product_variants v ON v.id = cl.variant_id
-         JOIN products p ON p.id = v.product_id
-        WHERE cl.cart_id = ?
-        ORDER BY cl.created_at, cl.id`,
-    )
-    .bind(cart.currency, now, now, cart.id);
-}
-
-function lineRowsByCartTokenStatement(db: D1Database, tokenHash: string): D1PreparedStatement {
-  const now = new Date().toISOString();
-  return db
-    .prepare(
-      `SELECT cl.variant_id, cl.quantity, p.name AS product_name, v.title AS variant_name,
-              v.weight_grams,
-              (SELECT pr.amount
+              v.weight_grams, v.product_id, v.sku, v.option_values_json,
+              CASE WHEN p.status = 'published' AND v.status = 'active' THEN (SELECT pr.amount
                  FROM prices pr
                  JOIN price_lists pl ON pl.id = pr.price_list_id
                 WHERE pr.variant_id = v.id AND pl.currency = c.currency
                   AND pl.status = 'active'
                   AND (pl.starts_at IS NULL OR pl.starts_at <= ?)
                   AND (pl.ends_at IS NULL OR pl.ends_at > ?)
-                ORDER BY pl.code LIMIT 1) AS unit_price,
+                ORDER BY pl.code LIMIT 1) END AS unit_price,
               CASE WHEN ${unverifiedPurchaseSql} THEN 0 ELSE COALESCE((SELECT SUM(i.on_hand_quantity + i.oversell_limit -
                                          i.reserved_quantity - i.backordered_quantity)
                           FROM inventory_items i WHERE i.variant_id = v.id), 0) END AS available_quantity
@@ -300,10 +244,10 @@ function lineRowsByCartTokenStatement(db: D1Database, tokenHash: string): D1Prep
          JOIN cart_lines cl ON cl.cart_id = c.id
          JOIN product_variants v ON v.id = cl.variant_id
          JOIN products p ON p.id = v.product_id
-        WHERE c.public_token_hash = ?
+        WHERE c.${column} = ?
         ORDER BY cl.created_at, cl.id`,
     )
-    .bind(now, now, tokenHash);
+    .bind(now, now, value);
 }
 
 function shippingMethodRowsStatement(db: D1Database, countryCode: string): D1PreparedStatement {
@@ -380,7 +324,6 @@ function deriveShippingQuoteInputs(
 }
 
 async function buildCartQuote(
-  db: D1Database,
   cart: CartRow,
   taxMode: ApiEnvironment["Bindings"]["TAX_MODE"],
   rows: LineRow[],
@@ -388,13 +331,11 @@ async function buildCartQuote(
   configuration: LaunchConfiguration | null,
   derivedShippingQuote?: ReturnType<typeof deriveShippingQuoteInputs>,
 ): Promise<Cart> {
-  const context = parsePricingContext(cart.pricing_context_json);
-  let pending = [...context.pendingAdjustments];
-  const dynamic: CartAdjustment[] = [];
-  let contextChanged = false;
+  const hasLines = rows.length > 0;
+  const adjustments: CartAdjustment[] = [];
   for (const row of rows) {
     if (row.unit_price === null) {
-      dynamic.push({
+      adjustments.push({
         code: "product_changed",
         key: `product_changed:${row.variant_id}`,
         message: "This item is no longer sellable in the selected currency.",
@@ -403,22 +344,8 @@ async function buildCartQuote(
       });
       continue;
     }
-    const pendingPrice = pending.find((item) =>
-      item.code === "price_changed" && item.variantId === row.variant_id,
-    );
-    const previous = pendingPrice?.currentUnitPrice?.amount ?? context.priceSnapshots[row.variant_id];
-    const legacyPrice = pendingPrice && !pendingPrice.currentUnitPrice;
-    const changed = previous !== undefined && previous !== row.unit_price;
-    if (changed || legacyPrice) {
-      pending = upsertAdjustment(
-        pending,
-        priceAdjustment(row.variant_id, changed ? previous : undefined, row.unit_price, cart.currency),
-      );
-      context.priceSnapshots[row.variant_id] = row.unit_price;
-      contextChanged = true;
-    }
     if (row.quantity > row.available_quantity) {
-      dynamic.push({
+      adjustments.push({
         code: "availability_changed",
         key: `availability_changed:${row.variant_id}`,
         message: `Only ${row.available_quantity} units are currently available.`,
@@ -427,30 +354,25 @@ async function buildCartQuote(
       });
     }
   }
-  if (contextChanged) {
-    context.pendingAdjustments = pending;
-    await db
-      .prepare("UPDATE carts SET pricing_context_json = ?, updated_at = ? WHERE id = ?")
-      .bind(JSON.stringify(context), new Date().toISOString(), cart.id)
-      .run();
-  }
-  const { methods, subtotal } =
-    derivedShippingQuote ??
-    deriveShippingQuoteInputs(cart, rows, shippingMethodRows, configuration);
+  const { methods, subtotal } = hasLines
+    ? derivedShippingQuote ?? deriveShippingQuoteInputs(cart, rows, shippingMethodRows, configuration)
+    : { methods: [], subtotal: 0 };
   const selected = methods.find((method) => method.id === cart.shipping_method_id) ?? null;
-  if (cart.shipping_method_id && !selected) {
-    dynamic.push({
+  if (hasLines && cart.shipping_method_id && !selected) {
+    adjustments.push({
       code: "destination_changed",
       key: "destination_changed:shipping_method",
       message: "The selected shipping method is unavailable for this destination.",
       requiresAcknowledgement: false,
     });
   }
-  const tax = await configuredTaxPort(taxMode).quote({
-    currency: cart.currency,
-    destinationCountry: cart.shipping_country,
-    taxableAmount: subtotal,
-  });
+  const tax = hasLines
+    ? await configuredTaxPort(taxMode).quote({
+        currency: cart.currency,
+        destinationCountry: cart.shipping_country,
+        taxableAmount: subtotal,
+      })
+    : createMoney(0, cart.currency);
   const totals = calculatePricing({
     currency: cart.currency,
     discount: createMoney(0, cart.currency),
@@ -464,8 +386,8 @@ async function buildCartQuote(
     tax: createMoney(tax.amount, tax.currency),
   });
   return {
-    adjustments: [...pending, ...dynamic],
-    canCheckout: rows.length > 0 && pending.length === 0 && dynamic.length === 0,
+    adjustments,
+    canCheckout: hasLines && adjustments.length === 0,
     currency: cart.currency,
     expiresAt: cart.expires_at,
     id: cart.id,
@@ -490,12 +412,12 @@ async function buildCartQuote(
   };
 }
 
-export async function quoteCart(
+export async function quoteCartWithLines(
   db: D1Database,
   cart: CartRow,
   taxMode: ApiEnvironment["Bindings"]["TAX_MODE"],
-): Promise<Cart> {
-  const statements = [lineRowsStatement(db, cart)];
+) {
+  const statements = [lineRowsStatement(db, "id", cart.id)];
   if (cart.shipping_country) {
     statements.push(
       launchConfigurationStatement(db),
@@ -512,7 +434,18 @@ export async function quoteCart(
   const shippingMethodRows = cart.shipping_country
     ? (results[2]!.results as unknown as ShippingMethodRow[])
     : [];
-  return buildCartQuote(db, cart, taxMode, rows, shippingMethodRows, configuration);
+  return {
+    lineRows: rows,
+    quote: await buildCartQuote(cart, taxMode, rows, shippingMethodRows, configuration),
+  };
+}
+
+export async function quoteCart(
+  db: D1Database,
+  cart: CartRow,
+  taxMode: ApiEnvironment["Bindings"]["TAX_MODE"],
+): Promise<Cart> {
+  return (await quoteCartWithLines(db, cart, taxMode)).quote;
 }
 
 export async function createCart(
@@ -527,19 +460,17 @@ export async function createCart(
   const id = publicId("cart");
   const createdAt = new Date();
   const expiresAt = new Date(createdAt.getTime() + 7 * 24 * 60 * 60 * 1_000).toISOString();
-  const pricingContext: PricingContext = { pendingAdjustments: [], priceSnapshots: {} };
   await context.env.DB.prepare(
     `INSERT INTO carts
       (id, public_token_hash, currency, pricing_context_json, promotion_context_json,
        shipping_country, shipping_address_json, shipping_method_id, status, expires_at,
        created_at, updated_at)
-     VALUES (?, ?, ?, ?, '{}', NULL, NULL, NULL, 'active', ?, ?, ?)`,
+     VALUES (?, ?, ?, '{}', '{}', NULL, NULL, NULL, 'active', ?, ?, ?)`,
   )
     .bind(
       id,
       await sha256(token),
       input.currency,
-      JSON.stringify(pricingContext),
       expiresAt,
       createdAt.toISOString(),
       createdAt.toISOString(),
@@ -559,17 +490,9 @@ export async function addCartLine(
   cart: CartRow,
   input: AddCartLineRequest,
 ): Promise<Cart> {
-  if (input.expectedUnitPrice && input.expectedUnitPrice.currency !== cart.currency) {
-    throw new ApiError(
-      422,
-      "currency_mismatch",
-      "The expected price currency does not match the cart.",
-      [{ path: ["expectedUnitPrice", "currency"], expected: cart.currency }],
-    );
-  }
-  const pricingContext = parsePricingContext(cart.pricing_context_json);
   if (input.releaseId) {
-    if (pricingContext.releaseId && pricingContext.releaseId !== input.releaseId) {
+    const releaseId = cartReleaseId(cart.pricing_context_json);
+    if (releaseId && releaseId !== input.releaseId) {
       throw new ApiError(
         409,
         "cart_release_conflict",
@@ -599,14 +522,6 @@ export async function addCartLine(
   }
   const authority = await authoritativeVariant(context.env.DB, input.variantId, cart.currency);
   assertQuantity(input.quantity, authority.available_quantity);
-  pricingContext.priceSnapshots[input.variantId] = authority.unit_price!;
-  if (input.expectedUnitPrice && input.expectedUnitPrice.amount !== authority.unit_price) {
-    pricingContext.pendingAdjustments = upsertAdjustment(
-      pricingContext.pendingAdjustments,
-      priceAdjustment(input.variantId, input.expectedUnitPrice.amount, authority.unit_price!, cart.currency),
-    );
-  }
-  if (input.releaseId) pricingContext.releaseId = input.releaseId;
   const updatedAt = new Date().toISOString();
   await context.env.DB.batch([
     context.env.DB.prepare(
@@ -615,18 +530,14 @@ export async function addCartLine(
        ON CONFLICT(cart_id, variant_id)
        DO UPDATE SET quantity = excluded.quantity, updated_at = excluded.updated_at`,
     ).bind(publicId("line"), cart.id, input.variantId, input.quantity, updatedAt, updatedAt),
-    context.env.DB.prepare(
-      "UPDATE carts SET pricing_context_json = ?, updated_at = ? WHERE id = ?",
-    ).bind(JSON.stringify(pricingContext), updatedAt, cart.id),
+    input.releaseId
+      ? context.env.DB.prepare(
+          "UPDATE carts SET pricing_context_json = ?, updated_at = ? WHERE id = ?",
+        ).bind(JSON.stringify({ releaseId: input.releaseId }), updatedAt, cart.id)
+      : context.env.DB.prepare("UPDATE carts SET updated_at = ? WHERE id = ?")
+          .bind(updatedAt, cart.id),
   ]);
-  return quoteCart(
-    context.env.DB,
-    {
-      ...cart,
-      pricing_context_json: JSON.stringify(pricingContext),
-    },
-    context.env.TAX_MODE,
-  );
+  return quoteCart(context.env.DB, cart, context.env.TAX_MODE);
 }
 
 export async function updateCartLine(
@@ -664,60 +575,12 @@ export async function removeCartLine(
   if (removed.meta.changes === 0) {
     throw new ApiError(404, "cart_line_not_found", "The cart line was not found.");
   }
-  const pricingContext = parsePricingContext(cart.pricing_context_json);
-  delete pricingContext.priceSnapshots[variantId];
-  pricingContext.pendingAdjustments = pricingContext.pendingAdjustments.filter(
-    (item) => item.variantId !== variantId,
-  );
   await context.env.DB.prepare(
-    "UPDATE carts SET pricing_context_json = ?, updated_at = ? WHERE id = ?",
+    "UPDATE carts SET updated_at = ? WHERE id = ?",
   )
-    .bind(JSON.stringify(pricingContext), new Date().toISOString(), cart.id)
+    .bind(new Date().toISOString(), cart.id)
     .run();
-  return quoteCart(
-    context.env.DB,
-    {
-      ...cart,
-      pricing_context_json: JSON.stringify(pricingContext),
-    },
-    context.env.TAX_MODE,
-  );
-}
-
-export async function acknowledgeAdjustments(
-  context: CartContext,
-  cart: CartRow,
-  codes: string[],
-): Promise<Cart> {
-  const pricingContext = parsePricingContext(cart.pricing_context_json);
-  const known = new Set(pricingContext.pendingAdjustments
-    .filter((item) => item.requiresAcknowledgement && (item.code !== "price_changed" || item.currentUnitPrice))
-    .map((item) => item.key));
-  if (codes.some((code) => !known.has(code))) {
-    throw new ApiError(
-      422,
-      "cart_adjustment_not_found",
-      "One or more cart adjustments are no longer pending.",
-      [{ path: ["codes"] }],
-    );
-  }
-  pricingContext.pendingAdjustments = pricingContext.pendingAdjustments.filter(
-    (item) => !codes.includes(item.key),
-  );
-  const update = await context.env.DB.prepare(
-    "UPDATE carts SET pricing_context_json = ?, updated_at = ? WHERE id = ? AND pricing_context_json = ?",
-  ).bind(JSON.stringify(pricingContext), new Date().toISOString(), cart.id, cart.pricing_context_json).run();
-  if (!update.meta.changes) {
-    throw new ApiError(409, "cart_adjustment_changed", "Your cart changed. Review the latest price.");
-  }
-  return quoteCart(
-    context.env.DB,
-    {
-      ...cart,
-      pricing_context_json: JSON.stringify(pricingContext),
-    },
-    context.env.TAX_MODE,
-  );
+  return quoteCart(context.env.DB, cart, context.env.TAX_MODE);
 }
 
 async function loadShippingOptions(
@@ -734,7 +597,7 @@ async function loadShippingOptions(
              JOIN shipping_zone_countries szc ON szc.zone_id = sz.id
             WHERE sz.status = 'active' AND szc.country_code = ? LIMIT 1`,
     ).bind(countryCode),
-    lineRowsByCartTokenStatement(context.env.DB, tokenHash),
+    lineRowsStatement(context.env.DB, "public_token_hash", tokenHash),
     shippingMethodRowsStatement(context.env.DB, countryCode),
   ]);
   const cartResult = batchResults[0]!;
@@ -816,7 +679,6 @@ export async function setCartShipping(
     shipping_method_id: selectedMethodId,
   };
   const quote = await buildCartQuote(
-    context.env.DB,
     updated,
     context.env.TAX_MODE,
     lines,

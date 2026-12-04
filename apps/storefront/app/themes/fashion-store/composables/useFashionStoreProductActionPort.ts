@@ -117,17 +117,13 @@ export function useFashionStoreProductActionPort(
         try {
           await actionAdapter({
             context: "fashion-store.product.cart",
-            currency: verified.input.expectedUnitPrice.currency,
+            currency: input.currency,
             input: verified.input,
             kind: "cart.add",
           });
           return {
             kind: "succeeded",
             message: `${input.productName} was added to your cart.`,
-            priceLabel: formatCommerceMoney(
-              verified.input.expectedUnitPrice.amount,
-              verified.input.expectedUnitPrice.currency,
-            ),
           };
         } catch {
           return {

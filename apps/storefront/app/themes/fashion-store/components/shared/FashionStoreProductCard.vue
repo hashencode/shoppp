@@ -67,8 +67,7 @@ watch(() => sourceActionState.value?.kind, (kind) => {
   actionState.value = kind ?? "available";
   statusMessage.value = sourceActionState.value?.message ?? "";
 });
-const runtimePriceLabel = ref<string>();
-const runtimeCompareAtPriceLabel = ref<string>();
+const runtimePrice = ref<{ originalPrice: string; price: string }>();
 const hydrated = ref(false);
 const renderedActionState = computed(() =>
   !localActions.value && !hydrated.value ? "loading" : actionState.value,
@@ -92,8 +91,8 @@ const card = computed(() => {
             ? properties.resolveAsset(fashionStoreAssetId(product.media.path))
             : undefined,
       name: product.name,
-      originalPrice: product.compareAtPriceLabel ?? "",
-      price: product.priceLabel,
+      originalPrice: runtimePrice.value?.originalPrice ?? product.compareAtPriceLabel ?? "",
+      price: runtimePrice.value?.price ?? product.priceLabel,
     };
   }
   if (liveCard.value) {
@@ -104,8 +103,8 @@ const card = computed(() => {
       id: liveCard.value.productId,
       image: liveCard.value.media?.src,
       name: liveCard.value.name,
-      originalPrice: runtimeCompareAtPriceLabel.value ?? liveCard.value.compareAtPriceLabel ?? "",
-      price: runtimePriceLabel.value ?? liveCard.value.priceLabel,
+      originalPrice: runtimePrice.value?.originalPrice ?? liveCard.value.compareAtPriceLabel ?? "",
+      price: runtimePrice.value?.price ?? liveCard.value.priceLabel,
     };
   }
   const product = properties.product as FashionStoreLegacyProductCard;
@@ -195,20 +194,22 @@ async function addToCart(): Promise<void> {
       statusMessage.value = "This product is currently unavailable and was not added.";
       return;
     }
-    await actionAdapter({
+    const cart = await actionAdapter({
       context: "fashion-store.product-card.cart",
-      currency: verified.input.expectedUnitPrice.currency,
+      currency: verified.variant.money.currency,
       input: verified.input,
       kind: "cart.add",
     });
-    runtimePriceLabel.value = formatCommerceMoney(
-      verified.input.expectedUnitPrice.amount,
-      verified.input.expectedUnitPrice.currency,
-    );
-    const verifiedVariant = verified.product.variants.find(({ id }) => id === verified.variantId);
-    runtimeCompareAtPriceLabel.value = verifiedVariant?.money.compareAtAmount
-      ? formatCommerceMoney(verifiedVariant.money.compareAtAmount, verifiedVariant.money.currency)
-      : undefined;
+    const currentPrice = cart.lines.find(({ variantId }) => variantId === verified.input.variantId)?.unitPrice;
+    if (currentPrice) {
+      const { amount, compareAtAmount, currency } = verified.variant.money;
+      runtimePrice.value = {
+        originalPrice: amount === currentPrice.amount && currency === currentPrice.currency && compareAtAmount
+          ? formatCommerceMoney(compareAtAmount, currency)
+          : "",
+        price: formatCommerceMoney(currentPrice.amount, currentPrice.currency),
+      };
+    }
     actionState.value = "succeeded";
     statusMessage.value = `${card.value.name} was added to your cart.`;
   } catch {

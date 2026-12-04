@@ -30,7 +30,6 @@ const { collection, product, releaseId, siteOrigin, viewModel } = page.value;
 const resolveThemeAsset = createThemeAssetResolver(activeThemeId, activeThemeAssets);
 const commerceApi = useCommerceApi();
 const {
-  acknowledge: acknowledgeCartPrice,
   add: addGuestCartLine,
   cart: guestCart,
   remove: removeGuestCartLine,
@@ -50,7 +49,6 @@ const actionAdapter: StorefrontActionAdapter = async (dispatch) => {
   if (dispatch.kind === "cart.add") {
     return addGuestCartLine({ ...dispatch.input, releaseId }, dispatch.currency);
   }
-  if (dispatch.kind === "cart.acknowledge") return acknowledgeCartPrice([dispatch.key]);
   if (dispatch.kind === "cart.remove") return removeGuestCartLine(dispatch.variantId);
   if (dispatch.kind === "cart.shipping") return quoteGuestCartShipping(dispatch.input);
   return updateGuestCartLine(dispatch.variantId, dispatch.input);

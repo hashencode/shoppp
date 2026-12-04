@@ -163,8 +163,6 @@ export function useGuestCart() {
     queueCartOperation((value) => api.updateCartLine(value, variantId, input));
   const remove = (variantId: string) =>
     queueCartOperation((value) => api.removeCartLine(value, variantId));
-  const acknowledge = (codes: string[]) =>
-    queueCartOperation((value) => api.acknowledgeCartAdjustments(value, codes));
   const estimate = async (input: Parameters<typeof api.estimateShipping>[1]) => {
     const cartToken = token();
     if (!cartToken) throw new Error("Cart token unavailable");
@@ -188,7 +186,6 @@ export function useGuestCart() {
   };
 
   return {
-    acknowledge,
     add,
     beginCheckout,
     busy,

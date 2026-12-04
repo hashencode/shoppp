@@ -177,7 +177,7 @@ describe("runtime commerce presentation", () => {
     expect(await later).toEqual(runtime);
   });
 
-  test("revalidates before producing a cart input with the verified unit price", async () => {
+  test("revalidates before producing an identifier-only cart input", async () => {
     let revalidationCount = 0;
     const runtime = toRuntimeProductState(liveProduct, "USD");
     const verified = await verifyProductCartAdd(
@@ -193,12 +193,9 @@ describe("runtime commerce presentation", () => {
     );
 
     expect(revalidationCount).toBe(1);
-    expect(verified).toMatchObject({
-      input: {
-        expectedUnitPrice: { amount: 6500, currency: "USD" },
-        quantity: 2,
-        variantId: liveProduct.variants[0]!.id,
-      },
+    expect(verified?.input).toEqual({
+      quantity: 2,
+      variantId: liveProduct.variants[0]!.id,
     });
   });
 

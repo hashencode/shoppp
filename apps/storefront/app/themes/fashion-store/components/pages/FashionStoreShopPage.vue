@@ -186,9 +186,13 @@ function recordProductIntent(kind: "cart" | "quickView" | "wishlist"): void {
             <button v-if="hasLiveSelection" type="button" class="catalog-clear text-decoration-underline" @click="clearSelection">Clear filters</button>
           </div>
           <p v-if="availabilityStatus === 'loading'" role="status">Checking availability…</p>
-          <p v-if="availabilityStatus === 'failed'" role="status">
-            Couldn’t check availability. Showing the full collection.
-            <button type="button" class="catalog-retry text-decoration-underline" @click="retryAvailability">Try again</button>
+          <p v-if="availabilityStatus === 'failed'" class="catalog-availability-error" role="status">
+            <span>Couldn’t check availability. Showing the full collection.</span>
+            <button
+              type="button"
+              class="catalog-retry btn btn-small btn-transparent-light-gray btn-round-edge text-transform-none"
+              @click="retryAvailability"
+            >Try again</button>
           </p>
           <div :class="rowClass">
             <div :class="gridColumnClass">
@@ -401,6 +405,12 @@ function recordProductIntent(kind: "cart" | "quickView" | "wishlist"): void {
   border: 0;
   color: inherit;
   padding: 6px 0;
+}
+.catalog-availability-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
 }
 .catalog-controls :is(select, button):focus-visible,
 .catalog-retry:focus-visible {

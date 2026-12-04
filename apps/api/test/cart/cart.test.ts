@@ -313,7 +313,8 @@ describe("guest cart authority", () => {
     expect(added.status).toBe(200);
     expect(await added.json()).toMatchObject({
       data: {
-        adjustments: [expect.objectContaining({ code: "price_changed" })],
+        adjustments: [],
+        canCheckout: true,
         lines: [
           {
             lineTotal: { amount: 19_800, currency: "USD" },
@@ -654,7 +655,7 @@ describe("guest cart authority", () => {
     ).toBe(200);
   });
 
-  test("makes stale price explicit and requires acknowledgement", async () => {
+  test("quotes current prices for an older client and cart without requiring confirmation", async () => {
     await seedDeployedRelease("stale-release");
     const app = createApp();
     const response = await app.fetch(
@@ -665,12 +666,12 @@ describe("guest cart authority", () => {
       }),
       env,
     );
-    const { data } = await response.json<{ data: { token: string } }>();
+    const { data } = await response.json<{ data: { cart: { id: string }; token: string } }>();
     const added = await app.fetch(
       cartRequest("/cart/lines", data.token, {
         body: JSON.stringify({
           expectedUnitPrice: { amount: 11_900, currency: "USD" },
-          quantity: 1,
+          quantity: 2,
           releaseId: "stale-release",
           variantId: ids.variant,
         }),
@@ -679,42 +680,68 @@ describe("guest cart authority", () => {
       }),
       env,
     );
-    const pending = await added.json<{ data: { adjustments: { key: string }[] } }>();
-    expect(pending).toMatchObject({
-      data: { adjustments: [{
-        code: "price_changed", requiresAcknowledgement: true, variantId: ids.variant,
-        previousUnitPrice: { amount: 11900, currency: "USD" },
-        currentUnitPrice: { amount: 12900, currency: "USD" },
-      }], canCheckout: false },
+    expect(added.status).toBe(200);
+    expect(await added.json()).toMatchObject({
+      data: {
+        adjustments: [],
+        canCheckout: true,
+        lines: [{ unitPrice: { amount: 12_900, currency: "USD" }, quantity: 2 }],
+        totals: { grandTotal: 25_800, subtotal: 25_800 },
+      },
     });
-    const acknowledge = (key: string, requestId: string) => app.fetch(
-      cartRequest("/cart/adjustments/acknowledge", data.token, {
-        body: JSON.stringify({ codes: [key] }),
-        headers: { "Idempotency-Key": requestId },
-        method: "POST",
-      }), env,
-    );
-    await env.DB.prepare("UPDATE prices SET amount = 13900 WHERE variant_id = ?")
-      .bind(ids.variant).run();
-    // Adding the same variant at today's price cannot accept an older pending adjustment.
-    const changed = await app.fetch(cartRequest("/cart/lines", data.token, {
+    const key = `price_changed:${ids.variant}:USD:12900`;
+    await env.DB.batch([
+      env.DB.prepare("UPDATE prices SET amount = 13900 WHERE variant_id = ?").bind(ids.variant),
+      env.DB.prepare("UPDATE carts SET pricing_context_json = ? WHERE id = ?").bind(JSON.stringify({
+        pendingAdjustments: [{
+          code: "price_changed",
+          key,
+          message: "The price changed.",
+          requiresAcknowledgement: true,
+          currentUnitPrice: { amount: 12_900, currency: "USD" },
+          variantId: ids.variant,
+        }],
+        priceSnapshots: { [ids.variant]: 12_900 },
+        releaseId: "stale-release",
+      }), data.cart.id),
+    ]);
+    const latest = {
+      adjustments: [],
+      canCheckout: true,
+      lines: [{
+        lineTotal: { amount: 27_800, currency: "USD" },
+        unitPrice: { amount: 13_900, currency: "USD" },
+      }],
+      totals: { grandTotal: 27_800, subtotal: 27_800 },
+    };
+    const resumed = await app.fetch(cartRequest("/cart", data.token), env);
+    expect(await resumed.json()).toMatchObject({ data: latest });
+
+    const oldClientRetry = await app.fetch(cartRequest("/cart/adjustments/acknowledge", data.token, {
+      body: JSON.stringify({ codes: [key] }),
+      headers: { "Idempotency-Key": "cart-ack-legacy-client-01" },
       method: "POST",
-      headers: { "Idempotency-Key": "cart-add-new-price-00001" },
-      body: JSON.stringify({
-        expectedUnitPrice: { amount: 13900, currency: "USD" },
-        quantity: 1,
-        variantId: ids.variant,
-      }),
     }), env);
-    const latest = await changed.json<{ data: { adjustments: { key: string }[] } }>();
-    expect(latest).toMatchObject({ data: { canCheckout: false, adjustments: [{
-      previousUnitPrice: { amount: 12900, currency: "USD" },
-      currentUnitPrice: { amount: 13900, currency: "USD" },
-    }] } });
-    expect((await acknowledge(pending.data.adjustments[0]!.key, "cart-ack-stale-00000001")).status).toBe(422);
-    const acknowledged = await acknowledge(latest.data.adjustments[0]!.key, "cart-ack-price-00000001");
-    expect(await acknowledged.json()).toMatchObject({
-      data: { adjustments: [], canCheckout: true },
+    expect(oldClientRetry.status).toBe(200);
+    expect(await oldClientRetry.json()).toMatchObject({ data: latest });
+
+    await env.DB.prepare("UPDATE prices SET amount = 9900 WHERE variant_id = ?")
+      .bind(ids.variant).run();
+    const discounted = await app.fetch(cartRequest("/cart", data.token), env);
+    expect(await discounted.json()).toMatchObject({
+      data: {
+        adjustments: [],
+        canCheckout: true,
+        lines: [{ unitPrice: { amount: 9_900 }, lineTotal: { amount: 19_800 } }],
+        totals: { grandTotal: 19_800, subtotal: 19_800 },
+      },
+    });
+
+    const wrongRelease = await app.fetch(cartRequest("/cart", data.token, {
+      headers: { "X-Preview-Catalog-Release": "another-release" },
+    }), env);
+    expect(await wrongRelease.json()).toMatchObject({
+      error: { code: "cart_release_conflict" },
     });
   });
 
@@ -810,7 +837,7 @@ describe("guest cart authority", () => {
             postalCode: "97205",
             region: "OR",
           },
-          shippingMethodId: ids.weight,
+          shippingMethodId: ids.flat,
         }),
         headers: { "Idempotency-Key": "cart-shipping-quote-001" },
         method: "PUT",
@@ -819,13 +846,13 @@ describe("guest cart authority", () => {
     );
     expect(await quote.json()).toMatchObject({
       data: {
-        selectedShippingMethodId: ids.weight,
+        selectedShippingMethodId: ids.flat,
         shippingMethods: [
           { amount: 700, id: ids.flat },
           { amount: 1_350, id: ids.weight },
           { amount: 0, id: ids.free },
         ],
-        totals: { grandTotal: 14_250, shippingTotal: 1_350 },
+        totals: { grandTotal: 13_600, shippingTotal: 700 },
       },
     });
     expect(
@@ -836,10 +863,10 @@ describe("guest cart authority", () => {
       ).first(),
     ).toEqual({ response_status: 200, state: "completed" });
     expect(await env.DB.prepare("SELECT shipping_method_id FROM carts LIMIT 1").first()).toEqual({
-      shipping_method_id: ids.weight,
+      shipping_method_id: ids.flat,
     });
     const confirmedDestination = await storedDestination();
-    expect(confirmedDestination?.shipping_method_id).toBe(ids.weight);
+    expect(confirmedDestination?.shipping_method_id).toBe(ids.flat);
     expect((await estimate()).status).toBe(200);
     expect(await storedDestination()).toEqual(confirmedDestination);
     const unavailableMethod = await app.fetch(
@@ -861,7 +888,7 @@ describe("guest cart authority", () => {
     );
     expect(unavailableMethod.status).toBe(422);
     expect(await env.DB.prepare("SELECT shipping_method_id FROM carts LIMIT 1").first()).toEqual({
-      shipping_method_id: ids.weight,
+      shipping_method_id: ids.flat,
     });
 
     const invalidAddress = await app.fetch(
@@ -910,6 +937,23 @@ describe("guest cart authority", () => {
     expect(await unsupported.json()).toMatchObject({
       error: { code: "shipping_destination_unavailable" },
     });
+
+    const emptied = await app.fetch(cartRequest(`/cart/lines/${ids.variant}`, data.token, {
+      headers: { "Idempotency-Key": "cart-remove-last-shipping-line" },
+      method: "DELETE",
+    }), env);
+    const emptyQuote = {
+      adjustments: [],
+      canCheckout: false,
+      lines: [],
+      selectedShippingMethodId: null,
+      shippingMethods: [],
+      totals: { grandTotal: 0, shippingTotal: 0, subtotal: 0, taxTotal: 0 },
+    };
+    expect(await emptied.json()).toMatchObject({ data: emptyQuote });
+    const resumed = await app.fetch(cartRequest("/cart", data.token), env);
+    expect(await resumed.json()).toMatchObject({ data: emptyQuote });
+    expect(await storedDestination()).toEqual(confirmedDestination);
   });
 
   test("selects and persists the first eligible configured method for an optionless quote", async () => {

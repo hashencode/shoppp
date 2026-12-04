@@ -3,7 +3,6 @@ import { cors } from "hono/cors";
 import * as z from "zod";
 
 import {
-  acknowledgeCartAdjustmentsSchema,
   addCartLineRequestSchema,
   adminAccountActivationRequestSchema,
   adminInvitationListQuerySchema,
@@ -24,6 +23,7 @@ import {
   optionalAuditReasonSchema,
   submitProductReviewSchema,
   moderateProductReviewSchema,
+  moneySchema,
   createCartRequestSchema,
   createInventoryReservationRequestSchema,
   createPrivacyRequestSchema,
@@ -95,7 +95,6 @@ import {
 } from "../publishing/storefront-publications";
 
 import {
-  acknowledgeAdjustments,
   addCartLine,
   createCart,
   quoteCart,
@@ -435,6 +434,13 @@ function adminSessionData(context: Context<ApiEnvironment>) {
       : { serviceName: principal.serviceName }),
   };
 }
+
+const compatibleAddCartLineRequestSchema = addCartLineRequestSchema.extend({
+  expectedUnitPrice: moneySchema.optional(),
+});
+const legacyCartAcknowledgementRequestSchema = z.strictObject({
+  codes: z.array(z.string().min(1)).min(1).max(100),
+});
 
 const notificationJobQuerySchema = z
   .object({
@@ -1137,7 +1143,19 @@ export function createApp(options: CreateAppOptions = {}) {
   });
   app.post("/cart/lines", idempotency("cart.lines.add"), async (context) => {
     const cart = await requireCart(context);
-    const input = await parseJson(context, addCartLineRequestSchema);
+    const { expectedUnitPrice, ...input } = await parseJson(
+      context,
+      compatibleAddCartLineRequestSchema,
+    );
+    // Released storefronts may still send a price. Only its currency is relevant.
+    if (expectedUnitPrice && expectedUnitPrice.currency !== cart.currency) {
+      throw new ApiError(
+        422,
+        "currency_mismatch",
+        "The expected price currency does not match the cart.",
+        [{ path: ["expectedUnitPrice", "currency"], expected: cart.currency }],
+      );
+    }
     const authorizedReleaseId =
       context.req.header("x-preview-catalog-release") ??
       context.req.header("x-storefront-catalog-release");
@@ -1167,19 +1185,16 @@ export function createApp(options: CreateAppOptions = {}) {
       meta: { requestId: context.get("requestId") },
     });
   });
-  app.post(
-    "/cart/adjustments/acknowledge",
-    idempotency("cart.adjustments.acknowledge"),
-    async (context) => {
-      const cart = await requireCart(context);
-      const input = await parseJson(context, acknowledgeCartAdjustmentsSchema);
-      context.header("Cache-Control", "private, no-store");
-      return context.json({
-        data: await acknowledgeAdjustments(context, cart, input.codes),
-        meta: { requestId: context.get("requestId") },
-      });
-    },
-  );
+  // A released storefront can retry a price action it rendered before an API update.
+  app.post("/cart/adjustments/acknowledge", async (context) => {
+    const cart = await requireCart(context);
+    await parseJson(context, legacyCartAcknowledgementRequestSchema);
+    context.header("Cache-Control", "private, no-store");
+    return context.json({
+      data: await quoteCart(context.env.DB, cart, context.env.TAX_MODE),
+      meta: { requestId: context.get("requestId") },
+    });
+  });
   app.post("/cart/shipping/estimate", async (context) => {
     const input = await parseJson(context, shippingEstimateRequestSchema);
     context.header("Cache-Control", "private, no-store");
@@ -1202,7 +1217,10 @@ export function createApp(options: CreateAppOptions = {}) {
     context.header("Cache-Control", "private, no-store");
     return context.json(
       {
-        data: await createCartReservation(context, cart),
+        data: await createCartReservation(
+          context,
+          await quoteCart(context.env.DB, cart, context.env.TAX_MODE),
+        ),
         meta: { requestId: context.get("requestId") },
       },
       201,

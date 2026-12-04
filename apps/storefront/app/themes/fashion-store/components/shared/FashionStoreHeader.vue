@@ -29,6 +29,7 @@ const emit = defineEmits<{ searchOpenChange: [open: boolean] }>();
 
 const highDensity = ref(false);
 const liveMode = inject(liveCommerceModeKey, false);
+const route = useRoute();
 const menuOpen = ref(false);
 const menuToggle = ref<HTMLButtonElement>();
 const legacyNavigation = ref<LegacyNavigationHandle>();
@@ -93,13 +94,41 @@ function setExpanded(menuId: string, expanded: boolean): void {
   else if (expandedMenuId.value === menuId) expandedMenuId.value = undefined;
 }
 
-function setHovered(menuId: string, expanded: boolean): void {
-  if (window.matchMedia("(min-width: 992px)").matches) setExpanded(menuId, expanded);
+function setHovered(event: PointerEvent, menuId: string, expanded: boolean): void {
+  if (event.pointerType !== "mouse" || !window.matchMedia("(min-width: 992px)").matches) return;
+  if (!expanded && (event.currentTarget as HTMLElement).contains(document.activeElement)) return;
+  setExpanded(menuId, expanded);
 }
 
-function handleDropdownToggle(event: Event, menuId: string): void {
-  event.preventDefault();
+function handleDropdownToggle(menuId: string): void {
   setExpanded(menuId, expandedMenuId.value !== menuId);
+}
+
+function handleDropdownFocusOut(event: FocusEvent, menuId: string): void {
+  if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) {
+    setExpanded(menuId, false);
+  }
+}
+
+function handleDropdownEscape(event: KeyboardEvent, menuId: string): void {
+  if (expandedMenuId.value !== menuId) return;
+  event.stopPropagation();
+  (event.currentTarget as HTMLElement).querySelector<HTMLButtonElement>("button")?.focus();
+  setExpanded(menuId, false);
+}
+
+function currentNavigationPage(href: string): "page" | undefined {
+  return href.startsWith("/") && !href.startsWith("//") && href.split(/[?#]/, 1)[0] === route.path
+    ? "page"
+    : undefined;
+}
+
+function toggleMobileMenu(): void {
+  menuOpen.value = !menuOpen.value;
+  if (!menuOpen.value) {
+    expandedMenuId.value = undefined;
+    legacyNavigation.value?.close();
+  }
 }
 
 function handleHeaderNavigation(event: MouseEvent): void {
@@ -108,10 +137,14 @@ function handleHeaderNavigation(event: MouseEvent): void {
     target instanceof Element
       ? target.closest<HTMLAnchorElement>("a[data-fashion-store-route]")
       : null;
-  if (link) {
-    if (new URL(link.href, window.location.href).pathname === window.location.pathname) {
-      event.preventDefault();
-    }
+  if (
+    link?.hasAttribute("href") &&
+    !event.metaKey &&
+    !event.ctrlKey &&
+    !event.shiftKey &&
+    !event.altKey
+  ) {
+    if (link.href === window.location.href && link.target !== "_blank") event.preventDefault();
     void closeTransient(true);
   }
 }
@@ -239,7 +272,9 @@ defineExpose({ closeTransient });
           <a
             v-if="configuration?.logoPresentation?.visible !== false"
             class="navbar-brand"
-            :class="{ 'd-none d-lg-grid': configuration?.logoPresentation?.mobileVisible === false }"
+            :class="{
+              'd-none d-lg-grid': configuration?.logoPresentation?.mobileVisible === false,
+            }"
             href="/"
             data-fashion-store-route
             :data-logo-asset-id="configuration?.logoPresentation?.assetId"
@@ -301,7 +336,7 @@ defineExpose({ closeTransient });
             aria-controls="navbarNav"
             aria-label="Toggle navigation"
             :aria-expanded="menuOpen"
-            @click="menuOpen = !menuOpen"
+            @click="toggleMobileMenu"
           >
             <span class="navbar-toggler-line"></span><span class="navbar-toggler-line"></span
             ><span class="navbar-toggler-line"></span><span class="navbar-toggler-line"></span>
@@ -325,18 +360,17 @@ defineExpose({ closeTransient });
                 v-for="item in configuration?.navigation?.items ?? []"
                 :key="item.id"
                 class="nav-item"
-                :class="{
-                  dropdown: item.children.length,
-                  submenu: item.children.length,
-                  open: expandedMenuId === item.id,
-                }"
-                @mouseenter="item.children.length && setHovered(item.id, true)"
-                @mouseleave="item.children.length && setHovered(item.id, false)"
+                :class="{ dropdown: item.children.length }"
+                @pointerenter="item.children.length && setHovered($event, item.id, true)"
+                @pointerleave="item.children.length && setHovered($event, item.id, false)"
+                @focusout="item.children.length && handleDropdownFocusOut($event, item.id)"
+                @keydown.esc="item.children.length && handleDropdownEscape($event, item.id)"
               >
                 <a
                   :href="item.href"
                   data-fashion-store-route
                   class="nav-link"
+                  :aria-current="currentNavigationPage(item.href)"
                   :target="item.targetBehavior === 'new-window' ? '_blank' : undefined"
                   :rel="item.targetBehavior === 'new-window' ? 'noopener noreferrer' : undefined"
                   >{{ item.label }}</a
@@ -345,17 +379,17 @@ defineExpose({ closeTransient });
                   <button
                     :id="`navigation-toggle-${item.id}`"
                     type="button"
-                    class="dropdown-toggle"
+                    class="dropdown-toggle fashion-store-menu-toggle"
                     :aria-controls="`navigation-menu-${item.id}`"
                     :aria-label="`Toggle ${item.label} menu`"
                     :aria-expanded="expandedMenuId === item.id"
-                    @click="handleDropdownToggle($event, item.id)"
+                    @click="handleDropdownToggle(item.id)"
                   >
-                    <FashionStoreIcon name="chevron-down" aria-hidden="true" />
+                    <FashionStoreIcon name="chevron-down" />
                   </button>
                   <ul
                     :id="`navigation-menu-${item.id}`"
-                    class="dropdown-menu"
+                    class="dropdown-menu fashion-store-submenu"
                     :class="{ show: expandedMenuId === item.id }"
                     :aria-labelledby="`navigation-toggle-${item.id}`"
                   >
@@ -363,6 +397,7 @@ defineExpose({ closeTransient });
                       <a
                         :href="child.href"
                         data-fashion-store-route
+                        :aria-current="currentNavigationPage(child.href)"
                         :target="child.targetBehavior === 'new-window' ? '_blank' : undefined"
                         :rel="
                           child.targetBehavior === 'new-window' ? 'noopener noreferrer' : undefined
@@ -376,7 +411,7 @@ defineExpose({ closeTransient });
             </ul>
           </div>
         </div>
-        <div class="col-auto col-xxl-3 col-lg-2 text-end">
+        <div class="col-auto col-xxl-3 col-lg-2 text-end fashion-store-header-actions">
           <div class="header-icon">
             <FashionStoreSearchOverlay
               v-if="searchVisible"
@@ -483,23 +518,116 @@ defineExpose({ closeTransient });
   font-size: 17px;
   font-weight: 600;
 }
-.fashion-store-header-canonical [data-released-header-navigation] .dropdown-toggle {
+.fashion-store-header-canonical .navbar .navbar-nav .fashion-store-menu-toggle {
   display: inline-grid;
   place-items: center;
-  min-width: 36px;
-  min-height: 36px;
+  flex: none;
+  width: 30px;
+  height: 32px;
   padding: 0;
   border: 0;
+  border-radius: 4px;
   background: transparent;
-  color: inherit;
+  color: var(--dark-gray);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
 }
-.fashion-store-header-canonical [data-released-header-navigation] .dropdown-toggle::after {
+.fashion-store-header-canonical .navbar .navbar-nav .fashion-store-menu-toggle::after {
   content: none;
 }
-.fashion-store-header-canonical [data-released-header-navigation] .dropdown-toggle[aria-expanded="true"] > .fashion-store-icon {
+.fashion-store-menu-toggle[aria-expanded="true"] > .fashion-store-icon {
   transform: rotate(180deg);
 }
+.fashion-store-header-canonical .navbar .navbar-nav .fashion-store-menu-toggle:hover,
+.fashion-store-header-canonical
+  .navbar
+  .navbar-nav
+  .fashion-store-menu-toggle[aria-expanded="true"] {
+  background: #f1f0ed;
+}
+.fashion-store-header-canonical [data-released-header-navigation] .nav-link {
+  min-width: 0;
+  padding-inline: 10px;
+  overflow-wrap: anywhere;
+}
+.fashion-store-header-canonical [data-released-header-navigation] .dropdown > .nav-link {
+  padding-inline-end: 4px;
+}
+.fashion-store-header-canonical [data-released-header-navigation] .nav-link:hover,
+.fashion-store-header-canonical [data-released-header-navigation] .nav-link[aria-current="page"] {
+  opacity: 1;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.fashion-store-header-canonical .navbar .navbar-nav .dropdown .fashion-store-submenu {
+  display: none;
+  min-width: 0;
+  padding: 6px;
+  margin: 0;
+  border: 1px solid #e4e1dc;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 10px 28px rgb(35 35 35 / 10%);
+  animation: none;
+}
+.fashion-store-header-canonical .navbar .navbar-nav .dropdown .fashion-store-submenu.show {
+  display: grid;
+  gap: 2px;
+}
+.fashion-store-header-canonical .navbar .navbar-nav .fashion-store-submenu > li {
+  padding: 0;
+}
+.fashion-store-header-canonical .navbar .navbar-nav .fashion-store-submenu > li > a {
+  display: block;
+  padding: 11px 12px;
+  border-radius: 4px;
+  color: var(--dark-gray);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.fashion-store-header-canonical
+  .navbar
+  .navbar-nav
+  .fashion-store-submenu
+  > li
+  > a:is(:hover, :focus-visible) {
+  background: #f1f0ed;
+}
+.fashion-store-header-canonical
+  .navbar
+  .navbar-nav
+  .fashion-store-submenu
+  > li
+  > a[aria-current="page"] {
+  background: #eae8e2;
+  box-shadow: inset 2px 0 var(--dark-gray);
+  font-weight: 700;
+}
+.fashion-store-header-canonical
+  :is(.navbar-toggler, .fashion-store-menu-toggle, .fashion-store-submenu a):focus-visible {
+  outline: 2px solid var(--dark-gray);
+  outline-offset: -2px;
+}
 @media (min-width: 992px) {
+  .fashion-store-header-canonical [data-released-header-navigation] .dropdown {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+  .fashion-store-header-canonical .navbar .navbar-nav .dropdown .fashion-store-submenu {
+    inset-inline-start: 0;
+    width: clamp(224px, 24vw, 288px);
+  }
+  .fashion-store-header-canonical
+    .navbar
+    .navbar-nav
+    .dropdown:nth-last-child(-n + 2):not(:first-child)
+    .fashion-store-submenu {
+    inset-inline: auto 0;
+  }
   .fashion-store-header-canonical .navbar-brand[data-logo-asset-id] {
     display: grid;
     width: 167px;
@@ -532,20 +660,31 @@ defineExpose({ closeTransient });
     padding-left: 15px;
     flex-wrap: nowrap;
   }
+  .fashion-store-header-canonical .navbar > .container-fluid > [class*="col-"] {
+    padding-inline: 0;
+  }
   .fashion-store-header-canonical .menu-logo {
-    flex-shrink: 1;
+    flex: 1 1 0;
+  }
+  .fashion-store-brand-name {
+    font-size: 18px;
   }
   .fashion-store-header-canonical .menu-order {
     order: 3;
-    margin-left: 0;
+    flex: none;
+    margin-inline-start: 10px;
   }
   .fashion-store-header-canonical .navbar-toggler {
     position: relative;
-    right: 16px;
+    inset-inline: auto;
+    width: 44px;
+    height: 44px;
   }
-  .fashion-store-header-canonical .navbar > .container-fluid > .text-end {
-    margin-left: auto;
-    flex-shrink: 0;
+  .fashion-store-header-canonical .navbar-toggler-line {
+    margin-top: 15px;
+  }
+  .fashion-store-header-canonical .fashion-store-header-actions {
+    flex: none;
   }
   .fashion-store-header-canonical .navbar-collapse {
     position: absolute;
@@ -555,24 +694,42 @@ defineExpose({ closeTransient });
     background: #fff;
     padding: 12px 20px;
   }
-}
-@media (max-width: 360px) {
-  .fashion-store-header-canonical .navbar > .container-fluid {
-    padding-right: 11px;
+  .fashion-store-header-canonical .navbar .navbar-nav[data-released-header-navigation] {
+    padding: 0;
   }
-  .fashion-store-header-canonical .navbar > .container-fluid > [class*="col-"] {
-    padding-right: 0;
-    padding-left: 0;
+  .fashion-store-header-canonical .navbar .navbar-nav[data-released-header-navigation] > .nav-item {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    border-bottom: 1px solid #efeeeb;
   }
-  .fashion-store-header-canonical .menu-order {
-    margin-left: 21px;
+  .fashion-store-header-canonical
+    .navbar
+    .navbar-nav[data-released-header-navigation]
+    > .nav-item:last-child {
+    border-bottom: 0;
   }
-  .fashion-store-header-canonical .navbar-toggler {
-    left: auto;
-    right: 4px;
+  .fashion-store-header-canonical [data-released-header-navigation] .nav-link {
+    display: block;
+    padding: 15px 12px !important;
+    font-size: 16px;
+    line-height: 1.35;
   }
-  .fashion-store-header-canonical .navbar-brand {
-    max-width: 145px;
+  .fashion-store-header-canonical .navbar .navbar-nav .fashion-store-menu-toggle {
+    position: static;
+    width: 44px;
+    height: 44px;
+  }
+  .fashion-store-header-canonical .navbar .navbar-nav .dropdown .fashion-store-submenu {
+    position: static;
+    grid-column: 1 / -1;
+    width: auto;
+    margin: 0 0 10px 12px;
+    padding: 4px 6px 4px 8px;
+    border: 0;
+    border-inline-start: 2px solid #dedbd4;
+    background: #f8f7f5;
+    box-shadow: none;
   }
 }
 </style>

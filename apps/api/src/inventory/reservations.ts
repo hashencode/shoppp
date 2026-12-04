@@ -1,4 +1,4 @@
-import type { InventoryReservation } from "@shoppp/contracts";
+import type { Cart, InventoryReservation } from "@shoppp/contracts";
 import {
   InventoryReservationConflictError,
   InsufficientInventoryError,
@@ -6,7 +6,6 @@ import {
 } from "@shoppp/db";
 import type { Context } from "hono";
 
-import { quoteCart, type CartRow } from "../cart/service";
 import type { ApiEnvironment } from "../http/context";
 import { ApiError } from "../http/errors";
 import { loadRuntimeLaunchConfiguration } from "../settings/runtime";
@@ -34,9 +33,8 @@ export function reservationTtlMinutes(value: string | undefined): number {
 
 export async function createCartReservation(
   context: Context<ApiEnvironment>,
-  cart: CartRow,
+  quote: Cart,
 ): Promise<InventoryReservation> {
-  const quote = await quoteCart(context.env.DB, cart, context.env.TAX_MODE);
   if (!quote.canCheckout || quote.lines.length === 0) {
     throw new ApiError(
       409,
@@ -89,7 +87,7 @@ export async function createCartReservation(
   ).toISOString();
   try {
     const reservation = await reserveInventoryGroup(context.env.DB, {
-      cartId: cart.id,
+      cartId: quote.id,
       createdAt: createdAt.toISOString(),
       expiresAt,
       id: publicId("irg"),

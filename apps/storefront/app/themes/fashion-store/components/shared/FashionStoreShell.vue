@@ -262,6 +262,27 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.skip-link {
+  position: fixed;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 1050;
+  padding: 0.5rem 1rem;
+  border-radius: 4px;
+  background: #fff;
+  color: #232323;
+}
+
+.skip-link:not(:focus-visible) {
+  clip-path: inset(50%);
+  pointer-events: none;
+}
+
+.skip-link:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
 .scroll-progress .scroll-top {
   appearance: none;
   padding: 0;

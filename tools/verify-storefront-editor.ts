@@ -1,4 +1,4 @@
-import { chromium } from "@playwright/test";
+import { chromium, expect } from "@playwright/test";
 import { mkdir, mkdtemp } from "node:fs/promises";
 import { resolve } from "node:path";
 import worker from "../apps/admin/worker/index";
@@ -93,6 +93,13 @@ try {
   await post(message);
   await waitForMessage("applied", 1);
   const frame = page.frames().find((frame) => frame.url().endsWith("/theme-editor/"))!;
+  const skip = frame.getByRole("link", { name: "Skip to content" });
+  await expect(skip).toHaveCSS("clip-path", "inset(50%)");
+  await page.keyboard.press("Tab");
+  await expect(skip).toBeFocused();
+  await expect(skip).toHaveCSS("clip-path", "none");
+  await page.keyboard.press("Enter");
+  await expect(frame.getByRole("main")).toBeFocused();
   const samples: number[] = [];
   for (let revision = 2; revision <= 11; revision++) {
     const title = `Autumn local preview ${revision}`;

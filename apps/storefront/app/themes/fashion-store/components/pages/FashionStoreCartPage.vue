@@ -75,15 +75,19 @@ const displayedLines = computed(() => {
   });
 });
 const cartIsEmpty = computed(() => cartStatus.value === "ready" && !displayedLines.value.length);
-const displayedTotals = computed(() =>
-  ownerCart?.value
-    ? {
-        subtotal: money(ownerCart.value.totals.subtotal, ownerCart.value.currency),
-        tax: `(Includes ${money(ownerCart.value.totals.taxTotal, ownerCart.value.currency)} tax)`,
-        total: money(ownerCart.value.totals.grandTotal, ownerCart.value.currency),
-      }
-    : totals,
-);
+const displayedTotals = computed(() => {
+  const cart = ownerCart?.value;
+  if (cartIsEmpty.value) {
+    const zero = money(0, cart?.currency ?? "USD");
+    return { subtotal: zero, tax: `(Includes ${zero} tax)`, total: zero };
+  }
+  if (!cart) return totals;
+  return {
+    subtotal: money(cart.totals.subtotal, cart.currency),
+    tax: `(Includes ${money(cart.totals.taxTotal, cart.currency)} tax)`,
+    total: money(cart.totals.grandTotal, cart.currency),
+  };
+});
 const selectedShipping = ref(initialFixtureData?.shipping[0]?.id ?? "");
 const fixtureShippingOptions = initialFixtureData?.shipping ?? [];
 const countryOptions = initialFixtureData?.countries ??
@@ -98,8 +102,6 @@ const needsShippingAddress = computed(() => {
   );
 });
 const cartAnnouncements = ref<string[]>([]);
-const pendingPrices = ref<Record<string, { key: string; label: string; failed: boolean }>>({});
-const acceptingVariantId = ref("");
 
 const shippingOpen = ref(false);
 const countryCode = ref(countryOptions.length === 1 ? countryOptions[0]!.code : "");
@@ -137,25 +139,7 @@ function applyOwnerCart(cart: StorefrontCart): void {
     totals.tax = `(Includes ${money(cart.totals.taxTotal, cart.currency)} tax)`;
     canCheckout.value = cart.canCheckout;
   }
-  const byVariant: typeof pendingPrices.value = {};
-  const notices: string[] = [];
-  for (const change of cart.adjustments) {
-    const line = cart.lines.find((item) => item.variantId === change.variantId);
-    if (change.code === "price_changed" && change.requiresAcknowledgement && line) {
-      const current = change.currentUnitPrice ?? line.unitPrice;
-      const price = money(current.amount, current.currency);
-      const previous = change.previousUnitPrice;
-      byVariant[line.variantId] = {
-        key: change.key,
-        label: previous ? `Price changed from ${money(previous.amount, previous.currency)} to ${price}.` : `Current price: ${price}.`,
-        failed: pendingPrices.value[line.variantId]?.failed ?? false,
-      };
-    } else {
-      notices.push(change.message);
-    }
-  }
-  pendingPrices.value = byVariant;
-  cartAnnouncements.value = notices;
+  cartAnnouncements.value = cart.lines.length ? cart.adjustments.map(({ message }) => message) : [];
 }
 
 function applyFixtureCart(): void {
@@ -163,31 +147,6 @@ function applyFixtureCart(): void {
   lines.value = data.value.lines.map((line) => ({ ...line }));
   Object.assign(totals, data.value.totals);
   cartStatus.value = "ready";
-}
-
-async function acceptPrice(variantId: string): Promise<void> {
-  const pending = pendingPrices.value[variantId];
-  if (!pending || busy.value || liveTransactionDisabled.value || !actionAdapter || !checkoutAdapter) return;
-  busy.value = true;
-  acceptingVariantId.value = variantId;
-  pending.failed = false;
-  cartLoadError.value = "";
-  try {
-    applyOwnerCart(await actionAdapter({
-      kind: "cart.acknowledge",
-      key: pending.key,
-      context: "fashion-store.cart.price",
-    }));
-  } catch {
-    try {
-      applyOwnerCart(await checkoutAdapter.ensure());
-    } catch { /* Keep the last displayed price available for retry. */ }
-    const latest = pendingPrices.value[variantId];
-    if (latest) latest.failed = true;
-  } finally {
-    acceptingVariantId.value = "";
-    busy.value = false;
-  }
 }
 
 async function updateQuantity(line: FashionStoreLegacyCartLine, quantity: number): Promise<void> {
@@ -425,18 +384,7 @@ onMounted(async () => {
                   >
                     <li v-for="message in cartAnnouncements" :key="message">{{ message }}</li>
                   </ul>
-                  <div v-if="cartIsEmpty">
-                    <p class="text-dark-gray mb-15px">Your shopping cart is empty.</p>
-                    <a
-                      ref="continueShopping"
-                      :href="fashionStoreRoutePaths['shop-left']"
-                      data-fashion-store-route
-                      :class="secondaryActionClass"
-                    >
-                      Continue shopping
-                    </a>
-                  </div>
-                  <table v-else class="table cart-products">
+                  <table class="table cart-products">
                     <thead>
                       <tr>
                         <th scope="col"></th>
@@ -496,26 +444,6 @@ onMounted(async () => {
                             line.name
                           }}</span>
                           <span class="fs-14">{{ line.options }}</span>
-                          <div v-if="pendingPrices[line.variantId]" class="mt-10px fs-14">
-                            <span class="d-block">{{ pendingPrices[line.variantId]?.label }}</span>
-                            <p
-                              v-if="pendingPrices[line.variantId]?.failed"
-                              class="price-error mb-0"
-                              role="alert"
-                            >
-                              Review the latest price and try again.
-                            </p>
-                            <button
-                              type="button"
-                              :class="secondaryActionClass"
-                              class="mt-5px"
-                              :disabled="liveTransactionDisabled"
-                              :aria-disabled="busy || undefined"
-                              @click="acceptPrice(line.variantId)"
-                            >
-                              {{ acceptingVariantId === line.variantId ? "Accepting price…" : "Accept new price" }}
-                            </button>
-                          </div>
                         </td>
                         <td class="product-price" data-title="Price">{{ line.price }}</td>
                         <td class="product-quantity" data-title="Quantity">
@@ -537,8 +465,8 @@ onMounted(async () => {
                   </table>
                 </div>
               </div>
-              <div v-if="!cartIsEmpty" class="row mt-20px">
-                <div v-if="initialFixtureData && !editingStore" class="col-xl-6 col-xxl-7 col-md-6">
+              <div class="row mt-20px">
+                <div v-if="!cartIsEmpty && initialFixtureData && !editingStore" class="col-xl-6 col-xxl-7 col-md-6">
                   <div class="coupon-code-panel">
                     <FashionStoreIcon name="ticket" class="fashion-coupon-icon" />
                     <input
@@ -561,31 +489,44 @@ onMounted(async () => {
                   </div>
                 </div>
                 <div class="col-xl-6 col-xxl-5 col-md-6 text-center text-md-end sm-mt-15px">
-                  <button
-                    type="button"
-                    data-empty-cart
-                    :class="secondaryActionClass"
-                    class="me-15px lg-me-5px"
-                    :disabled="liveTransactionDisabled || busy"
-                    @click="emptyCart"
-                  >
-                    Empty cart
-                  </button>
-                  <button
-                    type="button"
-                    v-if="initialFixtureData && !editingStore"
-                    data-local-cart-action="update-presentation"
-                    :class="secondaryActionClass"
-                    :disabled="liveTransactionDisabled"
-                    @click="updateCartPresentation"
-                  >
-                    Update cart
-                  </button>
+                  <template v-if="cartIsEmpty">
+                    <p class="text-dark-gray mb-15px">Your shopping cart is empty.</p>
+                    <a
+                      ref="continueShopping"
+                      :href="fashionStoreRoutePaths['shop-left']"
+                      data-fashion-store-route
+                      :class="secondaryActionClass"
+                    >
+                      Continue shopping
+                    </a>
+                  </template>
+                  <template v-else>
+                    <button
+                      type="button"
+                      data-empty-cart
+                      :class="secondaryActionClass"
+                      class="me-15px lg-me-5px"
+                      :disabled="liveTransactionDisabled || busy"
+                      @click="emptyCart"
+                    >
+                      Empty cart
+                    </button>
+                    <button
+                      type="button"
+                      v-if="initialFixtureData && !editingStore"
+                      data-local-cart-action="update-presentation"
+                      :class="secondaryActionClass"
+                      :disabled="liveTransactionDisabled"
+                      @click="updateCartPresentation"
+                    >
+                      Update cart
+                    </button>
+                  </template>
                 </div>
               </div>
             </div>
 
-            <div v-if="!cartIsEmpty" class="col-lg-4">
+            <div class="col-lg-4">
               <div class="bg-very-light-gray border-radius-6px p-50px xl-p-30px lg-p-25px">
                 <span class="fs-26 alt-font fw-600 text-dark-gray mb-5px d-block">Cart totals</span>
                 <table class="w-100 total-price-table">
@@ -594,7 +535,7 @@ onMounted(async () => {
                       <th class="w-45 fw-600 text-dark-gray alt-font">Subtotal</th>
                       <td class="text-dark-gray fw-600">{{ displayedTotals.subtotal }}</td>
                     </tr>
-                    <tr v-if="!isLive || estimatedMethods.length" class="shipping">
+                    <tr v-if="!cartIsEmpty && (!isLive || estimatedMethods.length)" class="shipping">
                       <th class="fw-600 text-dark-gray alt-font">{{ isLive ? "Estimated shipping" : "Shipping" }}</th>
                       <td data-title="Shipping">
                         <ul class="p-0 m-0">
@@ -620,7 +561,7 @@ onMounted(async () => {
                         </ul>
                       </td>
                     </tr>
-                    <tr class="calculate-shipping">
+                    <tr v-if="!cartIsEmpty" class="calculate-shipping">
                       <th colspan="2" class="fw-500">
                         <button
                           type="button"
@@ -706,7 +647,7 @@ onMounted(async () => {
                   </tbody>
                 </table>
                 <a
-                  v-if="displayedCanCheckout || !isLive"
+                  v-if="!cartIsEmpty && (displayedCanCheckout || !isLive)"
                   :href="fashionStoreRoutePaths.checkout"
                   data-fashion-store-route
                   class="btn btn-dark-gray btn-large btn-switch-text btn-round-edge btn-box-shadow w-100 mt-25px"
@@ -717,9 +658,9 @@ onMounted(async () => {
                     ></span
                   >
                 </a>
-                <a v-else-if="needsShippingAddress" :href="fashionStoreRoutePaths.checkout"
+                <a v-else-if="!cartIsEmpty && needsShippingAddress" :href="fashionStoreRoutePaths.checkout"
                   data-fashion-store-route class="btn btn-dark-gray btn-round-edge w-100 mt-25px">Change delivery address</a>
-                <span v-else class="d-block mt-20px" role="status">
+                <span v-else-if="!cartIsEmpty" class="d-block mt-20px" role="status">
                   Checkout is unavailable until cart changes are resolved.
                 </span>
               </div>
@@ -739,12 +680,4 @@ onMounted(async () => {
   line-height: 24px;
 }
 
-.cart-secondary-action[aria-disabled="true"] {
-  opacity: 0.55;
-  pointer-events: none;
-}
-
-.price-error {
-  color: #bb3333;
-}
 </style>

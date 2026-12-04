@@ -74,12 +74,10 @@ export function coalesceRuntimeCommerceRevalidations(
 
 export interface VerifiedCartAdd {
   input: {
-    expectedUnitPrice: { amount: number; currency: string };
     quantity: number;
     variantId: string;
   };
-  product: RuntimeProductState;
-  variantId: string;
+  variant: RuntimeProductVariant;
 }
 
 export class CommerceCurrencyUnavailableError extends Error {
@@ -202,17 +200,13 @@ export async function verifyProductCartAdd(
   if (product.availability !== "in-stock") return null;
   const variant = product.variants.find(({ id }) => id === preferredVariantId);
   if (!variant || variant.availability !== "in-stock") return null;
+  if (variant.money.currency !== request.currency) throw new CommerceCurrencyUnavailableError(request.currency);
   return {
     input: {
-      expectedUnitPrice: {
-        amount: variant.money.amount,
-        currency: variant.money.currency,
-      },
       quantity: Math.min(MAX_CART_LINE_QUANTITY, Math.max(1, Math.floor(quantity || 1))),
       variantId: variant.id,
     },
-    product,
-    variantId: variant.id,
+    variant,
   };
 }
 

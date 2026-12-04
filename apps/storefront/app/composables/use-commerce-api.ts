@@ -87,12 +87,6 @@ export const useCommerceApi = () => {
       headers: cartHeaders(token, "cart-remove"),
       method: "DELETE",
     });
-  const acknowledgeCartAdjustments = (token: string, codes: string[]) =>
-    api<ApiData<Cart>>("/cart/adjustments/acknowledge", {
-      body: { codes },
-      headers: cartHeaders(token, "cart-acknowledge"),
-      method: "POST",
-    });
   const estimateShipping = (token: string, input: ShippingEstimateRequest) =>
     api<ApiData<Pick<Cart, "shippingMethods">>>("/cart/shipping/estimate", {
       body: input,
@@ -118,7 +112,6 @@ export const useCommerceApi = () => {
   const getOrderAccess = (token: string) =>
     api<ApiData<OrderAccess>>(`/orders/${encodeURIComponent(token)}`, { retry: 0 });
   return {
-    acknowledgeCartAdjustments,
     addCartLine,
     createCart,
     createCheckoutSession,

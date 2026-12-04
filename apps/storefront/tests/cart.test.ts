@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { cartSchema } from "@shoppp/contracts";
 
-import { acknowledgementKeys, authoritativeTotalLabel } from "../app/features/cart/presentation";
+import { authoritativeTotalLabel } from "../app/features/cart/presentation";
 import {
   GuestCartCurrencyMismatchError,
   assertGuestCartCurrency,
@@ -63,15 +63,7 @@ afterEach(() => {
 });
 
 const serverCart = cartSchema.parse({
-  adjustments: [
-    {
-      code: "price_changed",
-      key: "price_changed:var_01J00000000000000000000000",
-      message: "Price changed.",
-      requiresAcknowledgement: true,
-      variantId: "var_01J00000000000000000000000",
-    },
-  ],
+  adjustments: [],
   canCheckout: false,
   currency: "USD",
   expiresAt: "2026-08-06T00:00:00.000Z",
@@ -105,12 +97,6 @@ describe("cart presentation", () => {
     expect(authoritativeTotalLabel(serverCart)).toBe("$142.50");
   });
 
-  test("acknowledges only adjustments the server marks as reviewable", () => {
-    expect(acknowledgementKeys(serverCart)).toEqual([
-      "price_changed:var_01J00000000000000000000000",
-    ]);
-  });
-
   test("preserves an existing cart when the requested storefront currency changes", () => {
     expect(() => assertGuestCartCurrency(serverCart, "EUR")).toThrow(
       GuestCartCurrencyMismatchError,
@@ -121,10 +107,10 @@ describe("cart presentation", () => {
   test("returns recoverable guidance for checkout validation and runtime timeouts", () => {
     expect(
       guestCartErrorMessage({
-        data: { error: { message: "Review cart price changes before checkout." } },
+        data: { error: { message: "Select an available delivery method." } },
         statusCode: 422,
       }),
-    ).toBe("Review cart price changes before checkout.");
+    ).toBe("Select an available delivery method.");
     expect(guestCartErrorMessage({ name: "TimeoutError" })).toBe(
       "Commerce is taking too long to respond. Your cart is unchanged; try again.",
     );
@@ -296,7 +282,6 @@ describe("cart presentation", () => {
     };
     const guestCart = useGuestCart();
     const input = {
-      expectedUnitPrice: { amount: 750, currency: "USD" },
       quantity: 1,
       variantId: "var_01J00000000000000000000000",
     };
