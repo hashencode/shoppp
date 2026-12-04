@@ -244,3 +244,121 @@ watch([motion.ready, motion.phase], syncInputBoundary, { flush: "sync" });
     </Swiper>
   </section>
 </template>
+
+<style scoped>
+@media (max-width: 480px), (481px <= width <= 1023px) and (max-height: 500px) {
+  .fashion-store-decor-hero__slide--custom {
+    display: grid;
+    padding: calc(var(--fashion-store-shell-main-offset, 80px) + 12px) 16px 60px;
+  }
+
+  .fashion-store-decor-hero__slide--custom .fashion-store-decor-hero__copy {
+    position: relative;
+    inset: auto;
+    width: auto;
+    min-width: 0;
+    transform: none;
+  }
+
+  .fashion-store-decor-hero__slide--custom [data-hero-layer="title"] {
+    padding: 0;
+    font-size: clamp(32px, 9vw, 44px);
+    line-height: 1.08;
+    letter-spacing: -0.025em;
+    overflow-wrap: anywhere;
+  }
+
+  .fashion-store-decor-hero__slide--custom [data-hero-layer="price"] {
+    margin: 8px 0 12px;
+    font-size: 16px;
+    line-height: 1.4;
+  }
+
+  .fashion-store-decor-hero__slide--custom .fashion-store-decor-hero__product {
+    position: relative;
+    inset: auto;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    object-fit: contain;
+    transform: none;
+  }
+
+  .fashion-store-decor-hero__slide--custom .fashion-store-decor-hero__next {
+    height: 52px;
+  }
+}
+
+@media (max-width: 480px) {
+  .fashion-store-decor-hero,
+  .fashion-store-decor-hero__swiper,
+  .fashion-store-decor-hero__swiper :deep(.swiper-wrapper) {
+    height: auto;
+  }
+
+  .fashion-store-hero-slide {
+    display: flex;
+    height: auto;
+  }
+
+  .fashion-store-decor-hero__slide {
+    display: grid;
+    grid-template: auto 1fr / minmax(0, 1fr);
+    height: auto;
+    padding: calc(var(--fashion-store-shell-main-offset, 80px) + 12px) 0 90px;
+  }
+
+  .fashion-store-decor-hero__slide--custom {
+    padding-inline: 16px;
+    padding-bottom: 60px;
+  }
+
+  .fashion-store-decor-hero__slide .fashion-store-decor-hero__copy {
+    position: relative;
+    inset: auto;
+    grid-row: 1;
+    width: 100%;
+    transform: none;
+  }
+
+  .fashion-store-decor-hero__slide .fashion-store-decor-hero__product {
+    position: relative;
+    inset: auto;
+    grid-row: 2;
+    align-self: center;
+    justify-self: center;
+    width: 100%;
+    height: 46vw;
+    object-fit: contain;
+    transform: none;
+  }
+
+  .fashion-store-decor-hero__slide:not(.fashion-store-decor-hero__slide--custom) .fashion-store-decor-hero__product {
+    width: round(nearest, calc(100vw * 500 / 480), 1px);
+    height: auto;
+    transform: translateX(calc(100vw * 15 / 480));
+  }
+}
+
+@media (481px <= width <= 1023px) and (max-height: 500px) {
+  .fashion-store-decor-hero:has([data-hero-slide="1"].fashion-store-decor-hero__slide--custom) {
+    height: 100svh;
+    min-height: 0;
+  }
+
+  .fashion-store-decor-hero__slide--custom {
+    grid-template: minmax(0, 1fr) / minmax(0, 4fr) minmax(0, 5fr);
+    align-items: center;
+    gap: 20px;
+    padding-inline: clamp(24px, 5vw, 56px);
+  }
+
+  .fashion-store-decor-hero__slide--custom .fashion-store-decor-hero__copy {
+    grid-area: 1 / 1;
+  }
+
+  .fashion-store-decor-hero__slide--custom .fashion-store-decor-hero__product {
+    grid-area: 1 / 2;
+  }
+}
+</style>

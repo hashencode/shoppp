@@ -1518,6 +1518,7 @@ watch(
   max-width: 100%;
   padding: 0 10px;
   border: 1px solid var(--extra-medium-gray);
+  border-radius: 4px;
   color: var(--dark-gray);
   font-size: 13px;
   line-height: 1;
@@ -1533,17 +1534,32 @@ watch(
 .fashion-product-option-values label:has([data-product-option-swatch]) {
   width: var(--option-height);
   min-width: var(--option-height);
-  padding: 3px;
+  padding: 3px 0 9px;
+  border-color: transparent;
 }
 
 .fashion-product-option-values [data-product-option-swatch] {
-  width: 100%;
-  height: 100%;
+  width: calc(var(--option-height) - 14px);
+  aspect-ratio: 1;
+  box-shadow: 0 0 0 1px rgb(35 35 35 / 12%);
 }
 
 .fashion-product-option-values input:checked + label {
-  border-color: currentColor;
-  background-color: #f2f2f2;
+  font-weight: 600;
+}
+
+.fashion-product-option-values input:checked + label::after {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 5px;
+  width: 12px;
+  margin-inline: auto;
+  border-bottom: 2px solid currentColor;
+  content: "";
+}
+
+.fashion-product-option-values input:checked + label:has([data-product-option-swatch])::after {
+  bottom: 3px;
 }
 
 .fashion-product-option-values input:focus-visible + label {
@@ -1552,9 +1568,12 @@ watch(
 }
 
 .fashion-product-option-values input:disabled + label {
-  border-style: dashed;
-  opacity: 0.65;
+  opacity: 0.55;
   cursor: not-allowed;
+}
+
+.fashion-product-option-values input:disabled + label > span:not([data-product-option-swatch]):not(.visually-hidden) {
+  text-decoration: line-through;
 }
 
 @media (min-width: 768px) and (max-width: 991px) {
