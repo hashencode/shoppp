@@ -90,6 +90,12 @@ function resetSearchResults(): void {
   activeResult.value = 0;
 }
 
+function clearSearch(): void {
+  searchQuery.value = "";
+  resetSearchResults();
+  focusSearchInput();
+}
+
 async function moveResult(direction: 1 | -1): Promise<void> {
   if (searchResults.value.length === 0) return;
   activeResult.value =
@@ -167,14 +173,14 @@ defineExpose({ closeSearch, openSearch });
             >
               What are you looking for?
             </h2>
-            <div class="search-input-row">
+            <div class="search-input-row" :class="{ 'search-error': searchError }">
               <input
                 ref="searchInput"
                 v-model="searchQuery"
                 class="search-input alt-font"
-                :class="{ 'search-error': searchError }"
                 id="search-form-input5e219ef164995"
                 aria-label="Search keywords"
+                :aria-invalid="searchError || undefined"
                 placeholder="Enter your keywords..."
                 name="s"
                 type="text"
@@ -184,6 +190,15 @@ defineExpose({ closeSearch, openSearch });
                 @keydown.up.prevent="moveResult(-1)"
                 @keydown.enter.prevent="openActiveResult"
               />
+              <button
+                v-if="searchQuery"
+                type="button"
+                class="search-clear"
+                aria-label="Clear search"
+                @click="clearSearch"
+              >
+                <FashionStoreIcon name="x" />
+              </button>
               <button type="submit" class="search-button" aria-label="Search catalog">
                 <FashionStoreIcon name="header-search" aria-hidden="true" />
               </button>
@@ -243,7 +258,7 @@ defineExpose({ closeSearch, openSearch });
   max-height: 85dvh;
 }
 
-.search-form-wrapper :is(.search-close, .search-input, .search-button):focus-visible {
+.search-form-wrapper :is(.search-close, .search-clear, .search-button):focus-visible {
   outline: 2px solid currentColor;
   outline-offset: -2px;
 }
@@ -262,7 +277,66 @@ defineExpose({ closeSearch, openSearch });
 }
 
 .search-input-row {
-  position: relative;
+  display: flex;
+  align-items: center;
+  padding: 4px;
+  border: 1px solid #d4d0c9;
+  border-radius: 8px;
+  background: #faf9f7;
+}
+
+.search-input-row:focus-within {
+  border-color: #75716b;
+  box-shadow: 0 0 0 2px #e9e6e1;
+}
+
+.search-form-wrapper .search-form .search-input {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+.search-form-wrapper .search-form .search-input::placeholder {
+  color: #68645f;
+  opacity: 1;
+}
+
+.search-form-wrapper .search-form :is(.search-clear, .search-button) {
+  position: static;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dark-gray);
+  font-size: 18px;
+  cursor: pointer;
+}
+
+.search-form-wrapper .search-form .search-clear:hover {
+  background: #ece9e4;
+}
+
+.search-form-wrapper .search-form .search-button {
+  background: var(--dark-gray);
+  color: var(--white);
+}
+
+.search-form-wrapper .search-form .search-button:hover {
+  background: #41403e;
+}
+
+.search-form-wrapper .search-form .search-button:focus-visible {
+  outline-offset: -4px;
 }
 
 .search-feedback {
@@ -318,14 +392,8 @@ defineExpose({ closeSearch, openSearch });
     margin-bottom: 10px !important;
   }
 
-  .search-form-wrapper .search-form .search-input {
-    height: 44px;
+  .search-input-row {
     padding-block: 0;
-  }
-
-  .search-form-wrapper .search-form .search-button {
-    bottom: 0;
-    min-height: 44px;
   }
 }
 </style>

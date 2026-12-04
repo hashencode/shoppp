@@ -16,6 +16,7 @@ const properties = defineProps<{
 
 const cartOpen = ref(false);
 const cartTrigger = ref<HTMLButtonElement>();
+const cartNavBottom = ref(0);
 const actionAdapter = inject(storefrontActionAdapterKey);
 const checkoutAdapter = inject(storefrontCheckoutAdapterKey);
 const liveCommerceMode = inject(liveCommerceModeKey, false);
@@ -40,6 +41,25 @@ const liveCartBusy = ref(false);
 let cartActivationPrepared = false;
 let cartOpenBeforeActivation = false;
 let touchActivation = false;
+
+watch(cartOpen, (open, _, onCleanup) => {
+  const nav = cartTrigger.value?.closest("nav");
+  if (!open || !nav) return;
+
+  const measureNav = () => {
+    cartNavBottom.value = nav.getBoundingClientRect().bottom;
+  };
+  measureNav();
+  const observer = new ResizeObserver(measureNav);
+  observer.observe(nav, { box: "border-box" });
+  window.addEventListener("scroll", measureNav, { passive: true });
+  window.addEventListener("resize", measureNav);
+  onCleanup(() => {
+    observer.disconnect();
+    window.removeEventListener("scroll", measureNav);
+    window.removeEventListener("resize", measureNav);
+  });
+});
 
 watch(liveCart, (cart) => {
   if (cart) cartReadError.value = "";
@@ -95,6 +115,13 @@ function closeCart(): void {
   touchActivation = false;
 }
 
+function handleCartEscape(event: KeyboardEvent): void {
+  if (!cartOpen.value) return;
+  event.stopPropagation();
+  cartTrigger.value?.focus();
+  closeCart();
+}
+
 async function removeLine(variantId: string): Promise<void> {
   if (!liveCommerceMode) {
     previewCart.remove(variantId);
@@ -134,7 +161,7 @@ defineExpose({ closeCart });
 </script>
 
 <template>
-  <div class="header-cart-icon icon">
+  <div class="header-cart-icon icon" :style="{ '--cart-nav-bottom': `${cartNavBottom}px` }">
     <div
       class="header-cart dropdown"
       :class="{ open: cartOpen }"
@@ -142,6 +169,7 @@ defineExpose({ closeCart });
       @mouseenter="cartOpen = true"
       @mouseleave="handleCartMouseLeave"
       @focusout="handleCartFocusOut"
+      @keydown.esc="handleCartEscape"
     >
       <button
         ref="cartTrigger"
@@ -199,19 +227,21 @@ defineExpose({ closeCart });
               money(liveCart.totals.subtotal, liveCart.currency)
             }}</span>
           </div>
-          <NuxtLink
-            :to="fashionStoreRoutePaths.cart"
-            data-fashion-store-route
-            class="btn btn-large btn-transparent-light-gray border-color-extra-medium-gray"
-            >View cart</NuxtLink
-          >
-          <NuxtLink
-            v-if="liveCart.canCheckout"
-            :to="fashionStoreRoutePaths.checkout"
-            data-fashion-store-route
-            class="btn btn-large btn-dark-gray btn-box-shadow"
-            >Checkout</NuxtLink
-          >
+          <div class="cart-actions">
+            <NuxtLink
+              :to="fashionStoreRoutePaths.cart"
+              data-fashion-store-route
+              class="btn btn-large btn-transparent-light-gray border-color-extra-medium-gray"
+              >View cart</NuxtLink
+            >
+            <NuxtLink
+              v-if="liveCart.canCheckout"
+              :to="fashionStoreRoutePaths.checkout"
+              data-fashion-store-route
+              class="btn btn-large btn-dark-gray btn-box-shadow"
+              >Checkout</NuxtLink
+            >
+          </div>
         </div>
       </div>
       <div v-else class="cart-item-list" aria-live="polite">
@@ -255,18 +285,20 @@ defineExpose({ closeCart });
               money(Math.round(previewCart.subtotal.value * 100), "USD")
             }}</span>
           </div>
-          <NuxtLink
-            :to="fashionStoreRoutePaths.cart"
-            data-fashion-store-route
-            class="btn btn-large btn-transparent-light-gray border-color-extra-medium-gray"
-            >View cart</NuxtLink
-          >
-          <NuxtLink
-            :to="fashionStoreRoutePaths.checkout"
-            data-fashion-store-route
-            class="btn btn-large btn-dark-gray btn-box-shadow"
-            >Checkout</NuxtLink
-          >
+          <div class="cart-actions">
+            <NuxtLink
+              :to="fashionStoreRoutePaths.cart"
+              data-fashion-store-route
+              class="btn btn-large btn-transparent-light-gray border-color-extra-medium-gray"
+              >View cart</NuxtLink
+            >
+            <NuxtLink
+              :to="fashionStoreRoutePaths.checkout"
+              data-fashion-store-route
+              class="btn btn-large btn-dark-gray btn-box-shadow"
+              >Checkout</NuxtLink
+            >
+          </div>
         </div>
       </div>
     </div>
@@ -321,7 +353,9 @@ defineExpose({ closeCart });
 .header-cart-icon .header-cart.open .cart-item-list {
   display: flex;
   flex-direction: column;
-  max-height: calc(100dvh - 108px);
+  width: 440px;
+  max-height: max(0px, calc(100dvh - var(--cart-nav-bottom)));
+  padding: 8px 24px 20px;
   line-height: 1.5;
 }
 
@@ -334,21 +368,62 @@ defineExpose({ closeCart });
   list-style: none;
 }
 
-.cart-total {
+.header-cart-icon .header-cart .cart-item-list .cart-total {
   flex-shrink: 0;
+  padding-block-start: 14px;
+  border-block-start: 1px solid var(--extra-medium-gray);
 }
 
-@media (max-width: 400px) {
+.cart-actions {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.header-cart-icon .header-cart .cart-item-list .cart-actions .btn.btn-large {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  margin: 0;
+  padding: 8px 10px;
+}
+
+@media (max-width: 991px), (max-width: 1199px) and (max-height: 540px) {
+  :global(html:has([data-fashion-store-header] .header-cart.open .cart-item-list)) {
+    overflow-y: hidden;
+  }
+
+  .header-cart-icon.icon,
+  .header-cart-icon .header-cart {
+    position: static;
+  }
+
   .header-cart-icon .header-cart.open .cart-item-list {
-    min-width: 240px;
+    inset-inline: 0;
+    width: auto;
+    min-width: 0;
+    height: max(0px, calc(100dvh - var(--cart-nav-bottom)));
+    padding: 4px max(16px, env(safe-area-inset-right))
+      max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    border-radius: 0;
+  }
+
+  .cart-items-scroll {
+    flex: 1;
   }
 }
 
-.header-cart-icon .header-cart .cart-item-list .live-cart-line .product-detail {
-  width: 100%;
-  padding: 0 40px 0 0;
+.header-cart-icon .header-cart .cart-item-list .cart-item .product-detail {
+  flex: 1;
+  min-width: 0;
+  padding-inline-end: 40px;
   color: var(--dark-gray);
   overflow-wrap: anywhere;
+}
+
+.header-cart-icon .header-cart .cart-item-list .live-cart-line .product-detail {
+  padding-inline-start: 0;
 }
 
 .live-cart-line .product-detail > span {
