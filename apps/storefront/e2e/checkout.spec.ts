@@ -200,6 +200,28 @@ test("checkout persists the opaque access token and displays only provider-verif
   });
 });
 
+test("a guest order link keeps its token on direct entry and reload", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === "no-js-desktop");
+  const orderPath = `/orders/${token}`;
+  const lookups: string[] = [];
+  await page.route("**/api/orders/*", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    lookups.push(path);
+    await route.fulfill({
+      status: path === `/api${orderPath}` ? 200 : 404,
+      json: { data: { status: "pending" } },
+    });
+  });
+
+  await page.goto(orderPath);
+  const heading = page.getByRole("heading", { name: "Payment confirmation is pending" });
+  await expect(heading).toBeVisible();
+  await page.reload();
+  await expect(heading).toBeVisible();
+  expect(new URL(page.url()).pathname.replace(/\/$/, "")).toBe(orderPath);
+  expect(lookups).toEqual([`/api${orderPath}`, `/api${orderPath}`]);
+});
+
 test("a forged return URL cannot approve an order", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === "no-js-desktop");
   let orderLookups = 0;

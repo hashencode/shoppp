@@ -11,6 +11,9 @@ const api = useCommerceApi();
 const access = ref<OrderAccess | null>(null);
 const error = ref<string | null>(null);
 const token = computed(() => String(route.params.token ?? ""));
+// The Worker serves the same prerendered shell for every guest order URL.
+// Let Nuxt hydrate from the browser URL instead of navigating to the shell's build-time path.
+if (import.meta.server) delete useNuxtApp().payload.path;
 const platformPresentation = inject(storefrontPlatformPresentationKey, undefined);
 const presentation = computed(() =>
   platformPresentation?.value?.kind === "order-presentation"
