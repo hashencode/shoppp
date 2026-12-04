@@ -512,26 +512,26 @@ test("Product preserves source structure, facts, assets, and responsive geometry
   await expect(product.locator(".fashion-product-payments")).not.toContainText(
     "Payment methods are not available.",
   );
-  const swatches = product.locator(".fashion-product-color-swatches [data-product-option-swatch]");
+  const swatches = product.locator('[data-product-option-group="color"] [data-product-option-swatch]');
   await expect(swatches).toHaveCount(3);
   expect(
     await swatches.evaluateAll((nodes) =>
-      nodes.map((node) => {
+      nodes.every((node) => {
+        const { width, height } = node.getBoundingClientRect();
         const style = getComputedStyle(node);
-        const itemStyle = getComputedStyle(node.closest("li")!);
-        return {
-          border: style.borderStyle,
-          itemMarginRight: itemStyle.marginRight,
-          marginRight: style.marginRight,
-          nestedSpans: node.querySelectorAll("span").length,
-        };
+        return width > 0 && width === height && style.borderRadius === "0px" &&
+          style.borderStyle === "none" && node.querySelectorAll("span").length === 0;
       }),
     ),
-  ).toEqual([
-    { border: "none", itemMarginRight: "0px", marginRight: "6px", nestedSpans: 0 },
-    { border: "none", itemMarginRight: "0px", marginRight: "6px", nestedSpans: 0 },
-    { border: "none", itemMarginRight: "0px", marginRight: "6px", nestedSpans: 0 },
-  ]);
+  ).toBe(true);
+  const sizeLabels = product.locator('[data-product-option-group="size"] label');
+  await expect(sizeLabels).toHaveCount(4);
+  expect(
+    await sizeLabels.evaluateAll((labels) => {
+      const dimensions = labels.map((label) => label.getBoundingClientRect());
+      return dimensions.every(({ width, height }) => width > height && height === dimensions[0]?.height);
+    }),
+  ).toBe(true);
   const optionInputs = product.locator(".fashion-product-option-input");
   expect(await optionInputs.evaluateAll((inputs) => new Set(inputs.map(({ id }) => id)).size)).toBe(
     await optionInputs.count(),

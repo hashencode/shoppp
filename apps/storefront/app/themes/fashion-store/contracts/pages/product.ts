@@ -189,7 +189,7 @@ export const fashionStoreProductRegionLedger = [
   },
   {
     adaptation:
-      "Color values render only an operator-reviewed fixture swatch or a released Catalog swatch; a swatchless definition uses the historical text-option control. A group with one released value uses the same control with that value selected.",
+      "Color values render only an operator-reviewed fixture swatch or a released Catalog swatch; swatchless definitions use a text-option control. Swatches are square and text options have equal heights and widths based on their labels. A group with one released value uses the same control with that value selected.",
     allowedTreatments: ["populated"],
     dataOwner: "Catalog identity, price, description, SKU, options, and variants",
     geometryAnchors: [
@@ -453,7 +453,7 @@ export const fashionStoreProductBehaviorContract = {
             action: { group: "size", kind: "product-option", value: "M" },
             capture: "element",
             id: "product-size-m",
-            implementationSelector: ".product-info .shop-size",
+            implementationSelector: '.product-info [data-product-option-group="size"]',
             sourceSelector: ".product-info .shop-size",
           },
         },

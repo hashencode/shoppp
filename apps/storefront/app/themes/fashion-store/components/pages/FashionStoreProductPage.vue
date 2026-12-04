@@ -653,13 +653,8 @@ watch(
                         optionDisplayName(group.name)
                       }}</span>
                       <ul
-                        :class="
-                          optionDefinition(group.name)?.presentation === 'color' &&
-                          optionDefinition(group.name)?.values.every(({ swatch }) => Boolean(swatch))
-                            ? 'shop-color fashion-product-color-swatches'
-                            : 'shop-size'
-                        "
-                        class="mb-0"
+                        class="fashion-product-option-values mb-0"
+                        :data-product-option-group="group.name"
                       >
                         <li v-for="(value, valueIndex) in group.values" :key="value">
                           <input
@@ -1498,15 +1493,68 @@ watch(
   text-overflow: ellipsis;
 }
 
-.released-product .shop-size input + label span {
-  width: auto;
-  min-width: 37px;
-  padding-inline: 6px;
+.fashion-product-option-values {
+  --option-height: 36px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.released-product .shop-size input:checked + label span::after {
-  right: -1px;
-  width: auto;
+.fashion-product-option-values > li {
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.fashion-product-option-values label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: calc(var(--option-height) + 12px);
+  height: var(--option-height);
+  max-width: 100%;
+  padding: 0 10px;
+  border: 1px solid var(--extra-medium-gray);
+  color: var(--dark-gray);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.fashion-product-option-values label > span:not([data-product-option-swatch]):not(.visually-hidden) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fashion-product-option-values label:has([data-product-option-swatch]) {
+  width: var(--option-height);
+  min-width: var(--option-height);
+  padding: 3px;
+}
+
+.fashion-product-option-values [data-product-option-swatch] {
+  width: 100%;
+  height: 100%;
+}
+
+.fashion-product-option-values input:checked + label {
+  border-color: currentColor;
+  background-color: #f2f2f2;
+}
+
+.fashion-product-option-values input:focus-visible + label {
+  outline: 2px solid var(--dark-gray);
+  outline-offset: 2px;
+}
+
+.fashion-product-option-values input:disabled + label {
+  border-style: dashed;
+  opacity: 0.65;
+  cursor: not-allowed;
 }
 
 @media (min-width: 768px) and (max-width: 991px) {
@@ -1522,6 +1570,9 @@ watch(
   }
 }
 @media (max-width: 767px) {
+  .fashion-product-option-values {
+    --option-height: 44px;
+  }
   .released-product .fashion-product-breadcrumb {
     padding-block: 8px !important;
   }
