@@ -32,9 +32,12 @@ useHead({ link: [{ rel: "canonical", href: canonical }] });
   <article id="storefront-policy-main" class="section">
     <p class="eyebrow">Customer information</p>
     <h1>{{ policy.title }}</h1>
-    <aside v-if="presentation" data-policy-presentation>
+    <aside
+      v-if="presentation && (presentation.helpCopy || presentation.documentLink || presentation.relatedLink)"
+      data-policy-presentation
+    >
       <p v-if="presentation.helpCopy">{{ presentation.helpCopy }}</p>
-      <nav aria-label="Related policy information">
+      <nav v-if="presentation.documentLink || presentation.relatedLink" aria-label="Related policy information">
         <a
           v-if="presentation.documentLink"
           :href="presentation.documentLink.href"

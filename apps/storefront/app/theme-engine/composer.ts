@@ -600,6 +600,16 @@ function optionalTextSetting(settings: Readonly<Record<string, unknown>>, key: s
   return typeof value === "string" && value.trim().length > 0 ? value : undefined;
 }
 
+function helpPrompt(
+  settings: Readonly<Record<string, unknown>>,
+  key: string,
+  defaultQuestion: string,
+  hasDestination: boolean,
+) {
+  const copy = requiredTextSetting(settings, key, defaultQuestion);
+  return hasDestination || copy.trim() !== defaultQuestion ? copy : undefined;
+}
+
 function editorLink(
   adapter: ThemeCompositionAdapter | undefined,
   release: StorefrontCatalogRelease,
@@ -1020,11 +1030,6 @@ export function transactionViewModel(
   settings: Readonly<Record<string, unknown>>,
   release: StorefrontCatalogRelease,
 ): PresentationViewModel {
-  const helpCopy = requiredTextSetting(
-    settings,
-    "help-copy",
-    pageType === "cart" ? "Need help with your cart?" : "Secure checkout",
-  );
   const policyLink = editorLink(adapter, release, settings["policy-link"]);
   const methods = release.schemaVersion === 3 ? release.commerce?.shippingMethods ?? [] : [];
   const countryCodes = methods
@@ -1042,7 +1047,7 @@ export function transactionViewModel(
         label: "Continue to checkout",
       },
       heading: "Shopping cart",
-      helpCopy,
+      helpCopy: helpPrompt(settings, "help-copy", "Need help with your cart?", Boolean(policyLink)),
       kind: "cart",
       lines: [],
       state: "populated",
@@ -1057,7 +1062,7 @@ export function transactionViewModel(
       label: "Continue to secure payment",
     },
     heading: "Checkout",
-    helpCopy,
+    helpCopy: requiredTextSetting(settings, "help-copy", "Secure checkout"),
     kind: "checkout",
     shippingCountries,
     state: "populated",
@@ -1124,11 +1129,14 @@ export function composePlatformRoutePresentation(input: {
     });
   }
   if (path.startsWith("/policies/")) {
+    const documentLink = referenceLink(input.adapter, release.data, settings["policy.document"]);
+    const relatedLink = editorLink(input.adapter, release.data, settings["policy.related-link"]);
+    const hasDestination = [documentLink, relatedLink].some((link) => link && link.href !== path);
     return platformRoutePresentationViewModelSchema.parse({
-      documentLink: referenceLink(input.adapter, release.data, settings["policy.document"]),
-      helpCopy: requiredTextSetting(settings, "policy.help-copy", "Questions about this policy?"),
+      documentLink,
+      helpCopy: helpPrompt(settings, "policy.help-copy", "Questions about this policy?", hasDestination),
       kind: "policy-presentation",
-      relatedLink: editorLink(input.adapter, release.data, settings["policy.related-link"]),
+      relatedLink,
     });
   }
   return undefined;

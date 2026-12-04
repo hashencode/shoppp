@@ -14,10 +14,12 @@ const route = useRoute();
 const api = useCommerceApi();
 const access = ref<OrderAccess | null>(null);
 const error = ref<"invalid" | "unavailable" | null>(null);
+const checking = ref(false);
 const heading = ref<HTMLElement>();
 const shell = inject(storefrontPresentationShellKey, undefined);
 const supportEmail = computed(() => shell?.value?.footer?.publicContact?.supportEmail);
 const token = computed(() => String(route.params.token ?? ""));
+let requestVersion = 0;
 // The Worker serves the same prerendered shell for every guest order URL.
 // Let Nuxt hydrate from the browser URL instead of navigating to the shell's build-time path.
 if (import.meta.server) delete useNuxtApp().payload.path;
@@ -32,6 +34,10 @@ const orderHeading = computed(() => {
   if (error.value === "unavailable") return "Unable to load order";
   return access.value ? orderAccessMessage(access.value) : "Loading order";
 });
+const canCheck = computed(() => error.value === "unavailable" || access.value?.status === "pending");
+const canReturn = computed(
+  () => Boolean(error.value) || access.value?.status === "expired" || access.value?.status === "failed",
+);
 const money = (amount: number, currency: string) =>
   new Intl.NumberFormat("en", { style: "currency", currency }).format(amount / 100);
 
@@ -40,11 +46,25 @@ useHead({
   link: [{ rel: "canonical", href: canonicalUrl(catalogRelease.site.origin, "/orders/access") }],
   meta: [{ name: "referrer", content: "no-referrer" }],
 });
-async function loadOrder() {
-  error.value = null;
+async function loadOrder(fresh = false) {
+  if (checking.value && !fresh) return;
+  const requestedToken = token.value;
+  const version = ++requestVersion;
+  const isCurrent = () => version === requestVersion && requestedToken === token.value;
+  const wasPending = access.value?.status === "pending";
+  checking.value = true;
+  if (fresh) {
+    access.value = null;
+    error.value = null;
+  }
   try {
-    access.value = (await api.getOrderAccess(token.value)).data;
+    const result = await api.getOrderAccess(requestedToken);
+    if (!isCurrent()) return;
+    access.value = result.data;
+    error.value = null;
   } catch (cause) {
+    if (!isCurrent()) return;
+    access.value = null;
     error.value =
       typeof cause === "object" &&
       cause !== null &&
@@ -53,22 +73,26 @@ async function loadOrder() {
         ? "invalid"
         : "unavailable";
   }
+  checking.value = false;
+  if (!fresh && (!wasPending || access.value?.status !== "pending")) {
+    await nextTick();
+    if (isCurrent()) heading.value?.focus();
+  }
 }
 
-onMounted(loadOrder);
-
-async function retryOrder() {
-  await loadOrder();
-  await nextTick();
-  heading.value?.focus();
-}
+onMounted(() => {
+  watch(token, () => loadOrder(true), { immediate: true });
+});
+onBeforeUnmount(() => {
+  requestVersion += 1;
+});
 </script>
 
 <template>
   <main
     id="storefront-order-main"
     class="commerce-shell order-page transaction-result"
-    :class="{ 'transaction-result--notice': error }"
+    :class="{ 'transaction-result--notice': canCheck || canReturn }"
     aria-live="polite"
   >
     <div class="status-message">
@@ -86,19 +110,23 @@ async function retryOrder() {
         <p class="order-email">{{ access.order.email }}</p>
       </template>
     </div>
-    <div v-if="error" class="status-actions">
+    <div v-if="canCheck || canReturn" class="status-actions">
       <button
-        v-if="error === 'unavailable'"
+        v-if="canCheck"
         type="button"
         class="status-action"
-        @click="retryOrder"
+        :aria-disabled="checking"
+        @click="loadOrder()"
       >
-        Try again
+        {{ checking ? "Checking…" : error === "unavailable" ? "Try again" : "Check again" }}
       </button>
-      <a v-else-if="supportEmail" :href="`mailto:${supportEmail}`" class="status-action"
+      <a
+        v-else-if="error === 'invalid' && supportEmail"
+        :href="`mailto:${supportEmail}`"
+        class="status-action"
         >Contact support</a
       >
-      <NuxtLink class="status-action" to="/">Return to store</NuxtLink>
+      <NuxtLink v-if="canReturn" class="status-action" to="/">Return to store</NuxtLink>
     </div>
     <template v-if="access?.status === 'paid'">
       <ul class="order-lines">

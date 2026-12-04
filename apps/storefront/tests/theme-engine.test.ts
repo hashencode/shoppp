@@ -30,6 +30,7 @@ import {
   composePlatformRoutePresentation,
   composeExperienceRoute as composeExperienceRouteWithoutAdapter,
   composeProductPageModel,
+  transactionViewModel,
   type ComposeExperienceRouteInput,
 } from "../app/theme-engine/composer";
 import {
@@ -2110,6 +2111,64 @@ describe("theme-neutral storefront composer", () => {
         label: "Shipping terms",
         targetBehavior: "same-window",
       },
+    });
+  });
+
+  test("default help questions require a usable destination while merchant notes can stand alone", () => {
+    const adapter = fashionStoreCompositionAdapter;
+    const release = canonicalRelease;
+    const privacy = { id: "policy.privacy", kind: "policy" as const };
+    const link = {
+      label: "Privacy",
+      target: { kind: "internal", reference: privacy },
+      targetBehavior: "new-window",
+    };
+    const cart = (settings: Record<string, unknown>) =>
+      transactionViewModel(adapter, "cart", settings, release);
+    const policy = (settings: Record<string, unknown>) =>
+      composePlatformRoutePresentation({
+        adapter,
+        release,
+        path: "/policies/privacy",
+        experience: {
+          ...liveSnapshot,
+          resolvedTemplates: [
+            {
+              id: "content",
+              pageType: "content",
+              requiredCapabilities: [],
+              sections: [
+                {
+                  blocks: [],
+                  capabilities: [],
+                  id: "policy",
+                  settings,
+                  type: "fashion-store.content",
+                  visible: true,
+                },
+              ],
+            },
+          ],
+        },
+      });
+    expect(cart({})).not.toHaveProperty("helpCopy", expect.any(String));
+    expect(cart({ "help-copy": "Please include your order number." })).toMatchObject({
+      helpCopy: "Please include your order number.",
+    });
+    expect(cart({ "policy-link": link })).toMatchObject({
+      helpCopy: "Need help with your cart?",
+      policyLink: { href: "/policies/privacy", targetBehavior: "new-window" },
+    });
+    expect(policy({})).not.toHaveProperty("helpCopy", expect.any(String));
+    expect(policy({ "policy.document": privacy })).toMatchObject({
+      documentLink: { href: "/policies/privacy" },
+    });
+    expect(policy({ "policy.document": privacy })).not.toHaveProperty(
+      "helpCopy",
+      expect.any(String),
+    );
+    expect(policy({ "policy.help-copy": "Our team reviews requests on weekdays." })).toMatchObject({
+      helpCopy: "Our team reviews requests on weekdays.",
     });
   });
 

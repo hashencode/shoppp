@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { orderAccessToken, paidOrderAccess } from "./support/guest-order";
 import { readPublicValidationInput } from "./public-validation-input";
 
 const validation = readPublicValidationInput();
@@ -54,9 +55,25 @@ test("shop navigation hydrates the approved product route", async ({ page }, tes
   );
 });
 
-test("unknown public routes return a real 404", async ({ request }) => {
-  const response = await request.get("/not-a-real-page");
-  expect(response.status()).toBe(404);
+test("unknown public routes return a branded, non-indexable 404 with home recovery", async ({
+  page,
+}) => {
+  const storeName = input.catalogRelease.site.name;
+  const response = await page.goto("/not-a-real-page");
+  expect(response?.status()).toBe(404);
+  await expect(page).toHaveTitle(`Page not found | ${storeName}`);
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
+    "content",
+    /^noindex,\s*nofollow$/,
+  );
+  await expect(
+    page.getByRole("banner").getByRole("link", { name: storeName, exact: true }),
+  ).toHaveAttribute("href", "/");
+  await page.getByRole("link", { name: "Return home", exact: true }).click();
+  await expect(page).toHaveURL("/");
+  await expect(
+    page.getByRole("banner").getByRole("link", { name: `${storeName} home` }),
+  ).toBeVisible();
 });
 
 test("public transaction pages preserve no-JavaScript recovery without a hydration notice", async ({
@@ -86,4 +103,50 @@ test("public transaction pages preserve no-JavaScript recovery without a hydrati
       await expect(notice).toHaveCount(0);
     }
   }
+});
+
+test("rechecks the pending guest order in place with one read-only request", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === "no-js-desktop");
+  const orderPath = `/orders/${orderAccessToken}`;
+  const orderReads: string[] = [];
+  let checkoutSessions = 0;
+  let confirmPayment!: () => void;
+  const paymentConfirmed = new Promise<void>((resolve) => {
+    confirmPayment = resolve;
+  });
+  await page.route("**/api/**", async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === `/api${orderPath}`) {
+      orderReads.push(request.method());
+      if (orderReads.length === 1) return route.fulfill({ json: { data: { status: "pending" } } });
+      await paymentConfirmed;
+      return route.fulfill({ json: { data: paidOrderAccess() } });
+    }
+    if (path === "/api/checkout/sessions") checkoutSessions += 1;
+    return route.abort();
+  });
+
+  const response = await page.goto(orderPath);
+  expect(response?.status()).toBe(200);
+  const main = page.locator("#storefront-order-main");
+  await expect(main.getByRole("heading", { name: "Payment confirmation is pending" })).toBeVisible();
+  const checkAgain = main.getByRole("button", { name: "Check again" });
+  try {
+    await checkAgain.focus();
+    await page.keyboard.press("Enter");
+    const checking = main.getByRole("button", { name: "Checking…" });
+    await expect(checking).toBeDisabled();
+    await checking.evaluate((button: HTMLButtonElement) => button.click());
+    await expect.poll(() => orderReads.length).toBe(2);
+  } finally {
+    confirmPayment();
+  }
+  const confirmed = main.getByRole("heading", { name: "Payment confirmed" });
+  await expect(confirmed).toBeFocused();
+  await expect(main.getByText("SHOPPP-ABC123")).toBeVisible();
+  await expect(checkAgain).toHaveCount(0);
+  expect(new URL(page.url()).pathname).toBe(orderPath);
+  expect(orderReads).toEqual(["GET", "GET"]);
+  expect(checkoutSessions).toBe(0);
 });

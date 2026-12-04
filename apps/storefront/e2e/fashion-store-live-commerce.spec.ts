@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page, type Route } from "@playwright/test";
 
+import { orderAccessToken, paidOrderAccess, shippingAddress } from "./support/guest-order";
 import { expectFashionStoreProductComposition } from "./support/fashion-store-product-composition";
 
 test.setTimeout(60_000);
@@ -151,15 +152,6 @@ const variantId = "var_01JFSHIRTGREENXL000000001";
 const atlasVariantId = "var_01J00000000000000000000000";
 const texturedVariantId = "var_01JFS8SHOP00000000000001";
 const checkoutAttemptId = "chk_01J00000000000000000000000";
-const orderAccessToken = "order_access_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-const shippingAddress = {
-  city: "Austin",
-  countryCode: "US",
-  line1: "123 Commerce Street",
-  name: "Ada Buyer",
-  postalCode: "78701",
-  region: "TX",
-};
 const liveProductCompositionIdentity = {
   catalogReleaseId: "fashion-store-live-2026-09-16-v2-shopper-release",
   productId: "prod_01JFASHIONLIVE0000000002",
@@ -262,7 +254,7 @@ async function expectLiveCanonicalShell(page: Page, home = false): Promise<void>
     "/policies/privacy",
   );
   await expect(footer.getByRole("link", { name: "Demo community" })).toHaveCount(0);
-  await expect(footer.getByText("Become a member", { exact: true })).toBeVisible();
+  await expect(footer.getByText("Become a member", { exact: true })).toHaveCount(0);
   await expect(footer.getByText("Newsletter sign-up is currently unavailable.")).toBeVisible();
   await expect(footer.locator("form")).toHaveCount(0);
   if (page.viewportSize()!.width <= 575) {
@@ -419,42 +411,6 @@ function liveProduct(productId: string, mediaOrigin?: string) {
       price: { amount: atlas ? 12_900 : textured ? 18_900 : 6_500 + index * 100, currency: "USD" },
       sku: `${atlas ? "ATLAS" : textured ? "TEXTURED" : "SHIRT"}-${index + 1}`,
     })),
-  };
-}
-
-function paidOrderAccess() {
-  return {
-    order: {
-      createdAt: "2026-08-14T00:00:00.000Z",
-      currency: "USD",
-      email: "ada@example.test",
-      fulfillmentStatus: "unfulfilled",
-      lines: [
-        {
-          currency: "USD",
-          discountAmount: 0,
-          lineTotalAmount: 6_500,
-          productName: "Relaxed corduroy shirt",
-          quantity: 1,
-          sku: "SHIRT-XL",
-          taxAmount: 0,
-          unitPriceAmount: 6_500,
-          variantName: "Green / XL",
-        },
-      ],
-      orderStatus: "confirmed",
-      paymentStatus: "paid",
-      publicReference: "SHOPPP-ABC123",
-      shippingAddress,
-      totals: {
-        discountTotal: 0,
-        grandTotal: 6_500,
-        shippingTotal: 0,
-        subtotal: 6_500,
-        taxTotal: 0,
-      },
-    },
-    status: "paid",
   };
 }
 
@@ -1848,6 +1804,36 @@ test("a delivery estimate carries only the buyer's destination into checkout", a
   });
 });
 
+test("the cart labels unselected shipping and an uncommitted quote as estimates", async ({ page }) => {
+  const currentCart = cart();
+  const cartWrites: string[] = [];
+  await installLiveCommerce(page, async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith("/api/cart") && request.method() !== "GET") cartWrites.push(path);
+    if (path === "/api/cart") return route.fulfill({ json: { data: currentCart } });
+    if (path === "/api/cart/shipping/estimate") {
+      return route.fulfill({ json: { data: { shippingMethods: currentCart.shippingMethods } } });
+    }
+    return route.abort();
+  });
+
+  await page.goto("/cart");
+  const total = page.locator(".total-price-table .total-amount");
+  await expect(total.locator("th")).toHaveText("Estimated total");
+  await expect(total.locator("td")).toHaveAttribute("data-title", "Estimated total");
+  await expect(total.locator("h6")).toHaveText("$65.00");
+  await page.getByRole("button", { name: "Calculate shipping" }).click();
+  await page.getByRole("combobox", { name: "Country" }).selectOption("US");
+  await page.getByRole("textbox", { name: "Town/City" }).fill("Austin");
+  await page.getByRole("textbox", { name: "Postal code" }).fill("78701");
+  await page.getByRole("button", { name: "Estimate shipping" }).click();
+  await expect(page.getByText("Tracked delivery — $12.00")).toBeVisible();
+  await expect(total.locator("th")).toHaveText("Estimated total");
+  await expect(total.locator("h6")).toHaveText("$65.00");
+  expect(cartWrites).toEqual(["/api/cart/shipping/estimate"]);
+});
+
 test("the cart shows the latest price and continues directly to checkout", async ({ page }) => {
   const currentCart = cart({
     address: shippingAddress,
@@ -1870,7 +1856,10 @@ test("the cart shows the latest price and continues directly to checkout", async
   await expect(shirt.locator(".product-price")).toHaveText("$72.00");
   await expect(shirt.locator(".product-subtotal")).toHaveText("$144.00");
   await expect(page.getByRole("row").filter({ hasText: "Subtotal" })).toContainText("$144.00");
-  await expect(page.getByRole("row").filter({ hasText: "$156.00" })).toContainText("Total");
+  const total = page.locator(".total-price-table .total-amount");
+  await expect(total.locator("th")).toHaveText("Total");
+  await expect(total.locator("td")).toHaveAttribute("data-title", "Total");
+  await expect(total.locator("h6")).toHaveText("$156.00");
   await expect(page.getByRole("button", { name: "Accept new price" })).toHaveCount(0);
   await page.getByRole("link", { name: "Proceed to checkout" }).click();
   await expect(page).toHaveURL(/\/checkout\/?$/);

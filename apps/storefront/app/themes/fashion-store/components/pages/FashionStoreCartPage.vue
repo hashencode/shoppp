@@ -76,6 +76,14 @@ const displayedLines = computed(() => {
   });
 });
 const cartIsEmpty = computed(() => cartStatus.value === "ready" && !displayedLines.value.length);
+const totalLabel = computed(() => {
+  if (!isLive.value || !displayedLines.value.length) return "Total";
+  const cart = ownerCart?.value;
+  const hasSelectedMethod = cart?.shippingMethods.some(
+    (method) => method.id === cart.selectedShippingMethodId,
+  );
+  return hasSelectedMethod ? "Total" : "Estimated total";
+});
 const displayedTotals = computed(() => {
   const cart = ownerCart?.value;
   if (cartIsEmpty.value) {
@@ -342,11 +350,13 @@ onMounted(loadCart);
               class="col-12 col-xl-8 col-lg-10 text-center position-relative page-title-extra-large"
             >
               <h1 class="alt-font fw-600 text-dark-gray mb-10px">Shopping cart</h1>
-              <p v-if="viewModel.kind === 'cart' && viewModel.helpCopy" class="mb-5px">
+              <p v-if="viewModel.kind === 'cart' && (viewModel.helpCopy || viewModel.policyLink)" class="mb-5px">
                 {{ viewModel.helpCopy }}
                 <a
                   v-if="viewModel.policyLink"
                   :href="viewModel.policyLink.href"
+                  :target="viewModel.policyLink.targetBehavior === 'new-window' ? '_blank' : undefined"
+                  :rel="viewModel.policyLink.targetBehavior === 'new-window' ? 'noopener noreferrer' : undefined"
                   data-fashion-store-route
                   class="ms-5px text-decoration-line-bottom"
                   >{{ viewModel.policyLink.label }}</a
@@ -649,8 +659,8 @@ onMounted(loadCart);
                       </th>
                     </tr>
                     <tr class="total-amount">
-                      <th class="fw-600 text-dark-gray alt-font pb-0">Total</th>
-                      <td class="pb-0" data-title="Total">
+                      <th class="fw-600 text-dark-gray alt-font pb-0">{{ totalLabel }}</th>
+                      <td class="pb-0" :data-title="totalLabel">
                         <h6 class="d-block fw-700 mb-0 text-dark-gray alt-font">
                           {{ displayedTotals.total }}
                         </h6>

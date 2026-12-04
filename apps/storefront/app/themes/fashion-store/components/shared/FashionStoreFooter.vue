@@ -360,25 +360,24 @@ function routeHref(path: string): string | undefined {
         <div
           class="col-lg-3 col-md-6 col-sm-7 ps-20px sm-ps-15px md-mb-50px xs-mb-0 order-sm-1 order-lg-5"
         >
-          <span class="fw-500 d-block text-white mb-5px fs-17">Become a member</span>
           <div v-if="liveMode" class="mb-15px">Newsletter sign-up is currently unavailable.</div>
-          <div v-else class="mb-15px">Join now and get 20% extra discount!</div>
-          <div
-            v-if="!liveMode"
-            class="d-inline-block w-100 newsletter-style-04 position-relative mb-15px"
-          >
-            <form action="#" method="post" class="position-relative w-100" @submit.prevent>
-              <input
-                class="input-small bg-nero-grey border-radius-4px fs-14 border-color-transparent w-100 form-control pe-50px ps-20px lg-ps-15px required"
-                type="email"
-                name="email"
-                placeholder="Enter your email"
-              />
-              <button class="btn pe-20px submit" aria-label="submit">
-                <FashionStoreIcon name="mail" class="icon icon-small text-white" />
-              </button>
-            </form>
-          </div>
+          <template v-else>
+            <span class="fw-500 d-block text-white mb-5px fs-17">Become a member</span>
+            <div class="mb-15px">Join now and get 20% extra discount!</div>
+            <div class="d-inline-block w-100 newsletter-style-04 position-relative mb-15px">
+              <form action="#" method="post" class="position-relative w-100" @submit.prevent>
+                <input
+                  class="input-small bg-nero-grey border-radius-4px fs-14 border-color-transparent w-100 form-control pe-50px ps-20px lg-ps-15px required"
+                  type="email"
+                  name="email"
+                  placeholder="Enter your email"
+                />
+                <button class="btn pe-20px submit" aria-label="submit">
+                  <FashionStoreIcon name="mail" class="icon icon-small text-white" />
+                </button>
+              </form>
+            </div>
+          </template>
           <div v-if="!liveMode" class="footer-card">
             <img
               v-for="index in 4"

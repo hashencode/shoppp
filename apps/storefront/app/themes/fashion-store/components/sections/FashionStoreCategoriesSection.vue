@@ -34,10 +34,14 @@ function sourceAsset(sourcePath: string): string {
         <div
           v-for="(category, index) in editorial.categories" :data-editor-instance="editorBlockId('fashion-store.category', index)"
           :key="visibleBlockId(properties.instance, 'fashion-store.category', index) ?? category.name"
-          class="col categories-style-02"
-          :class="{ 'lg-mb-30px': index < 2, 'sm-mb-30px': index === 2 }"
+          class="col"
+          :class="{
+            'categories-style-02': category.href,
+            'lg-mb-30px': index < 2,
+            'sm-mb-30px': index === 2,
+          }"
         >
-          <div class="categories-box">
+          <div class="categories-box position-relative">
             <a
               v-if="category.href"
               :href="category.href"
@@ -56,9 +60,8 @@ function sourceAsset(sourcePath: string): string {
             >
               {{ category.itemCount }}
             </div>
-            <div class="absolute-bottom-center bottom-40px md-bottom-25px">
+            <div v-if="category.href" class="absolute-bottom-center bottom-40px md-bottom-25px">
               <a
-                v-if="category.href"
                 :href="category.href"
                 :data-resource-id="category.resourceId"
                 data-fashion-store-route
@@ -70,12 +73,10 @@ function sourceAsset(sourcePath: string): string {
                   }}</span>
                 </span>
               </a>
-              <span
-                v-else
-                class="btn btn-white btn-switch-text btn-round-edge btn-box-shadow fs-18 text-uppercase-inherit p-5 min-w-150px"
-                >{{ category.name }}</span
-              >
             </div>
+            <span v-else class="d-block mt-10px text-center alt-font fw-500 fs-18 text-dark-gray">{{
+              category.name
+            }}</span>
           </div>
         </div>
       </div>
