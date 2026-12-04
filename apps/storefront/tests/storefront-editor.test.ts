@@ -33,7 +33,7 @@ describe("transient visual editor composition", () => {
     const setTarget = (kind: "product" | "collection", id: string) => {
       slide.settings.destination = { label: "Shop", target: { kind: "internal", reference: { kind, id } }, targetBehavior: "same-window" };
     };
-    const check = (expected: { href: string; price: string }) => {
+    const check = (expected: { href: string; price: string; buttonLabel?: string }) => {
       const edited = composeStoreEditorPreview({ adapter: fashionStoreCompositionAdapter, document, editorLocale: "en", path: "/", release, template: home });
       for (const result of [edited, compose(document, release)]) {
         const presentation = homeBlockDestinations(result.viewModels[hero.id]!);
@@ -42,7 +42,13 @@ describe("transient visual editor composition", () => {
     };
     slide.settings.price = "";
     check({ href: "", price: "" });
+    slide.settings.price = "$199.00";
+    slide.settings["button-label"] = "View this collection";
+    check({ href: "/shop", price: "$199.00", buttonLabel: "Shop all products" });
+    slide.settings.price = "";
     setTarget("collection", collection.id);
+    check({ href: `/collections/${collection.slug}`, price: "$65.00", buttonLabel: "View this collection" });
+    delete slide.settings["button-label"];
     check({ href: `/collections/${collection.slug}`, price: "$65.00" });
     setTarget("product", product.id);
     product.variants.forEach((variant) => {
@@ -66,6 +72,8 @@ describe("transient visual editor composition", () => {
     slide.settings.price = "";
     setTarget("product", "missing-product");
     check({ href: "", price: "" });
+    slide.settings.price = "$72.00";
+    check({ href: "", price: "$72.00" });
   });
   test("upgrades saved campaign destinations while preserving manual prices and source overrides", () => {
     const slide = structuredClone(editorDocument.templates[0]!.sections[0]!.blocks[0]!);

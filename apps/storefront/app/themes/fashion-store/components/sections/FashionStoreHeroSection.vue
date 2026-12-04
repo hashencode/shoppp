@@ -49,7 +49,6 @@ const slides = computed(() =>
         patternDesktop: asset("pattern-desktop"),
         patternMobile: asset("pattern-mobile"),
         product: resolveHomeAsset(properties.resolveAsset, product),
-        buttonLabel: typeof block.settings["button-label"] === "string" ? block.settings["button-label"] : undefined,
         thumb: asset("thumbnail"),
         title,
       };

@@ -63,7 +63,16 @@ export function campaignPresentation(
     ({ id, kind }) => reference.kind === kind && reference.id === id,
   );
   const manualPrice = typeof block.settings.price === "string" ? block.settings.price.trim() : "";
+  if (destinations && !block.settings.destination && manualPrice) {
+    return {
+      buttonLabel: "Shop all products",
+      href: fashionStoreRoutePaths["shop-left"],
+      price: manualPrice,
+    };
+  }
+  const buttonLabel = block.settings["button-label"];
   return {
+    buttonLabel: typeof buttonLabel === "string" ? buttonLabel : undefined,
     href: destinations ? destination?.href ?? "" : fashionStoreRoutePaths.collection,
     price: manualPrice || destination?.startingPrice || "",
   };
