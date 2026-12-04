@@ -890,7 +890,7 @@ test("internal navigation and product actions stay Nuxt-owned", async ({ page },
   const card = page.locator("section:nth-of-type(4) .shop-image").first();
   await card.hover({ force: true });
   const cartCount = page.locator(".header-cart .cart-count");
-  await expect(cartCount).toHaveText("0");
+  await expect(cartCount).toHaveCount(0);
 
   const wishlist = card.getByRole("button", { name: "Add to wishlist" });
   await wishlist.focus();
@@ -1032,7 +1032,7 @@ test("header search works and the preview cart starts empty", async ({ page }, t
   await cart.hover();
   await expect(cart).toHaveClass(/open/);
   await expect(cart.locator(".cart-item-list")).toBeVisible();
-  await expect(cart.locator(".cart-count")).toHaveText("0");
+  await expect(cart.locator(".cart-count")).toHaveCount(0);
   await expect(cart.locator(".cart-item-list")).toContainText("Your cart is empty.");
   await expect(cart.getByRole("button", { name: /(?:Increase|Decrease) .* quantity/ })).toHaveCount(
     0,

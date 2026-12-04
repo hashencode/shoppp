@@ -1176,9 +1176,13 @@ test("product lightbox load failure leaves the gallery usable and retryable", as
   await gallery.focus();
   await page.keyboard.press("Enter");
   await expect.poll(() => blocked).toBe(true);
-  await expect(page.getByRole("dialog", { name: "Product image preview" })).toBeHidden();
+  const dialog = page.getByRole("dialog", { name: "Product image preview" });
+  await expect(dialog).toBeHidden();
   await expect(page.locator("body")).not.toHaveClass(/modal-open/);
-  const retry = page.getByRole("button", { name: "Reload and retry" });
+  const retry = page
+    .locator(".fashion-product-gallery")
+    .getByRole("alert")
+    .getByRole("button", { name: "Reload and retry" });
   await expect(retry).toBeFocused();
   const before = await gallery.getAttribute("data-gallery-index");
   await gallery.focus();
@@ -1192,9 +1196,13 @@ test("product lightbox load failure leaves the gallery usable and retryable", as
   await page.evaluate(async () => document.fonts.ready);
   await gallery.focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("dialog", { name: "Product image preview" })).toBeVisible();
+  await expect(dialog).toBeVisible();
+  await expect.poll(() => dialog.evaluate((element) => {
+    return element.contains(document.elementFromPoint(window.innerWidth / 2, 16));
+  })).toBe(true);
   await page.keyboard.press("Escape");
   await expect(page.locator("body")).not.toHaveClass(/modal-open/);
+  await expect(gallery).toBeFocused();
 });
 
 function productThumbnail(page: Page, index: number) {
@@ -1286,7 +1294,7 @@ test("Product release-backed preview updates the shared cart without reaching Co
   });
   await prepareProduct(page);
   const headerCartCount = page.locator(".header-cart .cart-count");
-  await expect(headerCartCount).toHaveText("0");
+  await expect(headerCartCount).toHaveCount(0);
   await page.getByRole("button", { name: "Increase quantity" }).click();
   await expect(page.getByRole("button", { name: "Add to wishlist" })).toBeDisabled();
   const addToCart = page.locator(".product-info .btn-cart");

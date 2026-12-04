@@ -121,12 +121,12 @@ defineExpose({ open });
 </script>
 
 <template>
-  <div v-if="loadFailed" class="fashion-product-lightbox-error" role="alert">
+  <div v-if="loadFailed" class="fashion-retry-notice fashion-product-lightbox-error" role="alert">
     <span>Product image preview could not load.</span>
     <button
       ref="retryButton"
       type="button"
-      class="btn btn-small btn-transparent-light-gray btn-round-edge text-transform-none"
+      class="fashion-retry-button"
       @click="reloadForRetry"
     >Reload and retry</button>
   </div>
@@ -185,19 +185,7 @@ defineExpose({ open });
 }
 
 .fashion-product-lightbox-error {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  margin-block: 1rem;
-  padding: 0.75rem 1rem;
-  border: 1px solid currentcolor;
-}
-
-.fashion-product-lightbox-error button:focus-visible {
-  outline: 2px solid #232323;
-  outline-offset: 2px;
+  margin-top: 1rem;
 }
 
 .fashion-product-lightbox .modal-content {

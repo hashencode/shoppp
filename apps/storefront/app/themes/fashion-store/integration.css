@@ -24,6 +24,34 @@
   font: inherit;
 }
 
+.fashion-retry-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.fashion-retry-button {
+  appearance: none;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #1756a9;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.fashion-retry-button:hover {
+  color: #103d79;
+}
+
+.fashion-retry-button:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
+}
+
 [data-fashion-store-product] .product-info h1 {
   font-size: 38px;
   line-height: 43.2px;

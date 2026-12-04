@@ -132,7 +132,7 @@ test("wishlist-first-product-actions interaction: cart and wishlist state update
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await prepare(page, "/wishlist");
   const headerCartCount = page.locator(".header-cart .cart-count");
-  await expect(headerCartCount).toHaveText("0");
+  await expect(headerCartCount).toHaveCount(0);
   const firstCard = page.locator(".fashion-wishlist-grid > .grid-item").first();
   await firstCard.hover();
   await firstCard.getByRole("button", { name: "Add to cart" }).click();

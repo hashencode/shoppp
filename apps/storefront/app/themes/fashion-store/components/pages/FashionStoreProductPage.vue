@@ -476,6 +476,19 @@ watch(
                 role="img"
                 :aria-label="presentation.name"
               />
+              <FashionStoreProductLightbox
+                v-if="displayedGallery[galleryIndex]"
+                ref="lightbox"
+                :src="gallerySource(galleryIndex)"
+                :alt="displayedGallery[galleryIndex]!.alt ?? presentation.name"
+                :current="galleryIndex + 1"
+                :total="displayedGallery.length"
+                @previous="showGallery(galleryIndex - 1)"
+                @next="showGallery(galleryIndex + 1)"
+                @opened="galleryPaused = true"
+                @closed="handleGalleryClosed"
+                @unavailable="galleryPaused = false"
+              />
             </div>
 
             <div class="col-12 col-lg-5 product-info">
@@ -492,10 +505,10 @@ watch(
                 <p>Shopping actions require JavaScript.</p>
                 <a href="/">Return to the storefront</a>
               </div>
-              <h1 :class="storeProduct ? 'fashion-product-heading alt-font text-dark-gray fw-500' : 'visually-hidden'">{{ presentation.name }}</h1>
               <span v-if="presentation.brand" class="fw-500 text-dark-gray d-block">{{
                 presentation.brand
               }}</span>
+              <h1 :class="storeProduct ? 'fashion-product-heading alt-font text-dark-gray fw-500' : 'visually-hidden'">{{ presentation.name }}</h1>
               <h4 v-if="!storeProduct" class="alt-font text-dark-gray fw-500 mb-5px" role="heading" aria-level="2">
                 {{ presentation.name }}
               </h4>
@@ -1376,19 +1389,6 @@ watch(
         </div>
       </section>
 
-      <FashionStoreProductLightbox
-        v-if="displayedGallery[galleryIndex]"
-        ref="lightbox"
-        :src="gallerySource(galleryIndex)"
-        :alt="displayedGallery[galleryIndex]!.alt ?? presentation.name"
-        :current="galleryIndex + 1"
-        :total="displayedGallery.length"
-        @previous="showGallery(galleryIndex - 1)"
-        @next="showGallery(galleryIndex + 1)"
-        @opened="galleryPaused = true"
-        @closed="handleGalleryClosed"
-        @unavailable="galleryPaused = false"
-      />
     </main>
   </FashionStoreShell>
 </template>

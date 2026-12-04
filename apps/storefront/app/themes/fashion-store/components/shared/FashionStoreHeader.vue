@@ -385,7 +385,7 @@ defineExpose({ closeTransient });
                     :aria-expanded="expandedMenuId === item.id"
                     @click="handleDropdownToggle(item.id)"
                   >
-                    <FashionStoreIcon name="chevron-down" />
+                    <FashionStoreIcon name="chevron-down" :stroke-width="1.5" />
                   </button>
                   <ul
                     :id="`navigation-menu-${item.id}`"
@@ -526,10 +526,9 @@ defineExpose({ closeTransient });
   height: 32px;
   padding: 0;
   border: 0;
-  border-radius: 4px;
   background: transparent;
   color: var(--dark-gray);
-  font-size: 16px;
+  font-size: 14px;
   line-height: 1;
   cursor: pointer;
 }
@@ -538,13 +537,6 @@ defineExpose({ closeTransient });
 }
 .fashion-store-menu-toggle[aria-expanded="true"] > .fashion-store-icon {
   transform: rotate(180deg);
-}
-.fashion-store-header-canonical .navbar .navbar-nav .fashion-store-menu-toggle:hover,
-.fashion-store-header-canonical
-  .navbar
-  .navbar-nav
-  .fashion-store-menu-toggle[aria-expanded="true"] {
-  background: #f1f0ed;
 }
 .fashion-store-header-canonical [data-released-header-navigation] .nav-link {
   min-width: 0;
@@ -563,29 +555,27 @@ defineExpose({ closeTransient });
 .fashion-store-header-canonical .navbar .navbar-nav .dropdown .fashion-store-submenu {
   display: none;
   min-width: 0;
-  padding: 6px;
+  padding: 14px 21px;
   margin: 0;
-  border: 1px solid #e4e1dc;
-  border-radius: 8px;
+  border: 0;
+  border-radius: 0;
   background: #fff;
-  box-shadow: 0 10px 28px rgb(35 35 35 / 10%);
+  box-shadow: 0 8px 24px rgb(35 35 35 / 8%);
   animation: none;
 }
 .fashion-store-header-canonical .navbar .navbar-nav .dropdown .fashion-store-submenu.show {
-  display: grid;
-  gap: 2px;
+  display: block;
 }
 .fashion-store-header-canonical .navbar .navbar-nav .fashion-store-submenu > li {
   padding: 0;
 }
 .fashion-store-header-canonical .navbar .navbar-nav .fashion-store-submenu > li > a {
   display: block;
-  padding: 11px 12px;
-  border-radius: 4px;
-  color: var(--dark-gray);
-  font-size: 15px;
-  font-weight: 500;
-  line-height: 1.45;
+  padding: 5px 0;
+  color: #626262;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 24px;
   overflow-wrap: anywhere;
 }
 .fashion-store-header-canonical
@@ -593,8 +583,15 @@ defineExpose({ closeTransient });
   .navbar-nav
   .fashion-store-submenu
   > li
-  > a:is(:hover, :focus-visible) {
-  background: #f1f0ed;
+  > a:is(:hover, :focus-visible, [aria-current="page"]) {
+  color: var(--dark-gray);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.fashion-store-header-canonical .navbar .navbar-nav .fashion-store-submenu > li > a:focus-visible {
+  outline: none;
+  text-decoration-style: dotted;
+  text-decoration-thickness: 2px;
 }
 .fashion-store-header-canonical
   .navbar
@@ -602,14 +599,11 @@ defineExpose({ closeTransient });
   .fashion-store-submenu
   > li
   > a[aria-current="page"] {
-  background: #eae8e2;
-  box-shadow: inset 2px 0 var(--dark-gray);
-  font-weight: 700;
+  font-weight: 600;
 }
-.fashion-store-header-canonical
-  :is(.navbar-toggler, .fashion-store-menu-toggle, .fashion-store-submenu a):focus-visible {
+.fashion-store-header-canonical :is(.navbar-toggler, .fashion-store-menu-toggle):focus-visible {
   outline: 2px solid var(--dark-gray);
-  outline-offset: -2px;
+  outline-offset: 2px;
 }
 @media (min-width: 992px) {
   .fashion-store-header-canonical [data-released-header-navigation] .dropdown {
@@ -619,7 +613,7 @@ defineExpose({ closeTransient });
   }
   .fashion-store-header-canonical .navbar .navbar-nav .dropdown .fashion-store-submenu {
     inset-inline-start: 0;
-    width: clamp(224px, 24vw, 288px);
+    width: clamp(224px, 24vw, 245px);
   }
   .fashion-store-header-canonical
     .navbar
@@ -701,17 +695,10 @@ defineExpose({ closeTransient });
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    border-bottom: 1px solid #efeeeb;
-  }
-  .fashion-store-header-canonical
-    .navbar
-    .navbar-nav[data-released-header-navigation]
-    > .nav-item:last-child {
-    border-bottom: 0;
   }
   .fashion-store-header-canonical [data-released-header-navigation] .nav-link {
     display: block;
-    padding: 15px 12px !important;
+    padding: 12px !important;
     font-size: 16px;
     line-height: 1.35;
   }
@@ -724,11 +711,9 @@ defineExpose({ closeTransient });
     position: static;
     grid-column: 1 / -1;
     width: auto;
-    margin: 0 0 10px 12px;
-    padding: 4px 6px 4px 8px;
-    border: 0;
-    border-inline-start: 2px solid #dedbd4;
-    background: #f8f7f5;
+    margin: 0;
+    padding: 0 12px 9px 29px;
+    background: transparent;
     box-shadow: none;
   }
 }

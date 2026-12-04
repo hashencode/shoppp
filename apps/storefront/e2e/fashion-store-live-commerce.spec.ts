@@ -661,7 +661,9 @@ test("a mobile collection filters a single sellable variant and recovers when in
   await expect(cards).toHaveCount(5);
   const retry = page.getByRole("button", { name: "Try again" });
   const clearFilters = page.getByRole("button", { name: "Clear filters" });
-  await expect(retry).toHaveCSS("border-top-style", "solid");
+  await expect(retry).toHaveCSS("border-top-width", "0px");
+  await expect(retry).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(retry).toHaveCSS("text-decoration-line", "underline");
   await clearFilters.focus();
   await page.keyboard.press("Tab");
   await expect(retry).toBeFocused();
@@ -718,6 +720,11 @@ test("live Collection landing, collection detail, and Shop share the accepted ca
   await expect(shop.getByRole("heading", { level: 1 })).toHaveText("Shop");
   await expect(shop.locator("[data-fashion-store-product-card]")).toHaveCount(5);
   await expect(shop.locator(".shop-sidebar, .pagination")).toHaveCount(0);
+  const gridUsesFullRow = await shop.locator(".shop-wrapper").evaluate((grid) => {
+    const column = grid.parentElement!;
+    return Math.abs(column.clientWidth - column.parentElement!.clientWidth) <= 1;
+  });
+  expect(gridUsesFullRow).toBe(true);
 
   await page.goBack();
   await expect(page).toHaveURL(/\/collections\/travel-essentials$/);
@@ -1917,7 +1924,7 @@ test("live MiniCart stays mounted and reflects cart-page mutations in both direc
   await expect(cartPage.getByRole("columnheader", { name: "Product" })).toBeVisible();
   await expect(cartPage.getByRole("row").filter({ hasText: "Subtotal" })).toContainText("$0.00");
   await expect(cartPage.getByRole("row").filter({ hasText: "Total" }).last()).toContainText("$0.00");
-  await expect(headerCart.locator(".cart-count")).toHaveText("0");
+  await expect(headerCart.locator(".cart-count")).toHaveCount(0);
   await expect(headerCart.locator(".cart-item-list")).toContainText("Your cart is empty.");
 });
 

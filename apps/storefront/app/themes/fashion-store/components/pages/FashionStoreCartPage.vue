@@ -488,7 +488,10 @@ onMounted(async () => {
                     </button>
                   </div>
                 </div>
-                <div class="col-xl-6 col-xxl-5 col-md-6 text-center text-md-end sm-mt-15px">
+                <div
+                  class="text-center sm-mt-15px"
+                  :class="cartIsEmpty ? 'col-12' : 'col-xl-6 col-xxl-5 col-md-6 text-md-end'"
+                >
                   <template v-if="cartIsEmpty">
                     <p class="text-dark-gray mb-15px">Your shopping cart is empty.</p>
                     <a

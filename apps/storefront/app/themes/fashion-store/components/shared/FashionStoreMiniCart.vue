@@ -122,6 +122,7 @@ defineExpose({ closeCart });
         @pointerdown="prepareCartToggle"
       >
         <FashionStoreIcon name="shopping-bag" /><span
+          v-if="cartCount > 0"
           class="cart-count alt-font text-white bg-dark-gray"
           >{{ cartCount }}</span
         >
@@ -245,34 +246,37 @@ defineExpose({ closeCart });
 }
 
 .header-cart > .fashion-store-source-action {
-  position: relative;
-  padding-left: 14px;
+  display: inline-grid;
+  grid-template-columns: 1em minmax(22px, auto);
+  align-items: center;
+  min-height: 32px;
+  padding-inline-start: 14px;
   color: var(--dark-gray);
   font-size: 17px;
+  vertical-align: middle;
+}
+
+.header-cart > .fashion-store-source-action > .cart-count {
+  position: static;
+  display: grid;
+  place-items: center;
+  justify-self: start;
+  width: auto;
+  min-width: 14px;
+  height: 14px;
+  margin-inline-start: -4px;
+  padding-inline: 3px;
+  border-radius: 20px;
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  transform: translateY(-8px);
 }
 
 @media (max-width: 991px) {
   .header-cart > .fashion-store-source-action {
-    display: inline-flex;
-    align-items: center;
-    gap: 1px;
     min-height: 44px;
-    padding-inline: 10px 0;
-    vertical-align: middle;
-  }
-
-  .header-cart > .fashion-store-source-action > .cart-count {
-    position: static;
-    display: grid;
-    place-items: center;
-    width: auto;
-    min-width: 17px;
-    height: 17px;
-    padding-inline: 4px;
-    border-radius: 20px;
-    font-variant-numeric: tabular-nums;
-    line-height: 1;
-    transform: translateY(-7px);
+    padding-inline-start: 10px;
   }
 }
 

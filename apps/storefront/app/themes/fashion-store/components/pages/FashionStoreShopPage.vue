@@ -87,22 +87,22 @@ const actionCount = ref(0);
 const arrivalIndex = ref(0);
 const arrivalCarousel = ref<{ next(): void; previous(): void }>();
 
-const rowClass = computed(() =>
-  properties.presentation.layout === "left" ? "row flex-row-reverse" : "row",
-);
-const gridColumnClass = computed(() =>
-  properties.presentation.layout === "none"
-    ? "col-12 md-mb-60px"
-    : properties.presentation.layout === "left"
-      ? "col-xxl-10 col-lg-9 ps-5 md-ps-15px md-mb-60px"
-      : "col-xxl-10 col-lg-9 pe-5 md-pe-15px md-mb-60px",
-);
 const hasSidebar = computed(
   () =>
     properties.presentation.layout !== "none" &&
     (filterGroups.some((group) => properties.presentation.filters[group]?.length) ||
       properties.presentation.filters.tag?.length ||
       properties.presentation.arrivals.length > 0),
+);
+const rowClass = computed(() =>
+  hasSidebar.value && properties.presentation.layout === "left" ? "row flex-row-reverse" : "row",
+);
+const gridColumnClass = computed(() =>
+  !hasSidebar.value
+    ? "col-12 md-mb-60px"
+    : properties.presentation.layout === "left"
+      ? "col-xxl-10 col-lg-9 ps-5 md-ps-15px md-mb-60px"
+      : "col-xxl-10 col-lg-9 pe-5 md-pe-15px md-mb-60px",
 );
 const arrivalGroups = computed(() => properties.presentation.arrivals);
 
@@ -186,11 +186,11 @@ function recordProductIntent(kind: "cart" | "quickView" | "wishlist"): void {
             <button v-if="hasLiveSelection" type="button" class="catalog-clear text-decoration-underline" @click="clearSelection">Clear filters</button>
           </div>
           <p v-if="availabilityStatus === 'loading'" role="status">Checking availability…</p>
-          <p v-if="availabilityStatus === 'failed'" class="catalog-availability-error" role="status">
+          <p v-if="availabilityStatus === 'failed'" class="fashion-retry-notice" role="status">
             <span>Couldn’t check availability. Showing the full collection.</span>
             <button
               type="button"
-              class="catalog-retry btn btn-small btn-transparent-light-gray btn-round-edge text-transform-none"
+              class="fashion-retry-button"
               @click="retryAvailability"
             >Try again</button>
           </p>
@@ -406,14 +406,7 @@ function recordProductIntent(kind: "cart" | "quickView" | "wishlist"): void {
   color: inherit;
   padding: 6px 0;
 }
-.catalog-availability-error {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
-}
-.catalog-controls :is(select, button):focus-visible,
-.catalog-retry:focus-visible {
+.catalog-controls :is(select, button):focus-visible {
   outline: 2px solid #232323;
   outline-offset: 2px;
 }
