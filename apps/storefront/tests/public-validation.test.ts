@@ -124,7 +124,7 @@ async function listedTests(name: string, environment: NodeJS.ProcessEnv) {
   const child = Bun.spawn(
     [
       process.execPath,
-      resolve(root, "../../node_modules/@playwright/test/cli.js"),
+      resolve(root, "node_modules/@playwright/test/cli.js"),
       "test",
       "--list",
       "--config",

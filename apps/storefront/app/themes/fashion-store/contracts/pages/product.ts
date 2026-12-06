@@ -189,7 +189,7 @@ export const fashionStoreProductRegionLedger = [
   },
   {
     adaptation:
-      "Color values render only an operator-reviewed fixture swatch or a released Catalog swatch; swatchless definitions use a text-option control. Swatches are square and text options have equal heights and widths based on their labels. A group with one released value uses the same control with that value selected.",
+      "Color values render only an operator-reviewed fixture swatch or a released Catalog swatch; swatchless definitions use a text-option control. Each group stacks its label and selected value above aligned option rows: square swatches framed on selection, and equal-height rectangular text chips with a crisp dark border and light tint when selected.",
     allowedTreatments: ["populated"],
     dataOwner: "Catalog identity, price, description, SKU, options, and variants",
     geometryAnchors: [
@@ -199,7 +199,7 @@ export const fashionStoreProductRegionLedger = [
     id: "product-summary-and-options",
     implementationEvidence: [
       'class="d-block d-sm-flex align-items-center mb-15px fashion-product-rating-line"',
-      'class="d-flex align-items-center"',
+      'class="fashion-product-option-group"',
       "'mb-35px' : 'mb-20px'",
     ],
     implementationSelector: ".product-info",

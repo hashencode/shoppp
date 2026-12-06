@@ -154,12 +154,6 @@
   }
 }
 
-[data-fashion-store-product] .shop-color input:focus-visible + label,
-[data-fashion-store-product] .shop-size input:focus-visible + label {
-  outline: 2px solid #232323;
-  outline-offset: 3px;
-}
-
 .fashion-store-home .swiper[data-motion-paused~="offscreen"] {
   content-visibility: auto;
 }
@@ -958,6 +952,22 @@ body[data-fashion-store-shell="true"] {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
+.fashion-store-home [data-home-section="featured-products"] .shop-wrapper.grid-4col {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.fashion-store-home [data-home-section="featured-products"] .shop-wrapper.grid-3col {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.fashion-store-home [data-home-section="featured-products"] .shop-wrapper.grid-2col {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.fashion-store-home [data-home-section="featured-products"] .shop-wrapper.grid-1col {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 /* Keep the source marquee moving even when the optional vendor runtime is not
    available (for example, during Vite development). Two identical runs make
    the -50% reset visually seamless. */
@@ -1003,6 +1013,18 @@ body[data-fashion-store-shell="true"] {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
+  .fashion-store-home [data-home-section="featured-products"] .shop-wrapper.grid-4col {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .fashion-store-home [data-home-section="featured-products"] .shop-wrapper.grid-2col {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .fashion-store-home [data-home-section="featured-products"] .shop-wrapper.grid-1col {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .fashion-store-home [data-home-section="magazine"] .blog-wrapper {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
@@ -1042,6 +1064,15 @@ body[data-fashion-store-shell="true"] {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
+  .fashion-store-home [data-home-section="featured-products"] .shop-wrapper.grid-4col,
+  .fashion-store-home [data-home-section="featured-products"] .shop-wrapper.grid-2col {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .fashion-store-home [data-home-section="featured-products"] .shop-wrapper.grid-1col {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .fashion-store-home [data-home-section="best-sellers"] .grid-item {
     flex-basis: 33.33%;
     width: 33.33% !important;
@@ -1068,6 +1099,10 @@ body[data-fashion-store-shell="true"] {
   .fashion-store-home [data-home-section="best-sellers"] .shop-wrapper,
   .fashion-store-home [data-home-section="featured-products"] .shop-wrapper {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .fashion-store-home [data-home-section="featured-products"] .shop-wrapper.grid-1col {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .fashion-store-home [data-home-section="best-sellers"] .grid-item {

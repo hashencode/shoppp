@@ -94,7 +94,9 @@ export type FashionStoreContentRouteKey = keyof FashionStoreContentData;
 
 export interface FashionStoreContentStatePresentation {
   action?: { label: string; target?: string };
+  articles?: readonly { href: string; summary?: string; title: string }[];
   heading: string;
+  helpfulLinks?: readonly { label: string; target?: string }[];
   media?: Extract<PresentationViewModel, { kind: "state" }>["media"];
   message: string;
   products: readonly PresentationProductCard[];
@@ -170,7 +172,9 @@ export function resolveFashionStoreContentPresentation<K extends FashionStoreCon
   return {
     state: {
       action: viewModel.action,
+      ...(viewModel.articles?.length ? { articles: viewModel.articles } : {}),
       heading: viewModel.heading,
+      ...(viewModel.helpfulLinks?.length ? { helpfulLinks: viewModel.helpfulLinks } : {}),
       media: viewModel.media,
       message: viewModel.message,
       products: [],

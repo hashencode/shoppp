@@ -69,8 +69,27 @@ defineProps<{
   margin-bottom: 3rem;
 }
 .released-content__header h1 {
-  font-size: clamp(2.5rem, 6vw, 5rem);
-  line-height: 1;
+  margin: 0;
+  color: var(--dark-gray, #232323);
+  font-size: clamp(2rem, 5.5vw, 3.75rem);
+  font-weight: 600;
+  line-height: 1.08;
+}
+.released-content__body h2,
+.released-content__body :deep(.released-content__markdown h2) {
+  margin: 1.25rem 0 0;
+  color: var(--dark-gray, #232323);
+  font-size: clamp(1.375rem, 3vw, 2rem);
+  font-weight: 600;
+  line-height: 1.25;
+}
+.released-content__body h3,
+.released-content__body :deep(.released-content__markdown h3) {
+  margin: 0.75rem 0 0;
+  color: var(--dark-gray, #232323);
+  font-size: clamp(1.125rem, 2.2vw, 1.45rem);
+  font-weight: 600;
+  line-height: 1.3;
 }
 .released-content__eyebrow {
   letter-spacing: 0.14em;

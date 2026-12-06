@@ -127,9 +127,19 @@ function toggleDraftFilter(group: "color" | "size", label: string): void {
   else draftFilters[group] = label;
 }
 
+function colorSwatch(label: string): string | undefined {
+  return properties.presentation.availableOptions?.colorSwatches?.[label];
+}
+
 function removeFilter(group: "color" | "size", event: MouseEvent): void {
   if (document.activeElement === event.currentTarget) filterToggle.value?.focus();
   delete activeFilters[group];
+}
+
+function clearActiveFilters(event: MouseEvent): void {
+  if (document.activeElement === event.currentTarget) filterToggle.value?.focus();
+  delete activeFilters.color;
+  delete activeFilters.size;
 }
 
 function retryAvailability(event: MouseEvent): void {
@@ -227,19 +237,51 @@ function recordProductIntent(kind: "cart" | "quickView" | "wishlist"): void {
             v-if="hydrated && commerce?.availableVariants && presentation.availableOptions && presentation.items.length"
             class="catalog-controls"
           >
-            <div class="catalog-toolbar">
+            <div
+              class="catalog-toolbar"
+              :class="{ 'catalog-toolbar--sortable-only': !hasFilterOptions }"
+            >
               <button
                 v-if="hasFilterOptions"
                 ref="filterToggle"
                 type="button"
                 class="catalog-filter-toggle"
+                :class="{ 'is-active': selectedFilters.length > 0 }"
                 :aria-controls="filterFieldsId"
+                :aria-label="selectedFilters.length ? `Filters (${selectedFilters.length})` : 'Filters'"
                 aria-haspopup="dialog"
                 @click="openFilters"
               >
-                {{ selectedFilters.length ? `Filters (${selectedFilters.length})` : "Filters" }}
-                <FashionStoreIcon name="plus" />
+                <FashionStoreIcon name="sliders-horizontal" />
+                <span>Filters</span>
+                <span v-if="selectedFilters.length" class="catalog-filter-badge" aria-hidden="true">{{
+                  selectedFilters.length
+                }}</span>
               </button>
+              <div v-if="selectedFilters.length" class="catalog-active-filters">
+                <button
+                  v-for="{ group, label } in selectedFilters"
+                  :key="group"
+                  type="button"
+                  class="catalog-active-chip"
+                  :aria-label="`Remove ${liveFilterLabels[group].toLowerCase()} filter: ${label}`"
+                  @click="removeFilter(group, $event)"
+                >
+                  <span
+                    v-if="group === 'color' && colorSwatch(label)"
+                    class="catalog-swatch-dot"
+                    :style="{ backgroundColor: colorSwatch(label) }"
+                    aria-hidden="true"
+                  ></span>
+                  <span>{{ label }}</span>
+                  <FashionStoreIcon name="x" />
+                </button>
+                <button
+                  type="button"
+                  class="catalog-active-clear"
+                  @click="clearActiveFilters"
+                >Clear</button>
+              </div>
               <span class="catalog-result-count">
                 {{ visibleProducts.length }} {{ visibleProducts.length === 1 ? "product" : "products" }}
               </span>
@@ -277,8 +319,13 @@ function recordProductIntent(kind: "cart" | "quickView" | "wishlist"): void {
                           :aria-pressed="draftFilters[group] === option"
                           @click="toggleDraftFilter(group, option)"
                         >
-                          {{ option }}
-                          <FashionStoreIcon v-if="group === 'color' && draftFilters.color === option" name="check" />
+                          <span
+                            v-if="group === 'color' && colorSwatch(option)"
+                            class="catalog-swatch-dot"
+                            :style="{ backgroundColor: colorSwatch(option) }"
+                            aria-hidden="true"
+                          ></span>
+                          <span>{{ option }}</span>
                         </button>
                       </div>
                     </fieldset>
@@ -290,7 +337,12 @@ function recordProductIntent(kind: "cart" | "quickView" | "wishlist"): void {
                     <button type="button" class="fashion-retry-button" @click="retryAvailability">Try again</button>
                   </p>
                   <div class="catalog-filter-actions">
-                    <button type="button" class="catalog-clear text-decoration-underline" @click="clearDraftFilters">Clear filters</button>
+                    <button
+                      type="button"
+                      class="catalog-clear"
+                      :disabled="!draftHasSelection"
+                      @click="clearDraftFilters"
+                    >Clear filters</button>
                     <button type="button" class="catalog-filter-apply" :disabled="draftProductCount === undefined" @click="applyFilters">
                       {{ draftProductCount === undefined
                         ? (availabilityStatus === "failed" ? "View products" : "Checking availability…")
@@ -300,15 +352,6 @@ function recordProductIntent(kind: "cart" | "quickView" | "wishlist"): void {
                 </footer>
               </div>
             </dialog>
-            <div v-if="selectedFilters.length" class="catalog-active-filters">
-              <button
-                v-for="{ group, label } in selectedFilters"
-                :key="group"
-                type="button"
-                :aria-label="`Remove ${liveFilterLabels[group].toLowerCase()} filter: ${label}`"
-                @click="removeFilter(group, $event)"
-              >{{ label }} <FashionStoreIcon name="x" /></button>
-            </div>
           </div>
           <p v-if="hasLiveSelection && availabilityStatus === 'loading'" role="status">Checking availability…</p>
           <p v-if="hasLiveSelection && availabilityStatus === 'failed'" class="fashion-retry-notice" role="status">
@@ -514,7 +557,7 @@ main[data-fashion-store-shop] > section.catalog-body {
 }
 
 .catalog-controls {
-  margin-block-end: 12px;
+  margin-block-end: 20px;
   color: var(--dark-gray, #232323);
 }
 
@@ -522,48 +565,152 @@ main[data-fashion-store-shop] > section.catalog-body {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0 16px;
-  min-height: 48px;
-  border-block: 1px solid var(--extra-medium-gray, #e4e4e4);
-}
-
-.catalog-filter-toggle,
-.catalog-active-filters button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 44px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font-weight: 500;
+  gap: 8px;
 }
 
 .catalog-filter-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 13px;
+  border: 1px solid #d9d9d9;
+  border-radius: 4px;
+  background: #fff;
+  color: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  transition: border-color 120ms ease, background-color 120ms ease, box-shadow 120ms ease;
+}
+
+.catalog-filter-toggle:hover {
+  border-color: var(--dark-gray, #232323);
+}
+
+.catalog-filter-toggle.is-active {
+  border-color: var(--dark-gray, #232323);
+  box-shadow: inset 0 0 0 0.5px var(--dark-gray, #232323);
+  background: #f5f5f5;
+  font-weight: 600;
+}
+
+.catalog-filter-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--dark-gray, #232323);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.catalog-active-filters {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.catalog-active-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid #dedede;
+  border-radius: 4px;
+  background: #f5f5f5;
+  color: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  transition: border-color 120ms ease;
+}
+
+.catalog-active-chip:hover {
+  border-color: var(--dark-gray, #232323);
+}
+
+.catalog-active-chip :deep(.fashion-store-icon) {
+  width: 12px;
+  height: 12px;
+  color: #666;
+}
+
+.catalog-active-clear {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: #666;
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
   white-space: nowrap;
 }
 
+.catalog-active-clear:hover {
+  color: var(--dark-gray, #232323);
+}
+
+.catalog-swatch-dot {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 1px rgb(35 35 35 / 16%);
+}
+
 .catalog-result-count {
-  color: var(--medium-gray, #666);
-  font-size: 14px;
+  margin-inline-start: auto;
+  padding-inline-end: 4px;
+  color: #707070;
+  font-size: 13px;
   white-space: nowrap;
+}
+
+.catalog-toolbar--sortable-only .catalog-result-count {
+  margin-inline-start: 0;
 }
 
 .catalog-controls .catalog-sort {
   width: auto;
   min-width: 0;
-  min-height: 44px;
+  height: 36px;
+  min-height: 36px;
   margin: 0;
-  margin-inline-start: auto;
-  padding: 4px 22px 4px 0;
-  border: 0;
-  background-position: right center;
+  padding: 0 32px 0 12px;
+  border: 1px solid #d9d9d9;
+  border-radius: 4px;
+  background-color: #fff;
+  background-position: right 11px center;
   background-size: 12px;
   color: inherit;
-  font-size: 16px;
+  font-size: 13.5px;
   font-weight: 500;
-  text-align: end;
+  line-height: 1.2;
+  text-align: start;
+  transition: border-color 120ms ease;
+}
+
+.catalog-toolbar--sortable-only .catalog-sort {
+  margin-inline-start: auto;
+}
+
+.catalog-controls .catalog-sort:hover {
+  border-color: var(--dark-gray, #232323);
 }
 
 :global(html:has(.catalog-filter-dialog[open])) {
@@ -604,82 +751,103 @@ main[data-fashion-store-shop] > section.catalog-body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  border-block-end: 1px solid var(--extra-medium-gray, #e4e4e4);
+  border-block-end: 1px solid #e8e8e8;
 }
 
 .catalog-filter-header h2 {
   margin: 0;
-  font-size: 24px;
+  font-size: 20px;
+  font-weight: 600;
   line-height: 1.2;
 }
 
-.catalog-filter-header button,
-.catalog-filter-options button,
-.catalog-clear {
-  min-width: 44px;
-  min-height: 44px;
+.catalog-filter-header button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
   padding: 0;
   border: 0;
+  border-radius: 4px;
   background: transparent;
   color: inherit;
+  font-size: 20px;
 }
 
-.catalog-filter-header button {
-  font-size: 22px;
+.catalog-filter-header button:hover {
+  background: #f3f3f3;
+}
+
+.catalog-filter-header button:focus-visible {
+  outline: 2px solid var(--dark-gray, #232323);
+  outline-offset: 0;
 }
 
 .catalog-filter-fields {
   flex: 1;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 24px;
+  padding: 4px 24px;
 }
 
 .catalog-filter-fields fieldset {
   min-width: 0;
-  margin: 18px 0;
+  margin: 20px 0;
+  padding: 0;
+  border: 0;
 }
 
 .catalog-filter-fields legend {
-  margin-block-end: 6px;
-  font-size: 16px;
+  float: none;
+  width: auto;
+  margin-block-end: 10px;
+  padding: 0;
+  color: var(--dark-gray, #232323);
+  font-size: 14px;
   font-weight: 600;
+  line-height: 1.3;
 }
 
-.catalog-filter-options,
-.catalog-active-filters {
+.catalog-filter-options {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 8px;
+  gap: 8px;
 }
 
-.catalog-filter-options--color {
-  flex-direction: column;
-  gap: 0;
-}
-
-.catalog-filter-options--color button {
-  display: flex;
+.catalog-filter-options button {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
-  border-block-end: 1px solid var(--extra-medium-gray, #e4e4e4);
-  text-align: start;
+  justify-content: center;
+  gap: 7px;
+  min-width: 44px;
+  height: 36px;
+  padding: 0 13px;
+  border: 1px solid #d9d9d9;
+  border-radius: 4px;
+  background: #fff;
+  color: var(--dark-gray, #232323);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1;
+  white-space: nowrap;
+  transition: border-color 120ms ease, background-color 120ms ease, box-shadow 120ms ease;
+}
+
+.catalog-filter-options button:hover {
+  border-color: var(--dark-gray, #232323);
 }
 
 .catalog-filter-options button[aria-pressed="true"] {
+  border-color: var(--dark-gray, #232323);
+  box-shadow: inset 0 0 0 0.5px var(--dark-gray, #232323);
+  background: #f5f5f5;
   font-weight: 600;
-}
-
-.catalog-filter-options--size button[aria-pressed="true"] {
-  text-decoration: underline;
-  text-underline-offset: 5px;
 }
 
 .catalog-filter-footer {
   padding-block-end: max(16px, env(safe-area-inset-bottom));
-  border-block-start: 1px solid var(--extra-medium-gray, #e4e4e4);
+  border-block-start: 1px solid #e8e8e8;
 }
 
 .catalog-filter-actions {
@@ -689,15 +857,35 @@ main[data-fashion-store-shop] > section.catalog-body {
   gap: 12px;
 }
 
+.catalog-clear {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dark-gray, #232323);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.catalog-clear:disabled {
+  color: #b0b0b0;
+  text-decoration: none;
+  cursor: default;
+}
+
 .catalog-filter-apply {
   width: 12rem;
   min-height: 44px;
   padding: 6px 16px;
   border: 1px solid var(--dark-gray, #232323);
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--dark-gray, #232323);
   color: #fff;
   font-family: var(--alt-font);
+  font-size: 14px;
   font-weight: 500;
 }
 
@@ -705,8 +893,22 @@ main[data-fashion-store-shop] > section.catalog-body {
   opacity: 0.6;
 }
 
+.catalog-controls :is(select, button):focus-visible {
+  outline: 2px solid var(--dark-gray, #232323);
+  outline-offset: 2px;
+}
+
 @media (max-width: 767px) {
-  .catalog-filter-dialog { width: 100%; }
+  .catalog-filter-dialog {
+    width: 100%;
+  }
+
+  .catalog-filter-options button {
+    min-width: 48px;
+    height: 44px;
+    padding: 0 15px;
+    font-size: 14px;
+  }
 
   .catalog-filter-apply {
     flex: 1;
@@ -714,39 +916,56 @@ main[data-fashion-store-shop] > section.catalog-body {
   }
 }
 
-.catalog-active-filters button {
-  min-width: 44px;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.catalog-controls :is(select, button):focus-visible {
-  outline: 2px solid #232323;
-  outline-offset: 2px;
-}
-
-@media (max-width: 480px) {
-  .catalog-toolbar {
-    column-gap: 8px;
-  }
-
-  .catalog-filter-toggle,
-  .catalog-controls .catalog-sort {
+@media (max-width: 640px) {
+  .catalog-filter-toggle {
+    order: 1;
+    flex: 1 1 calc(50% - 4px);
+    min-width: 0;
+    height: 44px;
     font-size: 14px;
   }
 
-  .catalog-filter-toggle {
-    gap: 4px;
+  .catalog-controls .catalog-sort {
+    order: 2;
+    flex: 1 1 calc(50% - 4px);
+    width: calc(50% - 4px);
+    height: 44px;
+    min-height: 44px;
+    margin-inline-start: 0;
+    font-size: 14px;
+  }
+
+  .catalog-toolbar--sortable-only .catalog-sort {
+    flex-basis: 100%;
+    width: 100%;
   }
 
   .catalog-result-count {
+    order: 3;
+    margin-inline-start: 0;
+    margin-inline-end: auto;
+    padding: 2px 0;
     font-size: 13px;
   }
 
-  .catalog-controls .catalog-sort {
-    padding-inline-end: 17px;
+  .catalog-active-filters {
+    order: 4;
+    gap: 6px;
   }
 
+  .catalog-active-chip {
+    height: 32px;
+    padding: 0 10px;
+    font-size: 12.5px;
+  }
+
+  .catalog-active-clear {
+    min-height: 32px;
+    font-size: 12.5px;
+  }
+}
+
+@media (max-width: 480px) {
   .catalog-filter-header,
   .catalog-filter-fields,
   .catalog-filter-footer {

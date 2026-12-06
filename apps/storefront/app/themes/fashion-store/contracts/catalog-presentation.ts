@@ -48,7 +48,11 @@ export interface FashionStoreCatalogGridPresentation {
   >;
   items: readonly FashionStoreCatalogGridItem[];
   layout: FashionStoreShopLayout;
-  availableOptions?: { color: readonly string[]; size: readonly string[] };
+  availableOptions?: {
+    color: readonly string[];
+    colorSwatches?: Readonly<Record<string, string>>;
+    size: readonly string[];
+  };
   pagination: boolean;
   productActions?: Readonly<Record<"cart" | "quickView" | "wishlist", PreviewAction>>;
   title: string;

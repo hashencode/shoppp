@@ -646,12 +646,17 @@ watch(
                   <fieldset class="border-0 p-0 m-0">
                     <legend class="visually-hidden">{{ optionDisplayName(group.name) }}</legend>
                     <div
-                      class="d-flex align-items-center"
+                      class="fashion-product-option-group"
                       :class="groupIndex === displayedOptionGroups.length - 1 ? 'mb-35px' : 'mb-20px'"
                     >
-                      <span class="text-dark-gray alt-font me-15px fw-500">{{
-                        optionDisplayName(group.name)
-                      }}</span>
+                      <div class="fashion-product-option-header">
+                        <span class="text-dark-gray alt-font fw-600">{{
+                          optionDisplayName(group.name)
+                        }}</span>
+                        <span v-if="selectedOptions[group.name]" class="fashion-product-option-selected">{{
+                          selectedOptions[group.name]
+                        }}</span>
+                      </div>
                       <ul
                         class="fashion-product-option-values mb-0"
                         :data-product-option-group="group.name"
@@ -668,6 +673,9 @@ watch(
                               (actionPort.authoritative &&
                                 (!hydrated || runtimeState.kind !== 'ready')) ||
                               !optionValueAvailable(group.name, value)
+                            "
+                            :data-option-unavailable="
+                              !optionValueAvailable(group.name, value) ? 'true' : undefined
                             "
                             aria-describedby="product-option-error"
                             @change="selectOption(group.name, value)"
@@ -1493,10 +1501,32 @@ watch(
   text-overflow: ellipsis;
 }
 
-.fashion-product-option-values {
-  --option-height: 36px;
+.fashion-product-option-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fashion-product-option-header {
   display: flex;
   flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 14px;
+  line-height: 1.3;
+}
+
+.fashion-product-option-selected {
+  color: var(--medium-gray, #666);
+  font-weight: 400;
+}
+
+.fashion-product-option-values {
+  --option-height: 36px;
+  --swatch-size: 34px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
   min-width: 0;
   padding: 0;
@@ -1516,13 +1546,20 @@ watch(
   min-width: calc(var(--option-height) + 12px);
   height: var(--option-height);
   max-width: 100%;
-  padding: 0 10px;
-  border: 1px solid var(--extra-medium-gray);
+  padding: 0 13px;
+  border: 1px solid #d9d9d9;
   border-radius: 4px;
-  color: var(--dark-gray);
+  background-color: #fff;
+  color: var(--dark-gray, #232323);
   font-size: 13px;
+  font-weight: 400;
   line-height: 1;
   cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease, box-shadow 120ms ease;
+}
+
+.fashion-product-option-values input:not(:disabled):not(:checked) + label:hover {
+  border-color: var(--dark-gray, #232323);
 }
 
 .fashion-product-option-values label > span:not([data-product-option-swatch]):not(.visually-hidden) {
@@ -1532,47 +1569,83 @@ watch(
 }
 
 .fashion-product-option-values label:has([data-product-option-swatch]) {
-  width: var(--option-height);
-  min-width: var(--option-height);
-  padding: 3px 0 9px;
-  border-color: transparent;
+  width: var(--swatch-size);
+  min-width: var(--swatch-size);
+  height: var(--swatch-size);
+  padding: 2px;
+  border: 1.5px solid transparent;
+  border-radius: 3px;
+  background-color: #fff;
+}
+
+.fashion-product-option-values input:not(:disabled):not(:checked) + label:has([data-product-option-swatch]):hover {
+  border-color: #a3a3a3;
 }
 
 .fashion-product-option-values [data-product-option-swatch] {
-  width: calc(var(--option-height) - 14px);
-  aspect-ratio: 1;
-  box-shadow: 0 0 0 1px rgb(35 35 35 / 12%);
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: none;
+  border-radius: 0;
+  box-shadow: inset 0 0 0 1px rgb(35 35 35 / 14%);
 }
 
 .fashion-product-option-values input:checked + label {
+  border-color: var(--dark-gray, #232323);
+  box-shadow: inset 0 0 0 0.5px var(--dark-gray, #232323);
+  background-color: #f5f5f5;
   font-weight: 600;
 }
 
-.fashion-product-option-values input:checked + label::after {
-  position: absolute;
-  inset-inline: 0;
-  bottom: 5px;
-  width: 12px;
-  margin-inline: auto;
-  border-bottom: 2px solid currentColor;
-  content: "";
-}
-
-.fashion-product-option-values input:checked + label:has([data-product-option-swatch])::after {
-  bottom: 3px;
+.fashion-product-option-values input:checked + label:has([data-product-option-swatch]) {
+  border-color: var(--dark-gray, #232323);
+  box-shadow: none;
+  background-color: #fff;
 }
 
 .fashion-product-option-values input:focus-visible + label {
-  outline: 2px solid var(--dark-gray);
+  outline: 2px solid var(--dark-gray, #232323);
   outline-offset: 2px;
 }
 
 .fashion-product-option-values input:disabled + label {
-  opacity: 0.55;
   cursor: not-allowed;
 }
 
-.fashion-product-option-values input:disabled + label > span:not([data-product-option-swatch]):not(.visually-hidden) {
+.fashion-product-option-values input:disabled:not([data-option-unavailable="true"]):not(:checked) + label {
+  opacity: 0.65;
+}
+
+.fashion-product-option-values input[data-option-unavailable="true"] + label {
+  border-color: #ebebeb;
+  background-color: #fafafa;
+  color: #9e9e9e;
+  cursor: not-allowed;
+}
+
+.fashion-product-option-values input[data-option-unavailable="true"] + label:has([data-product-option-swatch]) {
+  border-color: transparent;
+  background-color: #fff;
+}
+
+.fashion-product-option-values input[data-option-unavailable="true"] + label [data-product-option-swatch] {
+  opacity: 0.35;
+}
+
+.fashion-product-option-values input[data-option-unavailable="true"] + label:has([data-product-option-swatch])::after {
+  position: absolute;
+  inset: 0;
+  width: calc(var(--swatch-size) - 6px);
+  height: 1.5px;
+  margin: auto;
+  background-color: #767676;
+  transform: rotate(-45deg);
+  pointer-events: none;
+  content: "";
+}
+
+.fashion-product-option-values input[data-option-unavailable="true"] + label > span:not([data-product-option-swatch]):not(.visually-hidden) {
   text-decoration: line-through;
 }
 
@@ -1591,6 +1664,14 @@ watch(
 @media (max-width: 767px) {
   .fashion-product-option-values {
     --option-height: 44px;
+    --swatch-size: 42px;
+  }
+  .fashion-product-option-values label {
+    padding: 0 15px;
+    font-size: 14px;
+  }
+  .fashion-product-option-values label:has([data-product-option-swatch]) {
+    padding: 3px;
   }
   .released-product .fashion-product-breadcrumb {
     padding-block: 8px !important;

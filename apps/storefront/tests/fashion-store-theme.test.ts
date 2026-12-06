@@ -760,11 +760,11 @@ describe("Fashion Store preview registration", () => {
     expect(buildFashionStoreMerchandisingGroups([1, 2, 3, 4, 5], 3)).toEqual([
       { id: "new-arrivals", products: [5, 4, 3, 2, 1] },
       { id: "best-sellers", products: [1, 2, 3, 4, 5] },
-      { id: "featured", products: [3] },
+      { id: "featured", products: [3, 5, 4, 2] },
     ]);
     expect(buildFashionStoreMerchandisingGroups([1, 2], undefined)[2]).toEqual({
       id: "featured",
-      products: [1],
+      products: [2, 1],
     });
     expect(buildFashionStoreMerchandisingGroups([1, 2, 3, 4, 5, 6, 7, 8, 9])[0]?.products).toEqual([
       9, 8, 7, 6, 5, 4, 3, 2,

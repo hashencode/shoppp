@@ -561,7 +561,9 @@ test("live non-Home and platform routes share Experience presentation around aut
   await expect(page.locator("[data-fashion-store-header]")).not.toContainText(
     "Live Experience announcement",
   );
-  await expect(page.locator("[data-fashion-store-header]")).toContainText("support@shoppp.example");
+  await expect(page.locator("[data-fashion-store-header]")).not.toContainText(
+    "support@shoppp.example",
+  );
   await expect(page.locator("[data-fashion-store-header]")).not.toContainText(
     "Live Experience header support",
   );
@@ -630,9 +632,12 @@ test("a mobile collection filters a single sellable variant and recovers when in
   await page.keyboard.press("Enter");
   await expect(dialog).toBeVisible();
   await expect(close).toBeFocused();
+  await expect(dialog.getByRole("button", { name: "Clear filters" })).toBeDisabled();
   await page.keyboard.press("Tab");
   await expect(dialog.getByRole("group", { name: "Color" }).getByRole("button").first()).toBeFocused();
+  await expect(color.locator(".catalog-swatch-dot")).toHaveCount(1);
   await color.click();
+  await expect(dialog.getByRole("button", { name: "Clear filters" })).toBeEnabled();
   await expect(dialog.getByText("Couldn’t check availability.")).toBeVisible();
   await expect(cards).toHaveCount(5);
   await expect(resultCount).toHaveText("5 products");

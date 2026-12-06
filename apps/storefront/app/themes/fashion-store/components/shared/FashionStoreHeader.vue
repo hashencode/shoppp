@@ -549,7 +549,7 @@ defineExpose({ closeTransient });
 .fashion-store-header-canonical .navbar .navbar-nav .dropdown .fashion-store-submenu {
   display: none;
   min-width: 0;
-  padding: 14px 21px;
+  padding: 35px 32px;
   margin: 0;
   border: 0;
   border-radius: 0;
@@ -565,7 +565,7 @@ defineExpose({ closeTransient });
 }
 .fashion-store-header-canonical .navbar .navbar-nav .fashion-store-submenu > li > a {
   display: block;
-  padding: 5px 0;
+  padding: 6px 0;
   color: #626262;
   font-size: 16px;
   font-weight: 400;
@@ -680,7 +680,7 @@ defineExpose({ closeTransient });
     right: 0;
     left: 0;
     background: #fff;
-    padding: 12px 20px;
+    padding: 10px 15px 14px;
   }
   .fashion-store-header-canonical .navbar .navbar-nav[data-released-header-navigation] {
     padding: 0;
@@ -692,7 +692,7 @@ defineExpose({ closeTransient });
   }
   .fashion-store-header-canonical [data-released-header-navigation] .nav-link {
     display: block;
-    padding: 12px !important;
+    padding: 11px 12px 11px 0 !important;
     font-size: 16px;
     line-height: 1.35;
   }
@@ -706,7 +706,7 @@ defineExpose({ closeTransient });
     grid-column: 1 / -1;
     width: auto;
     margin: 0;
-    padding: 0 12px 9px 29px;
+    padding: 0 0 8px 15px;
     background: transparent;
     box-shadow: none;
   }

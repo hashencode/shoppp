@@ -725,7 +725,10 @@ test("Canonical internal shell fits the page at Header breakpoint edges", async 
     await expect(page.locator("[data-fashion-store-header]")).toHaveClass(
       /\bfashion-store-header-canonical\b.*\bfashion-store-header-surface-solid\b/,
     );
-    await expect(page.locator(".header-cart > button")).toHaveCSS("padding-left", "14px");
+    await expect(page.locator(".header-cart > button")).toHaveCSS(
+      "padding-left",
+      width >= 992 ? "14px" : "10px",
+    );
     expect(Math.round(header!.height)).toBe(expectedOffset);
     expect(Math.round(firstSection!.y)).toBe(expectedOffset);
     expect(footer).not.toBeNull();

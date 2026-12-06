@@ -381,7 +381,13 @@ const collectionGridViewModelSchema = z
     heading: headingSchema,
     description: copySchema.optional(),
     kind: z.literal("collection-grid"),
-    optionValues: z.object({ color: z.array(z.string()), size: z.array(z.string()) }).optional(),
+    optionValues: z
+      .object({
+        color: z.array(z.string()),
+        colorSwatches: z.record(z.string(), z.string()).optional(),
+        size: z.array(z.string()),
+      })
+      .optional(),
     products: z.array(presentationProductCardSchema).max(5_000).default([]),
     resource: presentationCollectionSchema.optional(),
   })
@@ -610,11 +616,24 @@ const stateViewModelSchema = z
   .object({
     ...stateShape,
     action: previewActionSchema.optional(),
+    articles: z
+      .array(
+        z
+          .object({
+            href: z.string().trim().min(1).max(500),
+            summary: copySchema.optional(),
+            title: headingSchema,
+          })
+          .strict(),
+      )
+      .max(24)
+      .optional(),
     contactVersion: z
       .string()
       .regex(/^[a-f0-9]{64}$/)
       .optional(),
     heading: headingSchema,
+    helpfulLinks: z.array(previewActionSchema).max(6).optional(),
     kind: z.literal("state"),
     media: editorMediaSchema.optional(),
     message: copySchema,

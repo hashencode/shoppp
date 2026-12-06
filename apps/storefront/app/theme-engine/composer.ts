@@ -479,6 +479,7 @@ export function collectionViewModel(
   const products: PresentationProductCard[] = [];
   const colors = new Set<string>();
   const sizes = new Set<string>();
+  const colorSwatches = new Map<string, string | null>();
   for (const id of collection.productIds) {
     if (products.length === cardLimit) break;
     const product = productsById.get(id);
@@ -493,7 +494,23 @@ export function collectionViewModel(
       if (color) colors.add(color);
       if (size) sizes.add(size);
     }
+    for (const definition of product.optionDefinitions ?? []) {
+      if (definition.name.trim().toLowerCase() !== "color" || definition.presentation !== "color") {
+        continue;
+      }
+      for (const value of definition.values) {
+        if (!value.swatch) continue;
+        const existing = colorSwatches.get(value.label);
+        if (existing === undefined) colorSwatches.set(value.label, value.swatch);
+        else if (existing !== value.swatch) colorSwatches.set(value.label, null);
+      }
+    }
   }
+  const resolvedColorSwatches = Object.fromEntries(
+    [...colorSwatches].flatMap(([label, swatch]) =>
+      swatch && colors.has(label) ? [[label, swatch] as const] : [],
+    ),
+  );
   return presentationViewModelSchema.parse({
     collections: [
       {
@@ -510,7 +527,11 @@ export function collectionViewModel(
     description: optionalTextSetting(settings, "intro-copy"),
     heading: requiredTextSetting(settings, "intro-title", collection.name),
     kind: "collection-grid",
-    optionValues: { color: [...colors], size: [...sizes] },
+    optionValues: {
+      color: [...colors],
+      ...(Object.keys(resolvedColorSwatches).length ? { colorSwatches: resolvedColorSwatches } : {}),
+      size: [...sizes],
+    },
     products,
     resource,
     state: "populated",
@@ -1321,6 +1342,53 @@ export function contentViewModel(
       : key === "policy"
         ? referenceLink(adapter, release, settings["policy.document"])
         : undefined;
+  const publishedArticles =
+    key === "magazine" && release && "content" in release
+      ? (release.content ?? [])
+          .filter((doc) => doc.kind === "article" && Boolean(doc.route))
+          .map((doc) => ({
+            href: doc.route!,
+            ...(doc.payload.summary ? { summary: doc.payload.summary } : {}),
+            title: doc.title,
+          }))
+      : [];
+  const routes = release?.routes ?? [];
+  const helpfulLinks =
+    key === "faq"
+      ? [
+          routes.includes("/policies/shipping")
+            ? {
+                id: "faq-shipping-policy",
+                intent: "navigation" as const,
+                label: "Shipping policy",
+                target: "/policies/shipping",
+              }
+            : undefined,
+          routes.includes("/policies/returns")
+            ? {
+                id: "faq-returns-policy",
+                intent: "navigation" as const,
+                label: "Returns policy",
+                target: "/policies/returns",
+              }
+            : undefined,
+          routes.includes("/contact")
+            ? {
+                id: "faq-contact-support",
+                intent: "navigation" as const,
+                label: "Contact support",
+                target: "/contact",
+              }
+            : routes.includes("/policies/contact")
+              ? {
+                  id: "faq-contact-policy",
+                  intent: "navigation" as const,
+                  label: "Contact support",
+                  target: "/policies/contact",
+                }
+              : undefined,
+        ].filter((item): item is NonNullable<typeof item> => Boolean(item))
+      : [];
   const fallbackHeading = key
     .split(/[.-]/)
     .map((part) => `${part.charAt(0).toUpperCase()}${part.slice(1)}`)
@@ -1332,12 +1400,14 @@ export function contentViewModel(
       label: configuredLink?.label ?? "Continue shopping",
       target: configuredLink?.href ?? "/shop",
     },
+    ...(publishedArticles.length ? { articles: publishedArticles } : {}),
     heading:
       (configured || key === "account") &&
       typeof configuredHeading === "string" &&
       configuredHeading.trim().length > 0
         ? configuredHeading
         : (unavailable?.heading ?? fallbackHeading),
+    ...(helpfulLinks.length ? { helpfulLinks } : {}),
     kind: "state",
     media: editorMedia(release, settings[`${key}.image`]),
     message:

@@ -147,7 +147,7 @@ export function fashionStoreLiveBuildInput(
       kind: "page" as const,
       payload: {
         sections: [
-          { id: "section.heading", kind: "heading" as const, level: 2, text: "Released story" },
+          { id: "section.heading", kind: "heading" as const, level: 2, text: "Collection overview" },
           {
             id: "section.body",
             kind: "paragraph" as const,

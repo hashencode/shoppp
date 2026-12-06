@@ -25,6 +25,16 @@ const group = computed(() => {
   return merchandising.data.groups.find((candidate) => candidate.id === id);
 });
 const products = computed(() => group.value?.products ?? []);
+const gridClass = computed(() => {
+  const count = products.value.length;
+  if (count === 1) return "grid-1col fashion-products-grid--single";
+  if (count === 2) return "grid-2col xs-grid-1col fashion-products-grid--pair";
+  if (count === 3) return "grid-3col sm-grid-2col xs-grid-1col";
+  if (count === 4) return "grid-4col lg-grid-4col md-grid-2col sm-grid-2col xs-grid-1col";
+  return variant.value === "best-sellers"
+    ? "grid-5col lg-grid-4col md-grid-3col sm-grid-2col xs-grid-1col"
+    : "grid-5col lg-grid-3col sm-grid-2col xs-grid-1col";
+});
 const stateMessage = computed(() => {
   const merchandising = context.value.merchandising;
   if (!merchandising || merchandising.state === "validation-error") {
@@ -70,8 +80,8 @@ function recordProductIntent(kind: "cart" | "quickView" | "wishlist"): void {
           </p>
           <ul
             v-else
-            class="shop-modern shop-wrapper grid-loading grid grid-5col sm-grid-2col xs-grid-1col gutter-extra-large text-center"
-            :class="variant === 'best-sellers' ? 'lg-grid-4col md-grid-3col' : 'lg-grid-3col'"
+            class="shop-modern shop-wrapper grid-loading grid gutter-extra-large text-center"
+            :class="gridClass"
             data-anime='{ "el": "childs", "translateY": [-15, 0], "opacity": [0,1], "duration": 300, "delay": 0, "staggervalue": 100, "easing": "easeOutQuad" }'
           >
             <li class="grid-sizer" aria-hidden="true"></li>
@@ -88,3 +98,15 @@ function recordProductIntent(kind: "cart" | "quickView" | "wishlist"): void {
     </div>
   </section>
 </template>
+
+<style scoped>
+.fashion-products-grid--single {
+  max-width: 340px;
+  margin-inline: auto;
+}
+
+.fashion-products-grid--pair {
+  max-width: 720px;
+  margin-inline: auto;
+}
+</style>

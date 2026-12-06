@@ -97,6 +97,7 @@ const routePresentation = computed(() => {
       <FashionStoreContentState
         :presentation="routePresentation.content!.state"
         :resolve-asset="resolveAsset"
+        :route="routePresentation.route"
       />
     </main>
   </FashionStoreShell>

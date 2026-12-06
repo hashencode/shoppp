@@ -13,12 +13,18 @@ export function buildFashionStoreMerchandisingGroups<T>(
   products: readonly T[],
   featuredProduct?: T,
 ) {
+  const featured: T[] = [];
+  if (featuredProduct !== undefined) featured.push(featuredProduct);
+  for (const candidate of [...products].reverse()) {
+    if (featured.length >= 4) break;
+    if (!featured.includes(candidate)) featured.push(candidate);
+  }
   return [
     { id: "new-arrivals" as const, products: products.slice(-8).reverse() },
     { id: "best-sellers" as const, products: products.slice(0, 8) },
     {
       id: "featured" as const,
-      products: featuredProduct ? [featuredProduct] : products.slice(0, 1),
+      products: featured,
     },
   ];
 }

@@ -271,16 +271,32 @@ export function resolveFashionStoreHomeEditorial(
         })),
         title: { lead: live?.featuredCollection.name ?? "New arrival" },
       },
-      magazine: visible
-        .filter(({ type }) => type === "fashion-store.editorial-card")
-        .map((block) => ({
-          articleHref:
-            resolveFashionStoreBlockReferenceHref(destinations, block, "article", "article") ?? "",
-          indexHref: fashionStoreRoutePaths.magazine,
-          name: text(block, "title"),
-          resourceId: fashionStoreBlockReferenceId(block, "article", "article"),
-          sourceImage: homeBlockImage(viewModel, block.settings.image),
-        })),
+      magazine: (() => {
+        const publishedArticles = destinations.resourceDestinations.filter(
+          ({ kind, href }) => kind === "article" && Boolean(href),
+        );
+        return visible
+          .filter(({ type }) => type === "fashion-store.editorial-card")
+          .map((block, index) => {
+            const explicitHref = resolveFashionStoreBlockReferenceHref(
+              destinations,
+              block,
+              "article",
+              "article",
+            );
+            const fallbackArticle = publishedArticles.length
+              ? publishedArticles[index % publishedArticles.length]
+              : undefined;
+            return {
+              articleHref: explicitHref ?? fallbackArticle?.href ?? "",
+              indexHref: fashionStoreRoutePaths.magazine,
+              name: text(block, "title"),
+              resourceId:
+                fashionStoreBlockReferenceId(block, "article", "article") ?? fallbackArticle?.id,
+              sourceImage: homeBlockImage(viewModel, block.settings.image),
+            };
+          });
+      })(),
     };
   }
   if (isLiveHomeViewModel(viewModel)) {

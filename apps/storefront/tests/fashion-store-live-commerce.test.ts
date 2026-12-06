@@ -323,6 +323,95 @@ describe("Fashion Store live commerce boundary", () => {
     }
   });
 
+  test("forwards only consistent released color swatches to collection-grid optionValues", async () => {
+    const script = await import("../scripts/prepare-fashion-store-live-e2e");
+    const [fixtureInput, releaseFixture] = await Promise.all([
+      fashionStorePreviewBuildInput("https://preview.example.test"),
+      readFile(resolve(import.meta.dir, "../fixtures/release.json"), "utf8").then(JSON.parse),
+    ]);
+    const input = script.fashionStoreLiveBuildInput(fixtureInput, releaseFixture);
+    const products = input.catalogRelease.products;
+    const swatched = products.find((product) =>
+      product.optionDefinitions?.some((def) => def.presentation === "color" && def.values.some((v) => v.swatch)),
+    );
+    expect(swatched).toBeDefined();
+    const route = resolveThemeRoute("/shop", fashionStoreThemeRoutes, input.catalogRelease, "live")!;
+    const composed = composeExperienceRoute({
+      adapter: fashionStoreCompositionAdapter,
+      experience: input.snapshot,
+      locale: "en-US",
+      path: "/shop",
+      release: input.catalogRelease,
+      route,
+      sectionComposition: fashionStoreSectionComposition,
+    });
+    expect(composed.ok).toBe(true);
+    const grid = Object.values(composed.viewModels).find((vm) => vm.kind === "collection-grid");
+    expect(grid?.kind).toBe("collection-grid");
+    if (!grid || grid.kind !== "collection-grid") return;
+    expect(grid.optionValues?.color).toContain("Brown");
+    expect(grid.optionValues?.colorSwatches).toEqual({
+      Blue: "#5881bf",
+      Gold: "#d4af37",
+      Green: "#87a968",
+    });
+    expect(grid.optionValues?.colorSwatches?.Brown).toBeUndefined();
+  });
+
+  test("exposes published articles on /magazine, help links on /faq, and clean product/contact copy", async () => {
+    const script = await import("../scripts/prepare-fashion-store-live-e2e");
+    const [fixtureInput, releaseFixture] = await Promise.all([
+      fashionStorePreviewBuildInput("https://preview.example.test"),
+      readFile(resolve(import.meta.dir, "../fixtures/release.json"), "utf8").then(JSON.parse),
+    ]);
+    const input = script.fashionStoreLiveBuildInput(fixtureInput, releaseFixture);
+
+    const shirt = input.catalogRelease.products.find(({ slug }) => slug === "relaxed-corduroy-shirt");
+    expect(shirt?.description).not.toContain("source-matched");
+    expect(shirt?.presentation?.detail?.eyebrow).not.toContain("We make you feel special");
+
+    const contactPolicy = input.catalogRelease.policies.find(({ slug }) => slug === "contact");
+    expect(JSON.stringify(contactPolicy)).not.toContain("before production commerce is enabled");
+
+    const magRoute = resolveThemeRoute("/magazine", fashionStoreThemeRoutes, input.catalogRelease, "live")!;
+    const magComposed = composeExperienceRoute({
+      adapter: fashionStoreCompositionAdapter,
+      experience: input.snapshot,
+      locale: "en-US",
+      path: "/magazine",
+      release: input.catalogRelease,
+      route: magRoute,
+      sectionComposition: fashionStoreSectionComposition,
+    });
+    expect(magComposed.ok).toBe(true);
+    const magVm = Object.values(magComposed.viewModels).find((vm) => vm.kind === "state");
+    expect(magVm?.kind).toBe("state");
+    if (magVm?.kind === "state") {
+      expect(magVm.articles).toEqual([
+        expect.objectContaining({ href: "/magazine/released-notes", title: "Released notes" }),
+      ]);
+    }
+
+    const faqRoute = resolveThemeRoute("/faq", fashionStoreThemeRoutes, input.catalogRelease, "live")!;
+    const faqComposed = composeExperienceRoute({
+      adapter: fashionStoreCompositionAdapter,
+      experience: input.snapshot,
+      locale: "en-US",
+      path: "/faq",
+      release: input.catalogRelease,
+      route: faqRoute,
+      sectionComposition: fashionStoreSectionComposition,
+    });
+    expect(faqComposed.ok).toBe(true);
+    const faqVm = Object.values(faqComposed.viewModels).find((vm) => vm.kind === "state");
+    expect(faqVm?.kind).toBe("state");
+    if (faqVm?.kind === "state") {
+      expect(faqVm.helpfulLinks?.map(({ target }) => target)).toEqual(
+        expect.arrayContaining(["/policies/shipping", "/policies/returns", "/policies/contact"]),
+      );
+    }
+  });
+
   test("builds Product groups only from published collection membership", async () => {
     const script = await import("../scripts/prepare-fashion-store-live-e2e");
     const [fixtureInput, releaseFixture] = await Promise.all([
