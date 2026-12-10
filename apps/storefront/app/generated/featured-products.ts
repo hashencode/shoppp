@@ -41,7 +41,7 @@ export const featuredProducts = [
     slug: "relaxed-corduroy-shirt",
     name: "Relaxed corduroy shirt",
     description:
-      "A relaxed organic-cotton corduroy shirt with source-matched color and size options.",
+      "A relaxed organic-cotton corduroy shirt with a soft, structured drape for everyday layering.",
     seoTitle: "Relaxed corduroy shirt | Shoppp",
     seoDescription:
       "Shop the relaxed corduroy shirt in Gold, Blue, or Green and sizes S through XL.",
@@ -68,8 +68,8 @@ export const featuredProducts = [
       brand: "Zalando",
       defaultVariantId: "var_01JFSHIRTGREENXL000000001",
       detail: {
-        eyebrow: "We make you feel special",
-        heading: "Unique and quirky designs for the latest trends product.",
+        eyebrow: "Fabric & construction",
+        heading: "Thoughtfully tailored in heavyweight organic cotton twill.",
         body: "Relaxed corduroy shirt with a soft structured finish.",
         bullets: [
           "Made from soft yet durable 100% organic cotton twill.",

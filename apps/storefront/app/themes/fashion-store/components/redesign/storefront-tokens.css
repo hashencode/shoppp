@@ -1,0 +1,110 @@
+/* Shoppp Storefront Design System Tokens (DESIGN.md)
+   Apple structural restraint × Fellow DTC conversion × COS gallery whitespace */
+
+:root,
+body[data-sf-redesign-shell="v2"],
+[data-sf-redesign="v2"] {
+  --sf-container-wide: 1360px;
+  --sf-container-narrow: 1200px;
+  --sf-container-gutter: clamp(20px, 4vw, 48px);
+}
+
+[data-sf-redesign="v2"] {
+  --sf-font-sans:
+    "Plus Jakarta Sans",
+    "Plus Jakarta Sans Fallback",
+    -apple-system,
+    BlinkMacSystemFont,
+    "SF Pro Text",
+    "Segoe UI",
+    system-ui,
+    sans-serif;
+
+  /* Surface & Canvas (fashion-store crisp gallery default) */
+  --sf-bg-canvas: #ffffff;
+  --sf-bg-subtle: #f5f5f7;
+  --sf-bg-elevated: #ffffff;
+  --sf-bg-glass: rgba(255, 255, 255, 0.84);
+
+  /* Ink */
+  --sf-ink-primary: #111111;
+  --sf-ink-secondary: #525252;
+  --sf-ink-muted: #767676;
+
+  /* Borders */
+  --sf-border-hairline: rgba(17, 17, 17, 0.1);
+  --sf-border-strong: rgba(17, 17, 17, 0.3);
+
+  /* Actions & Semantic States */
+  --sf-action-primary-bg: #111111;
+  --sf-action-primary-fg: #ffffff;
+  --sf-action-primary-hover: #2b2b2b;
+  --sf-accent-link: #0066cc;
+  --sf-state-success: #166534;
+  --sf-state-warning: #9a3412;
+  --sf-state-danger: #b42318;
+
+  /* Locked Micro-Radius Discipline */
+  --sf-radius-control: 6px;
+  --sf-radius-media: 8px;
+  --sf-radius-pill: 999px;
+
+  /* Elevation & Motion */
+  --sf-shadow-overlay: 0 12px 32px rgba(17, 17, 17, 0.12);
+  --sf-ease-micro: cubic-bezier(0.2, 0, 0, 1);
+  --sf-ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+
+  font-family: var(--sf-font-sans);
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--sf-ink-primary);
+  background-color: var(--sf-bg-canvas);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* Isolate V2 surfaces from legacy Crafto global section padding & line-height */
+[data-sf-redesign="v2"] section {
+  padding: 0;
+}
+
+[data-sf-redesign="v2"][data-sf-theme="decor-store"] {
+  --sf-bg-canvas: #faf9f6;
+  --sf-bg-subtle: #f2efe9;
+  --sf-bg-glass: rgba(250, 249, 246, 0.86);
+  --sf-ink-primary: #171614;
+  --sf-ink-secondary: #5c5852;
+  --sf-ink-muted: #7a756e;
+  --sf-action-primary-bg: #1c1917;
+  --sf-action-primary-hover: #332e2a;
+}
+
+/* Keep every V2 form input/select/textarea crisp pure white, overriding legacy main.css
+   --surface (#fffdf8) and browser autofill yellow tint. */
+[data-sf-redesign="v2"] :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+  background-color: #ffffff !important;
+  color: var(--sf-ink-primary);
+  border-color: var(--sf-border-hairline);
+}
+
+[data-sf-redesign="v2"] :is(input, select, textarea):-webkit-autofill,
+[data-sf-redesign="v2"] :is(input, select, textarea):-webkit-autofill:hover,
+[data-sf-redesign="v2"] :is(input, select, textarea):-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px #ffffff inset !important;
+  -webkit-text-fill-color: var(--sf-ink-primary) !important;
+}
+
+[data-sf-redesign="v2"] :is(a, button, input, textarea, select, summary):focus-visible {
+  outline: 2px solid var(--sf-ink-primary);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-sf-redesign="v2"] *,
+  [data-sf-redesign="v2"] *::before,
+  [data-sf-redesign="v2"] *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

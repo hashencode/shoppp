@@ -174,16 +174,18 @@ defineExpose({ closeCart });
       <button
         ref="cartTrigger"
         type="button"
-        class="fashion-store-source-action"
+        class="fashion-store-source-action sf-header-bag-trigger"
         aria-label="Open cart"
         :aria-expanded="cartOpen"
         @click="toggleCart"
         @keydown="prepareCartToggle"
         @pointerdown="prepareCartToggle"
       >
-        <FashionStoreIcon name="header-shopping-bag" /><span
+        <FashionStoreIcon name="header-shopping-bag" class="sf-header-bag-icon" />
+        <span class="sf-header-bag-label">Bag</span>
+        <span
           v-if="cartCount > 0"
-          class="cart-count alt-font text-white bg-dark-gray"
+          class="cart-count alt-font sf-header-bag-badge"
           >{{ cartCount }}</span
         >
       </button>
@@ -264,7 +266,7 @@ defineExpose({ closeCart });
               >
                 ×
               </button>
-              <div class="product-image">
+              <div v-if="line.sourceImage" class="product-image">
                 <NuxtLink :to="fashionStoreRoutePaths.product" data-fashion-store-route
                   ><img class="cart-thumb" :alt="line.name" :src="sourceAsset(line.sourceImage)"
                 /></NuxtLink>

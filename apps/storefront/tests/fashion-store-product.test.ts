@@ -298,7 +298,8 @@ describe("Fashion Store product detail", () => {
     expect(component).toContain("<span v-else>Shop</span>");
     expect(shell).not.toContain('href="/shop"');
     expect(searchOverlay).not.toContain('href="/shop"');
-    expect(header).toContain('<div v-if="!liveMode" class="widget-text icon alt-font">');
+    expect(header).not.toContain("100k Followers");
+    expect(header).not.toContain("Find stores");
     expect(header).not.toContain("123 456 7890");
     expect(header).not.toContain("info@domain.com");
   });

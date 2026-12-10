@@ -49,11 +49,15 @@ import {
   storefrontPresentationShellKey,
 } from "./theme-engine/presentation-context";
 import type { ThemeRegistry } from "./theme-engine/registry";
+import { resolveStorefrontRedesignRegistry } from "./themes/fashion-store/redesign-registry";
 
 const resolveThemeAsset = createThemeAssetResolver(activeThemeId, activeThemeAssets);
 const themeRegistry: ThemeRegistry = activeThemeRegistry;
 const router = useRouter();
 const currentRoute = computed(() => router.currentRoute.value);
+const effectiveThemeRegistry = computed<ThemeRegistry>(() =>
+  resolveStorefrontRedesignRegistry(themeRegistry, currentRoute.value.query),
+);
 const routeMode =
   activeExperienceProviderInput.mode === "live" ? "live" : ("fixture-preview" as const);
 const themePaths = themeRoutePaths(activeThemeRoutes, routeMode);
@@ -320,6 +324,52 @@ if (activeExperienceSnapshot && previewOrigin) {
 const routeUnavailable = computed(() =>
   Boolean(activeExperienceSnapshot && !pageContract.value && !rendersPlatformRoute.value),
 );
+const isLegacyMode = computed(
+  () => currentRoute.value.query.legacy === "1" || currentRoute.value.query.legacy === "true",
+);
+if (activeExperienceSnapshot && activeThemeId === "fashion-store") {
+  useHead(() => ({
+    bodyAttrs: {
+      "data-fashion-store-shell": "true",
+      "data-sf-redesign-shell": isLegacyMode.value ? undefined : "v2",
+    },
+    htmlAttrs: {
+      "data-fashion-store-document": "true",
+    },
+  }));
+}
+function handleStorefrontRouteClick(event: MouseEvent): void {
+  if (
+    event.defaultPrevented ||
+    event.button !== 0 ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey
+  ) {
+    return;
+  }
+  const target = event.target;
+  const link =
+    target instanceof Element
+      ? target.closest<HTMLAnchorElement>("a[data-fashion-store-route]")
+      : null;
+  if (!link || !link.hasAttribute("href") || link.hasAttribute("download")) return;
+  const linkTarget = link.getAttribute("target");
+  if (linkTarget && linkTarget !== "_self") return;
+
+  let destination: URL;
+  try {
+    destination = new URL(link.href, window.location.href);
+  } catch {
+    return;
+  }
+  if (destination.origin !== window.location.origin) return;
+
+  event.preventDefault();
+  if (destination.href === window.location.href) return;
+  void router.push(`${destination.pathname}${destination.search}${destination.hash}`);
+}
 if (import.meta.server && routeUnavailable.value) {
   throw createError({ statusCode: 404, statusMessage: "Page not found" });
 }
@@ -335,13 +385,13 @@ if (import.meta.client) {
 </script>
 
 <template>
-  <div class="app-shell">
+  <div class="app-shell" @click="handleStorefrontRouteClick">
     <ThemeRenderer
       v-if="previewTemplate && presentationProvider"
       :action-adapter="themeActionAdapter"
       :checkout-adapter="themeCheckoutAdapter"
       :provider="presentationProvider"
-      :registry="themeRegistry"
+      :registry="effectiveThemeRegistry"
       :resolve-asset="resolveThemeAsset"
       :template="previewTemplate"
     />

@@ -9,6 +9,7 @@ import { fashionStoreAssetId } from "../../resources";
 import { fashionStoreDestinations } from "../../destinations";
 import figtreeFontUrl from "../../upstream/fonts/figtree-latin.woff2?url";
 import outfitFontUrl from "../../upstream/fonts/outfit-latin.woff2?url";
+import plusJakartaSansFontUrl from "../../assets/hero/plus-jakarta-sans-latin.woff2?url";
 import FashionStoreFooter from "./FashionStoreFooter.vue";
 import FashionStoreHeader from "./FashionStoreHeader.vue";
 
@@ -60,7 +61,11 @@ const stickySocials = computed(
   () => footer.value?.publicContact?.socials ?? header.value?.publicContact?.socials ?? [],
 );
 
+const route = useRoute();
 const router = useRouter();
+const isLegacyMode = computed(
+  () => route.query.legacy === "1" || route.query.legacy === "true",
+);
 const documentReadyClass = ref<"js" | "no-js">("no-js");
 const headerHandle = ref<HeaderHandle>();
 const searchOpen = ref(false);
@@ -93,6 +98,7 @@ useHead(() => ({
     "data-mobile-nav-style": "classic",
     "data-fashion-store-content-layout": properties.contentLayout,
     "data-fashion-store-shell": "true",
+    "data-sf-redesign-shell": isLegacyMode.value ? undefined : "v2",
   },
   htmlAttrs: {
     class: documentReadyClass.value,
@@ -100,22 +106,35 @@ useHead(() => ({
     lang: "en",
   },
   link: [
-    {
-      as: "font" as const,
-      crossorigin: "anonymous",
-      href: figtreeFontUrl,
-      key: "fashion-store-figtree-font",
-      rel: "preload" as const,
-      type: "font/woff2",
-    },
-    {
-      as: "font" as const,
-      crossorigin: "anonymous",
-      href: outfitFontUrl,
-      key: "fashion-store-outfit-font",
-      rel: "preload" as const,
-      type: "font/woff2",
-    },
+    ...(isLegacyMode.value
+      ? [
+          {
+            as: "font" as const,
+            crossorigin: "anonymous" as const,
+            href: figtreeFontUrl,
+            key: "fashion-store-figtree-font",
+            rel: "preload" as const,
+            type: "font/woff2",
+          },
+          {
+            as: "font" as const,
+            crossorigin: "anonymous" as const,
+            href: outfitFontUrl,
+            key: "fashion-store-outfit-font",
+            rel: "preload" as const,
+            type: "font/woff2",
+          },
+        ]
+      : [
+          {
+            as: "font" as const,
+            crossorigin: "anonymous" as const,
+            href: plusJakartaSansFontUrl,
+            key: "fashion-store-plus-jakarta-sans-font",
+            rel: "preload" as const,
+            type: "font/woff2",
+          },
+        ]),
     ...(properties.preloadImage
       ? [
           {

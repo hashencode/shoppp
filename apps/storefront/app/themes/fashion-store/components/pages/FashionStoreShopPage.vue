@@ -147,7 +147,7 @@ function retryAvailability(event: MouseEvent): void {
   retryCount.value += 1;
 }
 
-const currentPage = ref(2);
+const currentPage = ref(1);
 const actionCount = ref(0);
 const arrivalIndex = ref(0);
 const arrivalCarousel = ref<{ next(): void; previous(): void }>();
@@ -179,7 +179,7 @@ watch(
     }
     sort.value = "featured";
     closeFilters();
-    currentPage.value = 2;
+    currentPage.value = 1;
     arrivalIndex.value = 0;
   },
 );

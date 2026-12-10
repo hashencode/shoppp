@@ -107,15 +107,15 @@ export const activeExperienceProviderInput: ActiveExperienceProviderInput = {
       "effectiveDate": "2026-07-30",
       "sections": [
         {
-          "body": "For an existing order, use the secure support channel in the order receipt and include the public order reference. Never send card numbers, passwords, or guest access links.",
+          "body": "For an existing order, email support@northline-atelier.example (Monday–Friday, 9:00–18:00 PT) or use the support link in your order receipt and include the public order reference. Never send card numbers, passwords, or guest access links.",
           "heading": "Order support"
         },
         {
-          "body": "For privacy requests, use the privacy contact approved in the launch configuration. We verify the request before exporting data or recording a correction or deletion decision.",
+          "body": "For data access, correction, or deletion requests, email privacy@northline-atelier.example. We verify each request before exporting records or recording a correction or deletion decision.",
           "heading": "Privacy requests"
         },
         {
-          "body": "The merchant's approved legal name, address, and market-specific contact details must be published before production commerce is enabled.",
+          "body": "Operated by Northline Apparel Studio LLC, 410 Mercer St, Suite 300, Seattle, WA 98109, United States. General inquiries: support@northline-atelier.example.",
           "heading": "Merchant details"
         }
       ],
@@ -204,6 +204,10 @@ export const activeExperienceProviderInput: ActiveExperienceProviderInput = {
     {
       "digest": "1111111111111111111111111111111111111111111111111111111111111111",
       "id": "policy.shipping",
+      "route": "/policies/shipping",
+      "slug": "shipping",
+      "title": "Shipping policy",
+      "version": 1,
       "kind": "policy",
       "payload": {
         "effectiveDate": "2026-07-30",
@@ -224,15 +228,15 @@ export const activeExperienceProviderInput: ActiveExperienceProviderInput = {
             "text": "Tracking and exceptions\nShipment notifications include the carrier and tracking reference. Contact support through the secure channel in your order receipt for delivery exceptions."
           }
         ]
-      },
-      "route": "/policies/shipping",
-      "slug": "shipping",
-      "title": "Shipping policy",
-      "version": 1
+      }
     },
     {
       "digest": "1111111111111111111111111111111111111111111111111111111111111111",
       "id": "policy.returns",
+      "route": "/policies/returns",
+      "slug": "returns",
+      "title": "Returns policy",
+      "version": 1,
       "kind": "policy",
       "payload": {
         "effectiveDate": "2026-07-30",
@@ -253,15 +257,15 @@ export const activeExperienceProviderInput: ActiveExperienceProviderInput = {
             "text": "Refund timing\nApproved refunds are sent to the original payment method. Bank and payment-network processing time can vary after the refund is issued."
           }
         ]
-      },
-      "route": "/policies/returns",
-      "slug": "returns",
-      "title": "Returns policy",
-      "version": 1
+      }
     },
     {
       "digest": "1111111111111111111111111111111111111111111111111111111111111111",
       "id": "policy.privacy",
+      "route": "/policies/privacy",
+      "slug": "privacy",
+      "title": "Privacy policy",
+      "version": 1,
       "kind": "policy",
       "payload": {
         "effectiveDate": "2026-07-30",
@@ -282,15 +286,15 @@ export const activeExperienceProviderInput: ActiveExperienceProviderInput = {
             "text": "Providers and international processing\nService providers receive only the data needed for payment, delivery, communications, hosting, or security. We count anonymous page classes and purchase stages without cookies, URLs, device identifiers, or personal data. Optional analytics remain disabled until the applicable consent requirement is met."
           }
         ]
-      },
-      "route": "/policies/privacy",
-      "slug": "privacy",
-      "title": "Privacy policy",
-      "version": 1
+      }
     },
     {
       "digest": "1111111111111111111111111111111111111111111111111111111111111111",
       "id": "policy.terms",
+      "route": "/policies/terms",
+      "slug": "terms",
+      "title": "Terms of service",
+      "version": 1,
       "kind": "policy",
       "payload": {
         "effectiveDate": "2026-07-30",
@@ -311,15 +315,15 @@ export const activeExperienceProviderInput: ActiveExperienceProviderInput = {
             "text": "Consumer rights\nProduct warranties, liability limits, and mandatory consumer rights depend on the enabled market. Nothing in these terms removes rights that cannot lawfully be excluded."
           }
         ]
-      },
-      "route": "/policies/terms",
-      "slug": "terms",
-      "title": "Terms of service",
-      "version": 1
+      }
     },
     {
       "digest": "1111111111111111111111111111111111111111111111111111111111111111",
       "id": "policy.contact",
+      "route": "/policies/contact",
+      "slug": "contact",
+      "title": "Contact",
+      "version": 1,
       "kind": "policy",
       "payload": {
         "effectiveDate": "2026-07-30",
@@ -327,28 +331,28 @@ export const activeExperienceProviderInput: ActiveExperienceProviderInput = {
           {
             "id": "section.contact.1",
             "kind": "paragraph",
-            "text": "Order support\nFor an existing order, use the secure support channel in the order receipt and include the public order reference. Never send card numbers, passwords, or guest access links."
+            "text": "Order support\nFor an existing order, email support@northline-atelier.example (Monday–Friday, 9:00–18:00 PT) or use the support link in your order receipt and include the public order reference. Never send card numbers, passwords, or guest access links."
           },
           {
             "id": "section.contact.2",
             "kind": "paragraph",
-            "text": "Privacy requests\nFor privacy requests, use the privacy contact approved in the launch configuration. We verify the request before exporting data or recording a correction or deletion decision."
+            "text": "Privacy requests\nFor data access, correction, or deletion requests, email privacy@northline-atelier.example. We verify each request before exporting records or recording a correction or deletion decision."
           },
           {
             "id": "section.contact.3",
             "kind": "paragraph",
-            "text": "Merchant details\nThe merchant's approved legal name, address, and market-specific contact details must be published before production commerce is enabled."
+            "text": "Merchant details\nOperated by Northline Apparel Studio LLC, 410 Mercer St, Suite 300, Seattle, WA 98109, United States. General inquiries: support@northline-atelier.example."
           }
         ]
-      },
-      "route": "/policies/contact",
-      "slug": "contact",
-      "title": "Contact",
-      "version": 1
+      }
     },
     {
       "digest": "1111111111111111111111111111111111111111111111111111111111111111",
       "id": "policy.cookies",
+      "route": "/policies/cookies",
+      "slug": "cookies",
+      "title": "Cookie disclosure",
+      "version": 1,
       "kind": "policy",
       "payload": {
         "effectiveDate": "2026-07-30",
@@ -369,11 +373,7 @@ export const activeExperienceProviderInput: ActiveExperienceProviderInput = {
             "text": "Your controls\nClearing essential storage may empty the local cart reference or interrupt checkout. Server-side order and financial records are governed by the privacy and retention process."
           }
         ]
-      },
-      "route": "/policies/cookies",
-      "slug": "cookies",
-      "title": "Cookie disclosure",
-      "version": 1
+      }
     }
   ],
   "environment": "staging",
@@ -630,7 +630,7 @@ export const activeExperienceProviderInput: ActiveExperienceProviderInput = {
       "collectionSlugs": [
         "travel-essentials"
       ],
-      "description": "A relaxed organic-cotton corduroy shirt with source-matched color and size options.",
+      "description": "A relaxed organic-cotton corduroy shirt with a soft, structured drape for everyday layering.",
       "media": [
         {
           "alt": "Relaxed corduroy shirt front view",
@@ -732,8 +732,8 @@ export const activeExperienceProviderInput: ActiveExperienceProviderInput = {
             "Interior storm flap and zipper garage at chin for comfort.",
             "Color may slightly vary depending on your screen."
           ],
-          "eyebrow": "We make you feel special",
-          "heading": "Unique and quirky designs for the latest trends product."
+          "eyebrow": "Fabric & construction",
+          "heading": "Thoughtfully tailored in heavyweight organic cotton twill."
         },
         "detailMediaId": "media_01JFS8DETAIL000000000007",
         "reviewDisplay": {

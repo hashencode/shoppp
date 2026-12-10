@@ -101,7 +101,7 @@ const continueToPayment = async () => {
     <form @submit.prevent="continueToPayment">
       <p class="eyebrow">Secure guest checkout</p>
       <h1>Where should it go?</h1>
-      <p>Availability, price, and delivery are checked again before Stripe opens.</p>
+      <p>Final availability, shipping, and total are confirmed before secure payment.</p>
       <label class="checkout-field">
         Email
         <input v-model="email" type="email" required autocomplete="email" />

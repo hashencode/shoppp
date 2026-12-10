@@ -27,7 +27,6 @@ const properties = defineProps<{
 }>();
 const emit = defineEmits<{ searchOpenChange: [open: boolean] }>();
 
-const highDensity = ref(false);
 const liveMode = inject(liveCommerceModeKey, false);
 const route = useRoute();
 const menuOpen = ref(false);
@@ -48,17 +47,13 @@ function sourceAsset(sourcePath: string): string {
   return properties.resolveAsset(fashionStoreAssetId(sourcePath));
 }
 
-function densityAsset(standardPath: string, highDensityPath: string): string {
-  return sourceAsset(highDensity.value ? highDensityPath : standardPath);
-}
-
 function configuredLogo(): string | undefined {
   const logo = properties.configuration?.logo;
   return logo ? resolveFashionStoreEditorMedia(properties.resolveAsset, logo) : undefined;
 }
 
 const configuredBrandName = computed(
-  () => properties.brandName || properties.configuration?.logo?.alt.trim() || "Lifestyle",
+  () => properties.brandName || properties.configuration?.logo?.alt.trim() || "Shoppp",
 );
 
 function routeHref(path: string): string | undefined {
@@ -68,19 +63,16 @@ function routeHref(path: string): string | undefined {
 }
 
 function fallbackLogo(): string {
-  return densityAsset(
-    "images/demo-fashion-store-logo-black.png",
-    "images/demo-fashion-store-logo-black@2x.png",
-  );
+  return sourceAsset("images/demo-fashion-store-logo-black.png");
 }
 
 function fallbackLogoAt2x(): string {
   return sourceAsset("images/demo-fashion-store-logo-black@2x.png");
 }
 
-onMounted(() => {
-  highDensity.value = window.devicePixelRatio > 1;
-});
+function fallbackLogoSrcSet(): string {
+  return `${fallbackLogo()} 1x, ${fallbackLogoAt2x()} 2x`;
+}
 
 watch(searchOpen, (open) => {
   if (open) miniCart.value?.closeCart();
@@ -239,26 +231,6 @@ defineExpose({ closeTransient });
                 >{{ configuration.socialLink.label }}</a
               >
             </div>
-            <div v-if="!liveMode" class="widget-text icon alt-font">
-              <a :href="unavailableHref" data-fashion-store-route aria-disabled="true"
-                ><FashionStoreIcon name="map-pin" class="d-inline-block me-5px" /><span
-                  class="d-none d-xxl-inline-block"
-                  >Find stores</span
-                ></a
-              >
-            </div>
-            <div v-if="!liveMode" class="widget-text icon alt-font">
-              <a
-                href="https://www.instagram.com/"
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label="Instagram, 100k followers"
-                ><FashionStoreIcon name="instagram" class="d-inline-block me-5px" /><span
-                  class="d-none d-xxl-inline-block"
-                  >100k Followers</span
-                ></a
-              >
-            </div>
           </div>
           <a
             v-if="configuration?.logoPresentation?.visible !== false"
@@ -286,6 +258,7 @@ defineExpose({ closeTransient });
                 :alt="configuration?.logo?.alt ?? ''"
                 class="default-logo"
                 :src="configuredLogo() ?? fallbackLogo()"
+                :srcset="configuredLogo() ? undefined : fallbackLogoSrcSet()"
                 :style="
                   configuration?.logoPresentation
                     ? { width: `${configuration.logoPresentation.width}px` }
@@ -297,6 +270,7 @@ defineExpose({ closeTransient });
                 :alt="configuration?.logo?.alt ?? ''"
                 class="alt-logo"
                 :src="configuredLogo() ?? fallbackLogo()"
+                :srcset="configuredLogo() ? undefined : fallbackLogoSrcSet()"
                 :style="
                   configuration?.logoPresentation
                     ? { width: `${configuration.logoPresentation.width}px` }
@@ -309,6 +283,7 @@ defineExpose({ closeTransient });
                 class="mobile-logo"
                 v-if="configuration?.logoPresentation?.mobileVisible !== false"
                 :src="configuredLogo() ?? fallbackLogo()"
+                :srcset="configuredLogo() ? undefined : fallbackLogoSrcSet()"
                 :style="
                   configuration?.logoPresentation
                     ? { width: `${configuration.logoPresentation.width}px` }
@@ -453,8 +428,8 @@ defineExpose({ closeTransient });
   background: #fff !important;
 }
 .fashion-store-header-canonical {
-  --alt-font: "Plus Jakarta Sans", sans-serif;
-  --primary-font: "Plus Jakarta Sans", sans-serif;
+  --alt-font: "Plus Jakarta Sans", "Plus Jakarta Sans Fallback", sans-serif;
+  --primary-font: "Plus Jakarta Sans", "Plus Jakarta Sans Fallback", sans-serif;
 }
 .fashion-store-header-canonical :deep(.fashion-store-header-labeled-action) {
   font-weight: 600;
@@ -709,6 +684,109 @@ defineExpose({ closeTransient });
     padding: 0 0 8px 15px;
     background: transparent;
     box-shadow: none;
+  }
+}
+
+.fashion-store-header-canonical .navbar-brand {
+  flex: 0 0 auto;
+}
+
+/* Unified right-side utility hierarchy: quiet secondary Search/Account + prominent Bag CTA */
+.fashion-store-header-canonical .fashion-store-header-actions .header-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.fashion-store-header-canonical .fashion-store-header-actions .header-search-icon,
+.fashion-store-header-canonical .fashion-store-header-actions .widget-text.icon,
+.fashion-store-header-canonical .fashion-store-header-actions .header-cart-icon {
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+.fashion-store-header-canonical .fashion-store-header-actions :deep(.search-form-icon),
+.fashion-store-header-canonical .fashion-store-header-actions .fashion-store-header-labeled-action {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 10px !important;
+  border-radius: 6px;
+  font-size: 14px !important;
+  font-weight: 500 !important;
+  line-height: 1 !important;
+  color: #525252 !important;
+  white-space: nowrap;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.fashion-store-header-canonical .fashion-store-header-actions :deep(.search-form-icon:hover),
+.fashion-store-header-canonical .fashion-store-header-actions .fashion-store-header-labeled-action:hover {
+  background: #f5f5f7;
+  color: #111111 !important;
+}
+
+.fashion-store-header-canonical .fashion-store-header-actions :deep(.search-form-icon svg),
+.fashion-store-header-canonical .fashion-store-header-actions .fashion-store-header-labeled-action svg {
+  width: 16px;
+  height: 16px;
+  margin: 0 !important;
+}
+
+.fashion-store-header-canonical .fashion-store-header-actions :deep(.sf-header-bag-trigger) {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 7px;
+  height: 38px;
+  padding: 0 14px !important;
+  margin-left: 4px;
+  border: 0;
+  border-radius: 6px;
+  background: #111111;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+
+.fashion-store-header-canonical .fashion-store-header-actions :deep(.sf-header-bag-trigger:hover) {
+  background: #2b2b2b;
+}
+
+.fashion-store-header-canonical .fashion-store-header-actions :deep(.sf-header-bag-icon) {
+  width: 16px;
+  height: 16px;
+  color: #ffffff;
+}
+
+.fashion-store-header-canonical .fashion-store-header-actions :deep(.sf-header-bag-badge) {
+  position: static !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #111111;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 767.98px) {
+  .fashion-store-header-canonical .fashion-store-header-actions :deep(.sf-header-bag-label) {
+    display: none;
+  }
+  .fashion-store-header-canonical .fashion-store-header-actions :deep(.sf-header-bag-trigger) {
+    padding: 0 10px !important;
   }
 }
 </style>

@@ -48,7 +48,7 @@ function configuredLogo(): string | undefined {
 }
 
 const configuredBrandName = computed(
-  () => properties.brandName || properties.configuration?.logo?.alt.trim() || "Lifestyle",
+  () => properties.brandName || properties.configuration?.logo?.alt.trim() || "Shoppp",
 );
 
 function fallbackLogo(): string {

@@ -1,3 +1,4 @@
+<!-- agent-config:begin -->
 # Admin App Rules
 
 These rules apply only to `apps/admin`. Repository-root rules still apply, and this file takes
@@ -82,3 +83,4 @@ Independent top-level entries must not repeat the page title in a breadcrumb. Ke
 - Preserve explicit, local focus corrections for validation summaries, conflict recovery, or
   removed triggers when their workflow requires them. Do not turn those exceptions into a generic
   focus manager.
+<!-- agent-config:end -->

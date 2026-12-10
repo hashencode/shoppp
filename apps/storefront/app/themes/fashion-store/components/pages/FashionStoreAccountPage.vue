@@ -14,13 +14,18 @@ const data = computed(() => properties.data);
 const remember = ref(false);
 const loginSubmitCount = ref(0);
 const registerSubmitCount = ref(0);
+const accountNotice = ref("");
 
 function submitLogin(): void {
   loginSubmitCount.value += 1;
+  accountNotice.value =
+    "Customer accounts are not yet enabled for this store. Use the link in your order confirmation email to view an existing order.";
 }
 
 function submitRegister(): void {
   registerSubmitCount.value += 1;
+  accountNotice.value =
+    "Customer registration is not yet enabled for this store. You can complete purchases smoothly with guest checkout.";
 }
 </script>
 
@@ -71,17 +76,20 @@ function submitRegister(): void {
               <span class="fs-26 xs-fs-24 alt-font fw-600 text-dark-gray mb-20px d-block"
                 >Member login</span
               >
+              <p v-if="accountNotice" class="fs-14 text-dark-gray mb-20px" role="status" aria-live="polite">
+                {{ accountNotice }}
+              </p>
               <form class="fashion-account-login" @submit.prevent="submitLogin">
                 <label for="fashion-login-email" class="text-dark-gray mb-10px fw-500"
-                  >Username or email address<span class="text-red">*</span></label
+                  >Email address<span class="text-red">*</span></label
                 >
                 <input
                   id="fashion-login-email"
                   class="mb-20px bg-very-light-gray form-control"
                   type="email"
                   name="login-email"
-                  placeholder="Enter your username"
-                  autocomplete="username"
+                  placeholder="Enter your email address"
+                  autocomplete="email"
                   required
                 />
                 <label for="fashion-login-password" class="text-dark-gray mb-10px fw-500"
@@ -109,9 +117,9 @@ function submitRegister(): void {
                     <span class="box fs-14">Remember me</span>
                   </label>
                   <span
-                    class="fs-14 text-dark-gray fw-500 text-decoration-line-bottom ms-auto"
+                    class="fs-14 text-medium-gray fw-500 ms-auto"
                     aria-disabled="true"
-                    >Forget your password?</span
+                    >Forgot your password?</span
                   >
                 </div>
                 <button

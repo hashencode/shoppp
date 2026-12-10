@@ -22,6 +22,15 @@
   src: url("./assets/hero/plus-jakarta-sans-latin.woff2") format("woff2");
 }
 
+@font-face {
+  font-family: "Plus Jakarta Sans Fallback";
+  src: local("Helvetica Neue"), local("Arial");
+  ascent-override: 98%;
+  descent-override: 26%;
+  line-gap-override: 0%;
+  size-adjust: 102%;
+}
+
 /* Keep the Fashion Store's first-paint metrics stable while Nuxt replays the
    preview styles in development. Body-scoped variables outrank later :root
    declarations from the shared upstream theme. */
@@ -31,4 +40,132 @@ body[data-fashion-store-shell="true"] {
   font-family: var(--primary-font);
   font-size: 17px;
   line-height: 32px;
+}
+
+body[data-fashion-store-shell="true"][data-sf-redesign-shell="v2"] {
+  --alt-font:
+    "Plus Jakarta Sans",
+    "Plus Jakarta Sans Fallback",
+    -apple-system,
+    BlinkMacSystemFont,
+    "SF Pro Text",
+    "Segoe UI",
+    system-ui,
+    sans-serif;
+  --primary-font:
+    "Plus Jakarta Sans",
+    "Plus Jakarta Sans Fallback",
+    -apple-system,
+    BlinkMacSystemFont,
+    "SF Pro Text",
+    "Segoe UI",
+    system-ui,
+    sans-serif;
+  font-family: var(--primary-font);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+html[data-fashion-store-document="true"],
+html:has(body[data-sf-redesign-shell="v2"]) {
+  scrollbar-gutter: stable;
+}
+
+/* Unified V2 container rail (1360px wide / 1200px focused task pages) and pure white canvas.
+   Overrides legacy main.css warm paper (#f6f3ec) / surface (#fffdf8) tokens so no brownish tint
+   bleeds into the page background, section gaps, or form inputs. */
+html:has(body[data-sf-redesign-shell="v2"]),
+body[data-fashion-store-shell="true"][data-sf-redesign-shell="v2"] {
+  --paper: #ffffff;
+  --surface: #ffffff;
+  background-color: #ffffff !important;
+  background: #ffffff !important;
+}
+
+body[data-fashion-store-shell="true"][data-sf-redesign-shell="v2"] {
+  --sf-container-wide: 1360px;
+  --sf-container-narrow: 1200px;
+  --sf-container-gutter: clamp(20px, 4vw, 48px);
+}
+
+body[data-fashion-store-shell="true"][data-sf-redesign-shell="v2"]
+  :is(
+    [data-home-section="services"],
+    [data-home-section="categories"],
+    [data-home-section="brands"],
+    [data-home-section="magazine"],
+    [data-decor-region]
+  ) {
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+  background-color: #ffffff !important;
+  background-image: none !important;
+}
+
+body[data-fashion-store-shell="true"][data-sf-redesign-shell="v2"]
+  :is([data-home-section="promotion"], [data-home-section="collection"]) {
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+
+/* Content-rail sections stay aligned to the 1360px reading/browsing rail,
+   while full-width chrome (header/footer) and edge-to-edge bands (promotion,
+   edge-breaking collection carousel, horizontal dividers) remain fluid 100%. */
+body[data-fashion-store-shell="true"][data-sf-redesign-shell="v2"]
+  :is(
+    [data-home-section="services"],
+    [data-home-section="categories"],
+    [data-home-section="brands"],
+    [data-home-section="magazine"],
+    [data-decor-region]
+  )
+  > :is(.container, .container-fluid) {
+  max-width: var(--sf-container-wide, 1360px) !important;
+  width: 100%;
+  margin-left: auto !important;
+  margin-right: auto !important;
+  padding-left: var(--sf-container-gutter, clamp(20px, 4vw, 48px)) !important;
+  padding-right: var(--sf-container-gutter, clamp(20px, 4vw, 48px)) !important;
+}
+
+body[data-fashion-store-shell="true"][data-sf-redesign-shell="v2"]
+  .fashion-store-header-canonical
+  .navbar
+  > .container-fluid {
+  max-width: 100% !important;
+  padding-left: var(--sf-container-gutter, clamp(20px, 4vw, 48px)) !important;
+  padding-right: var(--sf-container-gutter, clamp(20px, 4vw, 48px)) !important;
+}
+
+body[data-fashion-store-shell="true"][data-sf-redesign-shell="v2"]
+  .fashion-store-footer-canonical {
+  overflow-x: clip;
+}
+
+body[data-fashion-store-shell="true"][data-sf-redesign-shell="v2"]
+  .fashion-store-footer-canonical
+  > :is(.container, .container-fluid) {
+  max-width: 100% !important;
+  width: 100% !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+  padding-left: var(--sf-container-gutter, clamp(20px, 4vw, 48px)) !important;
+  padding-right: var(--sf-container-gutter, clamp(20px, 4vw, 48px)) !important;
+}
+
+body[data-fashion-store-shell="true"][data-sf-redesign-shell="v2"]
+  .fashion-store-footer-canonical
+  .divider-style-03 {
+  width: auto !important;
+  margin-left: calc(var(--sf-container-gutter, clamp(20px, 4vw, 48px)) * -1 - 15px) !important;
+  margin-right: calc(var(--sf-container-gutter, clamp(20px, 4vw, 48px)) * -1 - 15px) !important;
+}
+
+body[data-fashion-store-shell="true"][data-sf-redesign-shell="v2"]
+  :is([data-home-section], [data-decor-region], .fashion-store-footer-canonical)
+  :is(.container, .container-fluid)
+  :is(.container, .container-fluid) {
+  max-width: 100% !important;
+  padding-left: 0 !important;
+  padding-right: 0 !important;
 }

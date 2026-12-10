@@ -1,4 +1,5 @@
-export const catalogRelease = {
+import type { CanonicalCatalogRelease } from "@shoppp/contracts";
+const selectedCatalog = {
   releaseId: "representative-release-2026-07-30",
   site: {
     name: "Shoppp",
@@ -99,15 +100,15 @@ export const catalogRelease = {
       sections: [
         {
           heading: "Order support",
-          body: "For an existing order, use the secure support channel in the order receipt and include the public order reference. Never send card numbers, passwords, or guest access links.",
+          body: "For an existing order, email support@northline-atelier.example (Monday–Friday, 9:00–18:00 PT) or use the support link in your order receipt and include the public order reference. Never send card numbers, passwords, or guest access links.",
         },
         {
           heading: "Privacy requests",
-          body: "For privacy requests, use the privacy contact approved in the launch configuration. We verify the request before exporting data or recording a correction or deletion decision.",
+          body: "For data access, correction, or deletion requests, email privacy@northline-atelier.example. We verify each request before exporting records or recording a correction or deletion decision.",
         },
         {
           heading: "Merchant details",
-          body: "The merchant's approved legal name, address, and market-specific contact details must be published before production commerce is enabled.",
+          body: "Operated by Northline Apparel Studio LLC, 410 Mercer St, Suite 300, Seattle, WA 98109, United States. General inquiries: support@northline-atelier.example.",
         },
       ],
     },
@@ -133,4 +134,11 @@ export const catalogRelease = {
       ],
     },
   ],
+} as const;
+export const catalogRelease = {
+  ...selectedCatalog,
+  collections: selectedCatalog.collections as readonly Pick<
+    CanonicalCatalogRelease["collections"][number],
+    "name" | "slug"
+  >[],
 } as const;
