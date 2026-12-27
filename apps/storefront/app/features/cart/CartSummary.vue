@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Cart } from "@shoppp/contracts";
+import { formatCommerceMoney } from "~/theme-engine/runtime-commerce";
 
 withDefaults(defineProps<{ cart: Cart; disabled?: boolean; headingLevel?: "h1" | "h2" }>(), {
   headingLevel: "h2",
@@ -9,8 +10,7 @@ const emit = defineEmits<{
   update: [variantId: string, quantity: number];
 }>();
 
-const money = (amount: number, currency: string) =>
-  new Intl.NumberFormat("en", { style: "currency", currency }).format(amount / 100);
+const money = (amount: number, currency: string) => formatCommerceMoney(amount, currency, "en");
 </script>
 
 <template>

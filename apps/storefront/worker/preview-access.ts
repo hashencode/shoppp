@@ -1,3 +1,5 @@
+import { orderAccessAssetPath } from "./order-assets";
+
 interface PreviewAuthorizationService {
   fetch(request: Request): Promise<Response>;
 }
@@ -698,7 +700,11 @@ export function createPreviewAccessHandler(options: { now?: () => Date } = {}) {
     }
     let assetPath: string;
     try {
-      assetPath = normalizePreviewRequestAssetPath(requestUrl.pathname);
+      normalizePreviewAssetPath(requestUrl.pathname);
+      const resolvedPathname = requestUrl.pathname.startsWith("/orders/")
+        ? orderAccessAssetPath(requestUrl.pathname)
+        : requestUrl.pathname;
+      assetPath = normalizePreviewRequestAssetPath(resolvedPathname);
     } catch {
       return responseWithSecurity("Preview asset path is invalid.", configuredOrigin.origin, 400);
     }

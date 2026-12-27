@@ -414,7 +414,9 @@ describe("Fashion Store preview registration", () => {
     expect(upstreamIndex).toBeGreaterThan(criticalIndex);
     expect(nuxtConfig).toContain('typeCheck: process.env.NUXT_TYPECHECK !== "false"');
     expect(nuxtConfig).toContain("concurrency: 8");
-    expect(criticalStyles.match(/@font-face/g)).toHaveLength(3);
+    const fontFaces = criticalStyles.match(/@font-face\s*\{[^}]*\}/g) ?? [];
+    expect(fontFaces.filter((block) => block.includes("url("))).toHaveLength(3);
+    expect(fontFaces.filter((block) => block.includes("local("))).toHaveLength(1);
     expect(criticalStyles).toContain("font-display: swap");
     expect(criticalStyles).toContain('body[data-fashion-store-shell="true"]');
     expect(criticalStyles).toContain('--primary-font: "Figtree", sans-serif');
@@ -435,8 +437,8 @@ describe("Fashion Store preview registration", () => {
     }
     expect(shell).toContain('key: "fashion-store-figtree-font"');
     expect(shell).toContain('key: "fashion-store-outfit-font"');
-    expect(shell.match(/as: "font" as const/g)).toHaveLength(2);
-    expect(shell.match(/type: "font\/woff2"/g)).toHaveLength(2);
+    expect(shell.match(/as: "font" as const/g)).toHaveLength(3);
+    expect(shell.match(/type: "font\/woff2"/g)).toHaveLength(3);
     expect(hero).toContain('from "../assets/hero/plus-jakarta-sans-latin.woff2?url"');
     expect(hero).toContain('key: "fashion-store-plus-jakarta-font"');
     expect(hero).toContain('rel: "preload"');

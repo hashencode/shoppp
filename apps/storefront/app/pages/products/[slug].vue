@@ -10,7 +10,13 @@ import {
   runtimeCommercePortKey,
   toRuntimeProductState,
 } from "~/theme-engine/runtime-commerce";
-import { breadcrumbStructuredData, canonicalUrl, productStructuredData } from "~/utils/seo";
+import {
+  breadcrumbStructuredData,
+  canonicalUrl,
+  productStructuredData,
+  resolveMediaUrl,
+  serializeJsonLd,
+} from "~/utils/seo";
 
 definePageMeta({ layout: false });
 
@@ -66,7 +72,7 @@ useSeoMeta({
   ogTitle: product.seoTitle,
   ogDescription: product.seoDescription,
   ogUrl: canonical,
-  ogImage: image ? canonicalUrl(siteOrigin, image.src) : undefined,
+  ogImage: image ? resolveMediaUrl(siteOrigin, image.src) : undefined,
   twitterCard: "summary_large_image",
 });
 useHead({
@@ -74,11 +80,11 @@ useHead({
   script: [
     {
       type: "application/ld+json",
-      innerHTML: JSON.stringify(productStructuredData(product, siteOrigin)),
+      innerHTML: serializeJsonLd(productStructuredData(product, siteOrigin)),
     },
     {
       type: "application/ld+json",
-      innerHTML: JSON.stringify(
+      innerHTML: serializeJsonLd(
         breadcrumbStructuredData(
           [
             { name: "Home", path: "/" },

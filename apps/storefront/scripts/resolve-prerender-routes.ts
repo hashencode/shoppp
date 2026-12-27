@@ -3,7 +3,7 @@ import type { CanonicalCatalogRelease, CatalogReleaseV3 } from "@shoppp/contract
 import { themeRoutePaths } from "../app/theme-engine/routes";
 import { fashionStoreThemeRoutes } from "../app/themes/fashion-store/page-contracts";
 
-export const previewPlatformRoutes = ["/checkout/complete"] as const;
+export const previewPlatformRoutes = ["/checkout/complete", "/orders/access"] as const;
 export const productionPlatformRoutes = [
   "/cart",
   "/checkout",

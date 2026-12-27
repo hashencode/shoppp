@@ -33,6 +33,23 @@ export interface SeoProduct {
 export const canonicalUrl = (origin: string, path: string) =>
   `${origin.replace(/\/$/, "")}${path.startsWith("/") ? path : `/${path}`}`;
 
+export const resolveMediaUrl = (origin: string, src: string) => new URL(src, origin).href;
+
+export const serializeJsonLd = (value: unknown): string =>
+  JSON.stringify(value)
+    .replaceAll("<", "\\u003c")
+    .replaceAll(">", "\\u003e")
+    .replaceAll("&", "\\u0026")
+    .replaceAll("\u2028", "\\u2028")
+    .replaceAll("\u2029", "\\u2029");
+
+function formatStructuredPrice(amount: number, currency: string): string {
+  const digits =
+    new Intl.NumberFormat("en-US", { currency, style: "currency" }).resolvedOptions()
+      .maximumFractionDigits ?? 2;
+  return (amount / 10 ** digits).toFixed(digits);
+}
+
 export const storefrontShareImage = (
   release: CatalogRelease,
   product?: Pick<SeoProduct, "media">,
@@ -40,7 +57,7 @@ export const storefrontShareImage = (
   const image =
     product?.media[0] ??
     (release.schemaVersion === 3 ? release.identity.socialShareMedia : undefined);
-  return image ? new URL(image.src, release.site.origin).href : undefined;
+  return image ? resolveMediaUrl(release.site.origin, image.src) : undefined;
 };
 
 export const productStructuredData = (product: SeoProduct, origin: string) => {
@@ -50,12 +67,12 @@ export const productStructuredData = (product: SeoProduct, origin: string) => {
     "@type": "Product",
     name: product.name,
     description: product.description,
-    image: product.media.map((media) => canonicalUrl(origin, media.src)),
+    image: product.media.map((media) => resolveMediaUrl(origin, media.src)),
     sku: product.variants[0]?.sku,
     offers: price
       ? {
           "@type": "Offer",
-          price: (price.amount / 100).toFixed(2),
+          price: formatStructuredPrice(price.amount, price.currency),
           priceCurrency: price.currency,
           url: canonicalUrl(origin, `/products/${product.slug}`),
         }

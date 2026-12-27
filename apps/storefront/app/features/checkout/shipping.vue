@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import type { ShippingMethodQuote } from "@shoppp/contracts";
+import { formatCommerceMoney } from "~/theme-engine/runtime-commerce";
 
 withDefaults(
   defineProps<{ currency: string; methods: ShippingMethodQuote[]; showLegend?: boolean }>(),
   { showLegend: true },
 );
 const model = defineModel<string | undefined>();
-const money = (amount: number, currency: string) =>
-  new Intl.NumberFormat("en", { style: "currency", currency }).format(amount / 100);
+const money = (amount: number, currency: string) => formatCommerceMoney(amount, currency, "en");
 </script>
 
 <template>

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { formatCommerceMoney } from "~/theme-engine/runtime-commerce";
+
 defineProps<{
   product: {
     slug: string;
@@ -11,7 +13,7 @@ defineProps<{
 }>();
 
 const formatMoney = (amount: number, currency: string) =>
-  new Intl.NumberFormat("en", { style: "currency", currency }).format(amount / 100);
+  formatCommerceMoney(amount, currency, "en");
 </script>
 
 <template>

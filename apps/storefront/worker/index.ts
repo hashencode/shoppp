@@ -45,6 +45,14 @@ export default {
   },
 };
 
+const BLOCKED_PUBLIC_API_PREFIXES = ["/admin", "/internal", "/build", "/webhooks"] as const;
+
+function isBlockedPublicApiPath(pathname: string): boolean {
+  return BLOCKED_PUBLIC_API_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+  );
+}
+
 async function compiledMarker(
   request: Request,
   environment: Environment,
@@ -53,19 +61,27 @@ async function compiledMarker(
   const asset = await environment.ASSETS.fetch(
     new Request(new URL("/__shoppp-release.json", request.url)),
   );
-  if (!asset.ok) return null;
+  if (asset.status === 404) return null;
+  if (!asset.ok) throw new Error(`Release marker fetch failed with HTTP ${asset.status}.`);
   return storefrontReleaseMarkerSchema.parse(await asset.json());
 }
 
 async function publicApiRequest(request: Request, environment: Environment): Promise<Response> {
   const upstream = upstreamApiRequest(request);
+  const upstreamPath = new URL(upstream.url).pathname;
+  if (isBlockedPublicApiPath(upstreamPath)) {
+    return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
+  }
   try {
     const marker = await compiledMarker(request, environment);
-    if (!marker) return environment.API.fetch(upstream);
     const headers = new Headers(upstream.headers);
-    headers.delete("X-Preview-Catalog-Release");
-    headers.set("X-Storefront-Catalog-Release", marker.identity.catalogReleaseId);
-    headers.set("X-Storefront-Catalog-Manifest-Digest", marker.identity.catalogManifestDigest);
+    headers.delete("X-Storefront-Catalog-Release");
+    headers.delete("X-Storefront-Catalog-Manifest-Digest");
+    if (marker) {
+      headers.delete("X-Preview-Catalog-Release");
+      headers.set("X-Storefront-Catalog-Release", marker.identity.catalogReleaseId);
+      headers.set("X-Storefront-Catalog-Manifest-Digest", marker.identity.catalogManifestDigest);
+    }
     return environment.API.fetch(new Request(upstream, { headers }));
   } catch {
     return new Response(null, { status: 503, headers: { "Cache-Control": "no-store" } });

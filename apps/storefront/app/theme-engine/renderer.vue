@@ -79,7 +79,12 @@ const rendererShellViewModel = computed(() => {
 provide(storefrontPresentationShellKey, rendererShellViewModel);
 useHead(() => {
   const css = themeStyleCss(properties.template.styles);
-  return { htmlAttrs: { "data-shoppp-theme-styles": css ? "true" : undefined }, style: css ? [{ key: "shoppp-theme-styles", innerHTML: css }] : [] };
+  return {
+    htmlAttrs: { "data-shoppp-theme-styles": css ? "true" : undefined },
+    style: css
+      ? [{ "data-shoppp-theme-styles": "true", innerHTML: css, key: "shoppp-theme-styles" }]
+      : [],
+  };
 });
 </script>
 

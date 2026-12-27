@@ -93,8 +93,18 @@ function variantLabel(options: Readonly<Record<string, string>>): string {
     .join(" · ");
 }
 
+export function currencyFractionDigits(currency: string, locale = "en-US"): number {
+  return (
+    new Intl.NumberFormat(locale, { currency, style: "currency" }).resolvedOptions()
+      .maximumFractionDigits ?? 2
+  );
+}
+
 export function formatCommerceMoney(amount: number, currency: string, locale = "en-US"): string {
-  return new Intl.NumberFormat(locale, { currency, style: "currency" }).format(amount / 100);
+  const digits = currencyFractionDigits(currency, locale);
+  return new Intl.NumberFormat(locale, { currency, style: "currency" }).format(
+    amount / 10 ** digits,
+  );
 }
 
 export function toRuntimeProductState(product: Product, currency: string): RuntimeProductState {

@@ -10,10 +10,14 @@ export function assertStaticPageHtml(input: {
   if (previewBuild && !/<meta[^>]+name="robots"[^>]+content="noindex, nofollow"/.test(html)) {
     throw new Error(`${route} preview HTML must be non-indexable.`);
   }
+  const htmlWithoutThemeVariables = html.replace(
+    /<style\b[^>]*\bdata-shoppp-theme-styles="true"[^>]*>[\s\S]*?<\/style>/gi,
+    "",
+  );
   if (
     previewBuild &&
     (!/<link[^>]+rel="stylesheet"[^>]+href="\/_nuxt\/[^"]+\.css"/.test(html) ||
-      /<style\b/i.test(html))
+      /<style\b/i.test(htmlWithoutThemeVariables))
   ) {
     throw new Error(`${route} preview CSS must remain external and cacheable.`);
   }

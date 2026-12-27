@@ -8,6 +8,7 @@ import {
   storefrontPlatformPresentationKey,
   storefrontPresentationShellKey,
 } from "~/theme-engine/presentation-context";
+import { formatCommerceMoney } from "~/theme-engine/runtime-commerce";
 import { canonicalUrl } from "~/utils/seo";
 
 const route = useRoute();
@@ -38,8 +39,7 @@ const canCheck = computed(() => error.value === "unavailable" || access.value?.s
 const canReturn = computed(
   () => Boolean(error.value) || access.value?.status === "expired" || access.value?.status === "failed",
 );
-const money = (amount: number, currency: string) =>
-  new Intl.NumberFormat("en", { style: "currency", currency }).format(amount / 100);
+const money = (amount: number, currency: string) => formatCommerceMoney(amount, currency, "en");
 
 useSeoMeta({ title: "Your order | Shoppp", robots: "noindex, nofollow" });
 useHead({
@@ -80,10 +80,13 @@ async function loadOrder(fresh = false) {
   }
 }
 
+let stopTokenWatch: (() => void) | undefined;
 onMounted(() => {
-  watch(token, () => loadOrder(true), { immediate: true });
+  stopTokenWatch = watch(token, () => loadOrder(true), { immediate: true });
 });
 onBeforeUnmount(() => {
+  stopTokenWatch?.();
+  stopTokenWatch = undefined;
   requestVersion += 1;
 });
 </script>
