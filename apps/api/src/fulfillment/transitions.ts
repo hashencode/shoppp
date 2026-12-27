@@ -6,6 +6,7 @@ import type { ApiEnvironment } from "../http/context";
 import { ApiError } from "../http/errors";
 import { recordAuditEvent } from "../iam/audit";
 import { actorTypeForPrincipal } from "../iam/permissions";
+import { normalizeAuditReason } from "../security/audit-reason";
 import { getOrderDetail } from "../orders/queries";
 
 interface OperationalOrder {
@@ -42,6 +43,7 @@ export async function transitionOrderFulfillment(
   reference: string,
   input: FulfillmentTransitionRequest,
 ) {
+  const reason = normalizeAuditReason(input.reason);
   const order = await context.env.DB.prepare(
     `SELECT id, payment_status, order_status, fulfillment_status
        FROM orders WHERE public_reference = ?`,
@@ -145,7 +147,7 @@ export async function transitionOrderFulfillment(
       toStatus: input.toStatus,
       trackingNumber: input.trackingNumber,
     },
-    reason: input.reason,
+    reason,
     requestId: context.get("requestId"),
     result: "succeeded",
     targetId: order.id,

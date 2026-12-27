@@ -5,6 +5,7 @@ import type { ApiEnvironment } from "../http/context";
 import { ApiError } from "../http/errors";
 import { recordAuditEvent } from "../iam/audit";
 import { actorTypeForPrincipal } from "../iam/permissions";
+import { normalizeAuditReason } from "../security/audit-reason";
 import { getOrderDetail } from "../orders/queries";
 import { PaymentProviderError, type PaymentProvider, type ProviderRefund } from "../payments/port";
 
@@ -111,6 +112,8 @@ export async function createRefundEffect(
   provider: PaymentProvider,
   idempotencyKey: string,
 ): Promise<RefundEffect> {
+  const reason = normalizeAuditReason(input.reason);
+  const normalizedInput: RefundRequest = { ...input, reason };
   const order = await context.env.DB.prepare(
     `SELECT id, provider_payment_id, currency, grand_total_amount, payment_status
        FROM orders WHERE public_reference = ?`,
@@ -177,18 +180,18 @@ export async function createRefundEffect(
     ).bind(`re_${crypto.randomUUID().replaceAll("-", "")}`, refundId, input.reason, now),
   ]);
 
-  let created: ProviderRefund;
+  let created: ProviderRefund | undefined;
   let authoritative: ProviderRefund;
   try {
     created = await provider.createRefund({
-      amount: input.amount,
+      amount: normalizedInput.amount,
       currency: order.currency,
       idempotencyKey,
       orderId: order.id,
       paymentId: order.provider_payment_id,
       refundId,
     });
-    validateProviderRefund(created, order, refundId, input.amount);
+    validateProviderRefund(created, order, refundId, normalizedInput.amount);
     await context.env.DB.prepare(
       `UPDATE refunds
           SET provider_refund_id = ?, provider_status = ?, updated_at = ?
@@ -197,11 +200,15 @@ export async function createRefundEffect(
       .bind(created.id, created.status, new Date().toISOString(), refundId)
       .run();
     authoritative = await provider.retrieveRefund(created.id);
-    validateProviderRefund(authoritative, order, refundId, input.amount);
+    validateProviderRefund(authoritative, order, refundId, normalizedInput.amount);
   } catch (error) {
     const code =
       error instanceof PaymentProviderError ? error.code : "provider_refund_reconciliation_failed";
-    await markRefundFailure(context, refundId, order, input.reason, code);
+    const definitivelyRejectedBeforeCreate =
+      !created && error instanceof PaymentProviderError && !error.retryable;
+    if (definitivelyRejectedBeforeCreate) {
+      await markRefundFailure(context, refundId, order, normalizedInput.reason, code);
+    }
     throw error instanceof PaymentProviderError
       ? error
       : new PaymentProviderError(

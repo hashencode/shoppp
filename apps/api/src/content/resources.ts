@@ -144,11 +144,11 @@ async function inclusions(db: D1Database, kind: ContentKind, resources: ContentR
          FROM catalog_release_sources source
          JOIN catalog_releases release ON release.id = source.release_id
         WHERE source.source_kind = ?
-          AND source.source_id IN (${ids.map(() => "?").join(",")})
+          AND source.source_id IN (SELECT value FROM json_each(?))
           AND ((release.purpose = 'private-preview' AND release.candidate_status = 'succeeded')
             OR release.status = 'deployed')`,
     )
-    .bind(kind, ...ids)
+    .bind(kind, JSON.stringify(ids))
     .all<{
       candidate_status: string;
       purpose: string;
@@ -422,22 +422,20 @@ export async function updateContent(
   return getContent(context.env.DB, kind, id);
 }
 
-async function backlinks(context: Context<ApiEnvironment>, kind: ContentKind, row: ContentRow) {
-  const raw =
-    kind === "page"
-      ? await findPageBacklinks(
-          context.env.DB,
-          row.content_id,
-          row.version,
-          context.env.ENVIRONMENT,
-        )
-      : await findArticleBacklinks(
-          context.env.DB,
-          row.content_id,
-          row.version,
-          context.env.ENVIRONMENT,
-        );
-  return filterStorefrontBacklinks(raw, context.get("principal").permissions);
+async function rawBacklinks(context: Context<ApiEnvironment>, kind: ContentKind, row: ContentRow) {
+  return kind === "page"
+    ? findPageBacklinks(
+        context.env.DB,
+        row.content_id,
+        row.version,
+        context.env.ENVIRONMENT,
+      )
+    : findArticleBacklinks(
+        context.env.DB,
+        row.content_id,
+        row.version,
+        context.env.ENVIRONMENT,
+      );
 }
 
 export async function transitionContent(
@@ -497,14 +495,14 @@ export async function transitionContent(
         ) === index,
     );
   for (const target of backlinkTargets) {
-    const references = await backlinks(context, kind, target);
-    if (references.length) {
+    const raw = await rawBacklinks(context, kind, target);
+    if (raw.length) {
       throw new ApiError(
         409,
         "content_referenced",
         "Remove current references before continuing.",
         {
-          backlinks: references,
+          backlinks: filterStorefrontBacklinks(raw, context.get("principal").permissions),
         },
       );
     }

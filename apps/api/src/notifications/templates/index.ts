@@ -36,7 +36,12 @@ function escapeHtml(value: string): string {
 }
 
 function money(amount: number, currency: string): string {
-  return new Intl.NumberFormat("en", { currency, style: "currency" }).format(amount / 100);
+  const digits =
+    new Intl.NumberFormat("en", { currency, style: "currency" }).resolvedOptions()
+      .maximumFractionDigits ?? 2;
+  return new Intl.NumberFormat("en", { currency, style: "currency" }).format(
+    amount / 10 ** digits,
+  );
 }
 
 function titleFor(type: CommerceNotificationType): string {

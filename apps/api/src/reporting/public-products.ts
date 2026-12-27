@@ -17,13 +17,36 @@ export async function getPublicRelease(
   releaseId?: string,
 ): Promise<PublicRelease | null> {
   const row = await env.DB.prepare(
-    `SELECT id, manifest_json FROM catalog_releases
-      WHERE status = 'deployed' AND purpose = 'public' AND environment = ?
-        AND deployed_at IS NOT NULL ${releaseId === undefined ? "" : "AND id = ?"}
-      ORDER BY deployed_at DESC, id DESC LIMIT 1`,
+    `SELECT cr.id,
+            cr.manifest_json,
+            EXISTS (
+              SELECT 1 FROM storefront_publications p
+               WHERE p.catalog_release_id = cr.id
+                 AND p.environment = ?
+                 AND p.status = 'succeeded'
+            ) AS activated_publication
+       FROM catalog_releases cr
+      WHERE cr.status = 'deployed'
+        AND cr.environment = ?
+        AND cr.deployed_at IS NOT NULL
+        AND (
+          cr.purpose = 'public'
+          OR EXISTS (
+            SELECT 1 FROM storefront_publications p
+             WHERE p.catalog_release_id = cr.id
+               AND p.environment = ?
+               AND p.status = 'succeeded'
+          )
+        )
+        ${releaseId === undefined ? "" : "AND cr.id = ?"}
+      ORDER BY cr.deployed_at DESC, cr.id DESC LIMIT 1`,
   )
-    .bind(...(releaseId === undefined ? [env.ENVIRONMENT] : [env.ENVIRONMENT, releaseId]))
-    .first<{ id: string; manifest_json: string }>();
+    .bind(
+      ...(releaseId === undefined
+        ? [env.ENVIRONMENT, env.ENVIRONMENT, env.ENVIRONMENT]
+        : [env.ENVIRONMENT, env.ENVIRONMENT, env.ENVIRONMENT, releaseId]),
+    )
+    .first<{ activated_publication: number; id: string; manifest_json: string }>();
   if (!row) return null;
   let value: unknown;
   try {
@@ -36,7 +59,8 @@ export async function getPublicRelease(
   const release = parsed.data;
   if (
     release.schemaVersion === 3 &&
-    (release.environment !== env.ENVIRONMENT || release.purpose !== "public")
+    (release.environment !== env.ENVIRONMENT ||
+      (release.purpose !== "public" && row.activated_publication !== 1))
   )
     return null;
   return release;

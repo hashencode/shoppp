@@ -60,12 +60,14 @@ export interface CreateHostedSessionInput {
 export interface VerifiedProviderEvent {
   readonly createdAt: string;
   readonly id: string;
+  readonly refund?: ProviderRefund;
   readonly session?: ProviderSession;
   readonly type:
     | "checkout.completed"
     | "checkout.expired"
     | "checkout.payment_failed"
     | "checkout.payment_succeeded"
+    | "refund.updated"
     | "ignored";
 }
 

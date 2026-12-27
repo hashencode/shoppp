@@ -32,12 +32,13 @@ export async function dispatchPendingNotifications(
     .all<{ id: string }>();
   if (!jobs.results.length) return 0;
   await queue.sendBatch(jobs.results.map((job) => ({ body: { jobId: job.id } })));
-  const placeholders = jobs.results.map(() => "?").join(", ");
   await db
     .prepare(
-      `UPDATE notification_jobs SET enqueued_at = ?, updated_at = ? WHERE id IN (${placeholders})`,
+      `UPDATE notification_jobs
+          SET enqueued_at = ?, updated_at = ?
+        WHERE id IN (SELECT value FROM json_each(?))`,
     )
-    .bind(now, now, ...jobs.results.map((job) => job.id))
+    .bind(now, now, JSON.stringify(jobs.results.map((job) => job.id)))
     .run();
   return jobs.results.length;
 }

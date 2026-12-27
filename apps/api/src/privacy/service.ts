@@ -9,6 +9,7 @@ import type { ApiEnvironment } from "../http/context";
 import { ApiError } from "../http/errors";
 import { recordAuditEvent } from "../iam/audit";
 import { actorTypeForPrincipal } from "../iam/permissions";
+import { normalizeAuditReason } from "../security/audit-reason";
 
 const EXPORT_TTL_MS = 7 * 24 * 60 * 60 * 1_000;
 
@@ -100,6 +101,7 @@ export async function createPrivacyRequest(
   context: Context<ApiEnvironment>,
   input: CreatePrivacyRequest,
 ): Promise<PrivacyRequest> {
+  const reason = normalizeAuditReason(input.reason);
   const id = `prv_${crypto.randomUUID().replaceAll("-", "")}`;
   const normalizedEmail = input.email.trim().toLowerCase();
   const hash = await subjectHash(normalizedEmail);
@@ -193,7 +195,7 @@ export async function createPrivacyRequest(
       matchedOrderCount: commerceData.length,
       subjectReference: hash.slice(0, 12),
     },
-    reason: input.reason,
+    reason,
     requestId: context.get("requestId"),
     result: "succeeded",
     targetId: id,

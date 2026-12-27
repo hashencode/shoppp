@@ -277,12 +277,10 @@ export async function listReportOrders(
   }
 
   // Include older orders refunded in-window so the drill-down reconciles to net sales.
-  const refundOrderIds = [...refundByOrder.keys()].filter(
-    (id) => !events.orders.some((order) => order.id === id),
-  );
+  const inWindowOrderIds = new Set(events.orders.map((order) => order.id));
+  const refundOrderIds = [...refundByOrder.keys()].filter((id) => !inWindowOrderIds.has(id));
   let olderOrders: OrderMetricRow[] = [];
   if (refundOrderIds.length) {
-    const placeholders = refundOrderIds.map(() => "?").join(", ");
     const rows = await db
       .prepare(
         `SELECT id, public_reference, email, currency, grand_total_amount,
@@ -290,9 +288,9 @@ export async function listReportOrders(
                 environment, test_mode
            FROM orders
           WHERE environment = ? AND test_mode = 0 AND currency = ?
-            AND id IN (${placeholders})`,
+            AND id IN (SELECT value FROM json_each(?))`,
       )
-      .bind(environment, input.currency, ...refundOrderIds)
+      .bind(environment, input.currency, JSON.stringify(refundOrderIds))
       .all<OrderMetricRow>();
     olderOrders = rows.results;
   }

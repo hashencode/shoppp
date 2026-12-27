@@ -8,6 +8,7 @@ import {
 } from "./automation/queue-consumer";
 import { startScheduledD1Backup } from "./operations/d1-backup";
 import { cleanupExpiredAdminAuthState } from "./iam/password-auth";
+import { cleanupExpiredIdempotencyClaims } from "./middleware/idempotency";
 import { cleanupExpiredStorefrontPreviews } from "./storefront-experience/cleanup";
 
 export { NotificationDeliveryWorkflow } from "./automation/workflows";
@@ -26,12 +27,45 @@ export default {
       await startScheduledD1Backup(env.BACKUP_WORKFLOW, controller.scheduledTime);
       return;
     }
-    await cleanupExpiredStorefrontPreviews(env, new Date(controller.scheduledTime));
-    await expireDueReservations(env.DB);
-    await cleanupTraffic(env.DB, controller.scheduledTime);
-    await cleanupExpiredAdminAuthState(env.DB, new Date(controller.scheduledTime));
-    if (env.NOTIFICATION_QUEUE) {
-      await dispatchPendingNotifications(env.DB, env.NOTIFICATION_QUEUE);
+    const scheduledDate = new Date(controller.scheduledTime);
+    const tasks: Array<{ name: string; run: () => Promise<unknown> }> = [
+      {
+        name: "cleanupExpiredStorefrontPreviews",
+        run: () => cleanupExpiredStorefrontPreviews(env, scheduledDate),
+      },
+      { name: "expireDueReservations", run: () => expireDueReservations(env.DB) },
+      { name: "cleanupTraffic", run: () => cleanupTraffic(env.DB, controller.scheduledTime) },
+      {
+        name: "cleanupExpiredAdminAuthState",
+        run: () => cleanupExpiredAdminAuthState(env.DB, scheduledDate),
+      },
+      {
+        name: "cleanupExpiredIdempotencyClaims",
+        run: () => cleanupExpiredIdempotencyClaims(env.DB, scheduledDate.toISOString()),
+      },
+      ...(env.NOTIFICATION_QUEUE
+        ? [
+            {
+              name: "dispatchPendingNotifications",
+              run: () => dispatchPendingNotifications(env.DB, env.NOTIFICATION_QUEUE!),
+            },
+          ]
+        : []),
+    ];
+    const failures: Array<{ error: unknown; name: string }> = [];
+    for (const task of tasks) {
+      try {
+        await task.run();
+      } catch (error) {
+        failures.push({ error, name: task.name });
+        console.error(`Scheduled task ${task.name} failed:`, error);
+      }
+    }
+    if (failures.length > 0) {
+      throw new AggregateError(
+        failures.map((item) => item.error),
+        `Scheduled maintenance tasks failed: ${failures.map((item) => item.name).join(", ")}`,
+      );
     }
   },
   async queue(

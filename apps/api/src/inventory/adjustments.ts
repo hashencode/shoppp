@@ -8,6 +8,7 @@ import type { ApiEnvironment } from "../http/context";
 import { ApiError } from "../http/errors";
 import { recordAuditEvent } from "../iam/audit";
 import { actorTypeForPrincipal } from "../iam/permissions";
+import { normalizeAuditReason } from "../security/audit-reason";
 
 const inventoryListQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
@@ -190,6 +191,7 @@ export async function adjustInventory(
   warehouseId: string,
   input: InventoryAdjustmentRequest,
 ) {
+  const reason = normalizeAuditReason(input.reason);
   const current = await context.env.DB.prepare(
     `SELECT on_hand_quantity, reserved_quantity, oversell_limit, backordered_quantity
        FROM inventory_items WHERE variant_id = ? AND warehouse_id = ?`,
@@ -246,7 +248,7 @@ export async function adjustInventory(
     actorType: actorTypeForPrincipal(principal),
     id: publicId("aud"),
     metadata: { quantityDelta: input.quantityDelta, warehouseId },
-    reason: input.reason,
+    reason,
     requestId: context.get("requestId"),
     result: "succeeded",
     targetId: variantId,

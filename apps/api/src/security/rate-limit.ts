@@ -13,8 +13,8 @@ async function sha256(value: string): Promise<string> {
 }
 
 async function actorKey(context: Context<ApiEnvironment>): Promise<string> {
-  const credential =
-    context.req.header("authorization") ?? context.req.header("cf-connecting-ip") ?? "anonymous";
+  const clientIp = context.req.header("cf-connecting-ip")?.trim();
+  const credential = clientIp || context.req.header("authorization") || "anonymous";
   return sha256(credential);
 }
 
@@ -22,7 +22,12 @@ export async function enforceCheckoutRateLimit(
   context: Context<ApiEnvironment>,
   limiter: RateLimiter | undefined,
 ): Promise<void> {
-  if (!limiter) return;
+  if (!limiter) {
+    if (context.env.ENVIRONMENT !== "development") {
+      throw new ApiError(503, "checkout_rate_limit_unavailable", "Checkout is temporarily unavailable.");
+    }
+    return;
+  }
   const result = await limiter.limit({ key: `checkout:${await actorKey(context)}` });
   if (!result.success) {
     context.header("Retry-After", "60");
@@ -38,7 +43,16 @@ export async function enforceAnalyticsRateLimit(
   context: Context<ApiEnvironment>,
   limiter: RateLimiter | undefined,
 ): Promise<void> {
-  if (!limiter) return;
+  if (!limiter) {
+    if (context.env.ENVIRONMENT !== "development") {
+      throw new ApiError(
+        503,
+        "analytics_rate_limit_unavailable",
+        "Analytics submission is temporarily unavailable.",
+      );
+    }
+    return;
+  }
   const result = await limiter.limit({ key: `analytics:${await actorKey(context)}` });
   if (!result.success) {
     context.header("Retry-After", "60");

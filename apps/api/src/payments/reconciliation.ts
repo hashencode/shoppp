@@ -93,9 +93,151 @@ async function terminateAttempt(
   }
 }
 
+async function reconcileRefundEvent(
+  db: D1Database,
+  provider: Pick<PaymentProvider, "name" | "retrieveRefund">,
+  event: VerifiedProviderEvent,
+  recordedId: string,
+): Promise<ReconciliationResult> {
+  if (!event.refund) {
+    return failEvent(db, recordedId, "provider_refund_missing");
+  }
+  const local = await db
+    .prepare(
+      `SELECT r.id, r.order_id, r.amount, r.currency, r.status, o.grand_total_amount, o.provider_payment_id
+         FROM refunds r
+         JOIN orders o ON o.id = r.order_id
+        WHERE r.provider_refund_id = ?`,
+    )
+    .bind(event.refund.id)
+    .first<{
+      amount: number;
+      currency: string;
+      grand_total_amount: number;
+      id: string;
+      order_id: string;
+      provider_payment_id: string | null;
+      status: string;
+    }>();
+  if (!local) {
+    await markProviderEvent(db, {
+      id: recordedId,
+      processedAt: new Date().toISOString(),
+      result: "ignored",
+    });
+    return { eventResult: "ignored", replayed: false };
+  }
+  if (local.status !== "pending") {
+    await markProviderEvent(db, {
+      id: recordedId,
+      orderId: local.order_id,
+      processedAt: new Date().toISOString(),
+      result: "ignored",
+    });
+    return { eventResult: "ignored", replayed: true };
+  }
+  let authoritative;
+  try {
+    authoritative = await provider.retrieveRefund(event.refund.id);
+  } catch (error) {
+    await failEvent(db, recordedId, "provider_reconciliation_failed");
+    throw error instanceof PaymentProviderError
+      ? error
+      : new PaymentProviderError(
+          "provider_reconciliation_failed",
+          "Refund reconciliation failed.",
+          true,
+        );
+  }
+  if (
+    authoritative.id !== event.refund.id ||
+    authoritative.amount !== local.amount ||
+    authoritative.currency !== local.currency ||
+    authoritative.paymentId !== local.provider_payment_id
+  ) {
+    return failEvent(db, recordedId, "provider_refund_mismatch");
+  }
+  const now = new Date().toISOString();
+  if (authoritative.status === "pending") {
+    await markProviderEvent(db, {
+      id: recordedId,
+      orderId: local.order_id,
+      processedAt: now,
+      result: "ignored",
+    });
+    return { eventResult: "ignored", replayed: false };
+  }
+  const nextStatus = authoritative.status === "succeeded" ? "succeeded" : "failed";
+  const statements = [
+    db
+      .prepare(
+        `UPDATE refunds
+            SET status = ?, provider_status = ?, updated_at = ?
+          WHERE id = ? AND status = 'pending'`,
+      )
+      .bind(nextStatus, authoritative.status, now, local.id),
+    db
+      .prepare(
+        `INSERT INTO refund_events
+           (id, refund_id, from_status, to_status, reason, created_at)
+         VALUES (?, ?, 'pending', ?, ?, ?)`,
+      )
+      .bind(
+        `re_${crypto.randomUUID().replaceAll("-", "")}`,
+        local.id,
+        nextStatus,
+        `provider_webhook:${authoritative.status}`,
+        now,
+      ),
+  ];
+  if (nextStatus === "succeeded") {
+    const prior = await db
+      .prepare(
+        `SELECT COALESCE(SUM(amount), 0) AS total
+           FROM refunds
+          WHERE order_id = ? AND status = 'succeeded' AND id != ?`,
+      )
+      .bind(local.order_id, local.id)
+      .first<{ total: number }>();
+    const totalSucceeded = (prior?.total ?? 0) + local.amount;
+    const nextPaymentStatus =
+      totalSucceeded >= local.grand_total_amount ? "refunded" : "partially_refunded";
+    statements.push(
+      db
+        .prepare("UPDATE orders SET payment_status = ?, updated_at = ? WHERE id = ?")
+        .bind(nextPaymentStatus, now, local.order_id),
+      db
+        .prepare(
+          `INSERT OR IGNORE INTO notification_jobs
+             (id, order_id, type, deduplication_key, payload_json, status,
+              attempt_count, next_attempt_at, created_at, updated_at)
+           VALUES (?, ?, 'refund', ?, ?, 'pending', 0, ?, ?, ?)`,
+        )
+        .bind(
+          `notify_${local.id}`,
+          local.order_id,
+          `order.refund:${local.id}`,
+          JSON.stringify({ amount: local.amount, orderId: local.order_id, refundId: local.id }),
+          now,
+          now,
+          now,
+        ),
+    );
+  }
+  await db.batch(statements);
+  await markProviderEvent(db, {
+    id: recordedId,
+    orderId: local.order_id,
+    processedAt: now,
+    result: "applied",
+  });
+  return { eventResult: "applied", replayed: false };
+}
+
 export async function reconcilePaymentEvent(
   db: D1Database,
-  provider: Pick<PaymentProvider, "name" | "retrieveSession">,
+  provider: Pick<PaymentProvider, "name" | "retrieveSession"> &
+    Partial<Pick<PaymentProvider, "retrieveRefund">>,
   event: VerifiedProviderEvent,
   rawPayload: string,
 ): Promise<ReconciliationResult> {
@@ -116,9 +258,26 @@ export async function reconcilePaymentEvent(
   if (
     !recorded.created &&
     recorded.result === "failed" &&
-    recorded.lastErrorCode !== "provider_reconciliation_failed"
+    recorded.lastErrorCode !== "provider_reconciliation_failed" &&
+    recorded.lastErrorCode !== "order_creation_failed"
   ) {
     return { eventResult: "failed", replayed: true };
+  }
+  if (event.type === "refund.updated") {
+    if (!provider.retrieveRefund) {
+      await markProviderEvent(db, {
+        id: recorded.id,
+        processedAt: new Date().toISOString(),
+        result: "ignored",
+      });
+      return { eventResult: "ignored", replayed: !recorded.created };
+    }
+    return reconcileRefundEvent(
+      db,
+      { name: provider.name, retrieveRefund: provider.retrieveRefund.bind(provider) },
+      event,
+      recorded.id,
+    );
   }
   if (event.type === "ignored") {
     await markProviderEvent(db, {
@@ -190,7 +349,11 @@ export async function reconcilePaymentEvent(
         return failEvent(db, recorded.id, "reservation_not_active", attempt.id);
       }
       await failEvent(db, recorded.id, "order_creation_failed", attempt.id);
-      throw error;
+      throw new PaymentProviderError(
+        "order_creation_failed",
+        "Order creation failed temporarily and will be retried.",
+        true,
+      );
     }
   }
   if (authoritative.paymentState === "expired" || event.type === "checkout.expired") {

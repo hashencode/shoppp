@@ -11,14 +11,16 @@ describe("admin route permission matrix", () => {
       readFile(appPath, "utf8"),
       readFile(matrixTestPath, "utf8"),
     ]);
-    const declared = [
-      ...appSource.matchAll(/app\.(get|post|put|patch|delete)\(\s*"(\/admin\/[^"]+)"/g),
-    ]
-      .map(([, method, path]) => `${method!.toUpperCase()} ${path!}`)
-      .sort();
+    const declaredDirect = [
+      ...appSource.matchAll(/app\.(get|post|put|patch|delete)\(\s*["'](\/admin\/[^"']+)["']/g),
+    ].map(([, method, path]) => `${method!.toUpperCase()} ${path!}`);
+    const declaredResourceTuples = [
+      ...appSource.matchAll(/\[\s*["'](\/admin\/[^"']+\/resources)["']\s*,/g),
+    ].map(([, path]) => `GET ${path!}`);
+    const declared = [...new Set([...declaredDirect, ...declaredResourceTuples])].sort();
     const permissioned = [
       ...matrixSource.matchAll(
-        /\{\s*method:\s*"(GET|PATCH|POST|PUT)",\s*path:\s*"(\/admin\/[^"]+)",\s*permission:/g,
+        /\{\s*method:\s*["'](GET|PATCH|POST|PUT)["'],\s*path:\s*["'](\/admin\/[^"']+)["'],\s*permission:/g,
       ),
     ].map(([, method, path]) => `${method} ${path}`);
     const authenticationOnly = [

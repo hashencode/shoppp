@@ -1006,16 +1006,15 @@ export function createApp(options: CreateAppOptions = {}) {
   );
   app.use("/checkout/*", publicCors);
   app.use("/platform/*", publicCors);
-  app.use(
-    "/checkout/sessions",
-    protectCheckoutSubmission({
-      ...(options.checkoutRateLimiter ? { rateLimiter: options.checkoutRateLimiter } : {}),
-      ...(options.turnstileRequired === undefined
-        ? {}
-        : { turnstileRequired: options.turnstileRequired }),
-      ...(options.turnstileVerifier ? { turnstileVerifier: options.turnstileVerifier } : {}),
-    }),
-  );
+  const checkoutProtection = protectCheckoutSubmission({
+    ...(options.checkoutRateLimiter ? { rateLimiter: options.checkoutRateLimiter } : {}),
+    ...(options.turnstileRequired === undefined
+      ? {}
+      : { turnstileRequired: options.turnstileRequired }),
+    ...(options.turnstileVerifier ? { turnstileVerifier: options.turnstileVerifier } : {}),
+  });
+  app.use("/checkout/sessions", checkoutProtection);
+  app.use("/cart/reservations", checkoutProtection);
   app.use("/orders/*", publicCors);
   app.get("/platform/config", (context) => {
     const required = context.env.TURNSTILE_REQUIRED === "true";
@@ -1126,7 +1125,7 @@ export function createApp(options: CreateAppOptions = {}) {
       meta: { requestId: context.get("requestId") },
     });
   });
-  app.post("/cart", idempotency("cart.create"), async (context) => {
+  app.post("/cart", idempotency("cart.create", { sensitive: true }), async (context) => {
     const input = await parseJson(context, createCartRequestSchema);
     const cart = await createCart(context, input);
     observeCommerceEvent(context, { event: "cart_created" });
@@ -1226,7 +1225,10 @@ export function createApp(options: CreateAppOptions = {}) {
       201,
     );
   });
-  app.post("/checkout/sessions", idempotency("checkout.sessions.create"), async (context) => {
+  app.post(
+    "/checkout/sessions",
+    idempotency("checkout.sessions.create", { sensitive: true }),
+    async (context) => {
     const cart = await requireCart(context);
     const input = await parseJson(context, checkoutRequestSchema);
     context.header("Cache-Control", "private, no-store");

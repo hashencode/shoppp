@@ -126,12 +126,14 @@ function appendLineItem(
   body.set(`line_items[${index}][quantity]`, String(quantity));
 }
 
-function sessionBody(input: CreateHostedSessionInput): URLSearchParams {
+function sessionBody(input: CreateHostedSessionInput, nowMs: number): URLSearchParams {
   const body = new URLSearchParams();
   body.set("mode", "payment");
   body.set("success_url", input.successUrl);
   body.set("cancel_url", input.cancelUrl);
-  body.set("expires_at", String(Math.ceil(Date.parse(input.expiresAt) / 1_000)));
+  const requestedExpiresAt = Math.ceil(Date.parse(input.expiresAt) / 1_000);
+  const minStripeExpiresAt = Math.floor(nowMs / 1_000) + 1_800;
+  body.set("expires_at", String(Math.max(requestedExpiresAt, minStripeExpiresAt)));
   body.set("client_reference_id", input.attemptId);
   body.set("customer_email", input.snapshot.email);
   body.set("metadata[checkout_attempt_id]", input.attemptId);
@@ -263,7 +265,7 @@ export class StripePaymentProvider implements PaymentProvider {
   async createHostedSession(input: CreateHostedSessionInput): Promise<ProviderSession> {
     const parsed = stripeSessionSchema.safeParse(
       await this.#request("/checkout/sessions", {
-        body: sessionBody(input),
+        body: sessionBody(input, this.#now()),
         headers: {
           "Content-Type": "application/x-www-form-urlencoded",
           "Idempotency-Key": input.idempotencyKey,
@@ -486,12 +488,36 @@ export class StripePaymentProvider implements PaymentProvider {
       "checkout.session.async_payment_succeeded": "checkout.payment_succeeded",
       "checkout.session.completed": "checkout.completed",
       "checkout.session.expired": "checkout.expired",
+      "refund.updated": "refund.updated",
     };
     const type = typeMap[parsed.data.type] ?? "ignored";
     if (type === "ignored") {
       return {
         createdAt: isoFromSeconds(parsed.data.created),
         id: parsed.data.id,
+        type,
+      };
+    }
+    if (type === "refund.updated") {
+      const refund = stripeRefundSchema.safeParse(parsed.data.data.object);
+      if (!refund.success) {
+        throw new PaymentProviderError(
+          "stripe_payload_invalid",
+          "Stripe webhook payload is invalid.",
+          false,
+        );
+      }
+      return {
+        createdAt: isoFromSeconds(parsed.data.created),
+        id: parsed.data.id,
+        refund: {
+          amount: refund.data.amount,
+          createdAt: isoFromSeconds(refund.data.created),
+          currency: refund.data.currency.toUpperCase(),
+          id: refund.data.id,
+          paymentId: refund.data.payment_intent,
+          status: refund.data.status,
+        },
         type,
       };
     }

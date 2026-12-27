@@ -175,13 +175,13 @@ export async function createHostedCheckout(
       "The checkout idempotency key must match the request header.",
     );
   }
+  const urls = checkoutUrls(context.env);
+  const tokenTtlMs = guestTokenTtlHours(context.env.GUEST_ORDER_TOKEN_TTL_HOURS) * 60 * 60 * 1_000;
   const { quote, snapshot } = await checkoutSnapshot(context, cart, input);
   const reservation = await createCartReservation(context, quote);
   const attemptId = publicId("chk");
   const orderAccessToken = opaqueAccessToken();
-  const tokenExpiresAt = new Date(
-    Date.now() + guestTokenTtlHours(context.env.GUEST_ORDER_TOKEN_TTL_HOURS) * 60 * 60 * 1_000,
-  ).toISOString();
+  const tokenExpiresAt = new Date(Date.now() + tokenTtlMs).toISOString();
   const now = new Date().toISOString();
   try {
     await context.env.DB.prepare(
@@ -226,7 +226,6 @@ export async function createHostedCheckout(
     }
     throw error;
   }
-  const urls = checkoutUrls(context.env);
   try {
     const session = await provider.createHostedSession({
       attemptId,

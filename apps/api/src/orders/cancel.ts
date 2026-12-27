@@ -5,6 +5,7 @@ import type { ApiEnvironment } from "../http/context";
 import { ApiError } from "../http/errors";
 import { recordAuditEvent } from "../iam/audit";
 import { actorTypeForPrincipal } from "../iam/permissions";
+import { normalizeAuditReason } from "../security/audit-reason";
 import type { PaymentProvider } from "../payments/port";
 import { createRefundEffect } from "../refunds/service";
 import { getOrderDetail } from "./queries";
@@ -46,6 +47,7 @@ export async function cancelOrder(
   input: CancelOrderRequest,
   provider: PaymentProvider,
 ) {
+  const reason = normalizeAuditReason(input.reason);
   const order = await context.env.DB.prepare(
     `SELECT id, currency, grand_total_amount, payment_status, order_status, fulfillment_status
        FROM orders WHERE public_reference = ?`,
@@ -172,7 +174,7 @@ export async function cancelOrder(
       now,
     ),
   ]);
-  await auditCancellation(context, order.id, input.reason, "succeeded", {
+  await auditCancellation(context, order.id, reason, "succeeded", {
     inventoryPositionsReturned: inventory.results.length,
   });
   return getOrderDetail(context, reference);
