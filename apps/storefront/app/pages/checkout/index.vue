@@ -5,7 +5,10 @@ import CartSummary from "~/features/cart/CartSummary.vue";
 import CheckoutAddress from "~/features/checkout/address.vue";
 import CheckoutShipping from "~/features/checkout/shipping.vue";
 import TurnstileChallenge from "~/features/checkout/TurnstileChallenge.vue";
-import { storeOrderAccess } from "~/features/checkout/session";
+import {
+  shouldRotateCheckoutIdempotencyKey,
+  storeOrderAccess,
+} from "~/features/checkout/session";
 import { useGuestCart } from "~/features/cart/use-guest-cart";
 import { catalogRelease } from "~/generated/catalog";
 import { canonicalUrl } from "~/utils/seo";
@@ -125,7 +128,11 @@ const continueToPayment = async () => {
       token: session.orderAccessToken,
     });
     window.location.assign(session.checkoutUrl);
-  } catch {
+  } catch (cause) {
+    if (shouldRotateCheckoutIdempotencyKey(cause)) {
+      pendingCheckoutFingerprint = "";
+      pendingCheckoutKey = "";
+    }
     turnstileToken.value = "";
     turnstileRenderKey.value += 1;
   } finally {

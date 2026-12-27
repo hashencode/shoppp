@@ -2,6 +2,7 @@
 import "./storefront-tokens.css";
 import CheckoutAddress from "~/features/checkout/address.vue";
 import TurnstileChallenge from "~/features/checkout/TurnstileChallenge.vue";
+import { shouldRotateCheckoutIdempotencyKey } from "~/features/checkout/session";
 import type { ThemeAssetResolver } from "../../../../theme-engine/assets";
 import {
   releasedCartProductsKey,
@@ -67,6 +68,8 @@ const cartLoadError = ref("");
 const securityReady = ref(!liveMode);
 const securityError = ref("");
 const shippingBusy = ref(false);
+const shippingError = ref("");
+const quotedAddressFingerprint = ref("");
 const submitting = ref(false);
 const submitError = ref("");
 const previewSubmitted = ref(false);
@@ -180,6 +183,14 @@ const shippingAddressComplete = computed(() =>
   ),
 );
 const shippingAddressFingerprint = computed(() => JSON.stringify(address));
+const cartAdjustments = computed(() => (liveMode ? (ownerCart.value?.adjustments ?? []) : []));
+const hasCurrentShippingQuote = computed(
+  () =>
+    !liveMode ||
+    (Boolean(selectedMethod.value) &&
+      !shippingError.value &&
+      quotedAddressFingerprint.value === shippingAddressFingerprint.value),
+);
 const canSubmitLive = computed(
   () =>
     !submitting.value &&
@@ -191,7 +202,7 @@ const canSubmitLive = computed(
     Boolean(ownerCart.value?.canCheckout) &&
     lines.value.length > 0 &&
     shippingAddressComplete.value &&
-    Boolean(selectedMethod.value) &&
+    hasCurrentShippingQuote.value &&
     termsAccepted.value &&
     (!turnstileRequired.value || Boolean(turnstileToken.value)),
 );
@@ -200,6 +211,8 @@ async function initializeCheckout(): Promise<void> {
   if (!liveMode || !checkoutAdapter) return;
   cartLoading.value = true;
   cartLoadError.value = "";
+  shippingError.value = "";
+  quotedAddressFingerprint.value = "";
   securityReady.value = false;
   securityError.value = "";
   try {
@@ -207,13 +220,22 @@ async function initializeCheckout(): Promise<void> {
     if (cart?.shippingAddress) {
       Object.assign(address, cart.shippingAddress);
     }
-    if (!availableCountries.value.some((country) => country.code === address.countryCode)) {
+    const countryAllowed = availableCountries.value.some(
+      (country) => country.code === address.countryCode,
+    );
+    if (!countryAllowed) {
       address.countryCode = availableCountries.value[0]?.code ?? "US";
     }
-    if (cart?.selectedShippingMethodId) {
+    const hasDestinationIssue = (cart?.adjustments ?? []).some(
+      (item) => item.code === "destination_changed",
+    );
+    if (countryAllowed && !hasDestinationIssue && cart?.selectedShippingMethodId) {
       selectedMethod.value = cart.selectedShippingMethodId;
-    } else if (cart?.shippingMethods[0]) {
-      selectedMethod.value = cart.shippingMethods[0].id;
+      if (cart.shippingAddress && JSON.stringify(cart.shippingAddress) === shippingAddressFingerprint.value) {
+        quotedAddressFingerprint.value = shippingAddressFingerprint.value;
+      }
+    } else {
+      selectedMethod.value = "";
     }
   } catch {
     cartLoadError.value =
@@ -253,19 +275,30 @@ async function refreshShipping(methodId?: string): Promise<void> {
     shippingTimer = undefined;
   }
   const sequence = ++shippingSequence;
+  const addressSnapshot = shippingAddressFingerprint.value;
   shippingBusy.value = true;
+  shippingError.value = "";
   submitError.value = "";
-  const requestedMethodId = methodId ?? selectedMethod.value;
   try {
     const quote = await checkoutAdapter.shipping({
       shippingAddress: { ...address },
-      ...(requestedMethodId ? { shippingMethodId: requestedMethodId } : {}),
+      ...(methodId ? { shippingMethodId: methodId } : {}),
     });
     if (sequence !== shippingSequence) return;
     selectedMethod.value = quote.selectedShippingMethodId ?? quote.shippingMethods[0]?.id ?? "";
+    if (selectedMethod.value) {
+      quotedAddressFingerprint.value = addressSnapshot;
+    } else {
+      quotedAddressFingerprint.value = "";
+      shippingError.value = "No shipping method is available for this address.";
+    }
   } catch {
     if (sequence !== shippingSequence) return;
-    submitError.value = "Could not refresh shipping options. Check your delivery address.";
+    selectedMethod.value = "";
+    quotedAddressFingerprint.value = "";
+    shippingError.value =
+      checkoutAdapter.status().error ??
+      "Could not refresh shipping options. Check your delivery address.";
   } finally {
     if (sequence === shippingSequence) {
       shippingBusy.value = false;
@@ -279,6 +312,11 @@ watch([shippingAddressFingerprint, checkoutRuntimeStatus, () => lines.value.leng
     clearTimeout(shippingTimer);
     shippingTimer = undefined;
   }
+  if (quotedAddressFingerprint.value !== shippingAddressFingerprint.value) {
+    selectedMethod.value = "";
+    shippingError.value = "";
+    quotedAddressFingerprint.value = "";
+  }
   if (
     checkoutRuntimeStatus.value !== "ready" ||
     lines.value.length === 0 ||
@@ -287,12 +325,17 @@ watch([shippingAddressFingerprint, checkoutRuntimeStatus, () => lines.value.leng
     return;
   }
   const savedAddress = ownerCart.value?.shippingAddress;
+  const hasDestinationIssue = (ownerCart.value?.adjustments ?? []).some(
+    (item) => item.code === "destination_changed",
+  );
   if (
     savedAddress &&
+    !hasDestinationIssue &&
     JSON.stringify(savedAddress) === shippingAddressFingerprint.value &&
     ownerCart.value?.selectedShippingMethodId
   ) {
     selectedMethod.value = ownerCart.value.selectedShippingMethodId;
+    quotedAddressFingerprint.value = shippingAddressFingerprint.value;
     return;
   }
   shippingTimer = setTimeout(() => {
@@ -317,8 +360,9 @@ async function handleSubmit(): Promise<void> {
       cartLoadError.value || "Your bag is still loading. Please try again in a moment.";
     return;
   }
-  if (!selectedMethod.value) {
-    submitError.value = "Select a shipping method before continuing to payment.";
+  if (!selectedMethod.value || !hasCurrentShippingQuote.value) {
+    submitError.value =
+      shippingError.value || "Confirm your delivery address and shipping method before payment.";
     return;
   }
   if (!securityReady.value || securityError.value) {
@@ -358,7 +402,11 @@ async function handleSubmit(): Promise<void> {
     pendingCheckoutFingerprint = "";
     pendingCheckoutKey = "";
     checkoutAdapter.complete(session);
-  } catch {
+  } catch (cause) {
+    if (shouldRotateCheckoutIdempotencyKey(cause)) {
+      pendingCheckoutFingerprint = "";
+      pendingCheckoutKey = "";
+    }
     submitError.value =
       checkoutAdapter.status().error ?? "Checkout could not be started. Please try again.";
     turnstileToken.value = "";
@@ -413,13 +461,15 @@ async function handleSubmit(): Promise<void> {
                   v-if="liveMode"
                   type="button"
                   class="sf-refresh-shipping"
+                  :disabled="shippingBusy || !shippingAddressComplete"
                   @click="refreshShipping()"
                 >
-                  Update delivery options
+                  {{ shippingBusy ? "Updating delivery options…" : "Update delivery options" }}
                 </button>
+              <p v-if="shippingError" class="sf-error-msg" role="alert">{{ shippingError }}</p>
             </section>
 
-            <section v-if="shippingMethods.length" class="sf-form-card">
+            <section v-if="shippingMethods.length && !shippingError" class="sf-form-card">
               <h2 class="sf-step-title">3. Shipping method</h2>
               <div class="sf-shipping-options" role="radiogroup" aria-label="Shipping method">
                 <label
@@ -456,6 +506,11 @@ async function handleSubmit(): Promise<void> {
                 </span>
               </label>
 
+              <ul v-if="cartAdjustments.length" class="sf-adjustment-list" role="alert">
+                <li v-for="adjustment in cartAdjustments" :key="adjustment.key">
+                  {{ adjustment.message }}
+                </li>
+              </ul>
               <p v-if="cartLoadError" class="sf-error-msg" role="alert">
                 {{ cartLoadError }}
                 <button type="button" class="sf-refresh-shipping" @click="initializeCheckout">
@@ -711,6 +766,21 @@ async function handleSubmit(): Promise<void> {
 
 .sf-pay-cta:hover:not(:disabled) {
   background: var(--sf-action-primary-hover);
+}
+
+.sf-pay-cta:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.sf-adjustment-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.8125rem;
+  color: var(--sf-state-danger);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .sf-checkout-summary {

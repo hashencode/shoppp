@@ -215,12 +215,6 @@ const assuranceLines = computed(() => {
   if (returns && returns.toLowerCase() !== "not available") {
     lines.push({ icon: "archive", text: returns });
   }
-  if (!lines.length) {
-    lines.push(
-      { icon: "truck", text: "Tracked international delivery — rates confirmed at checkout." },
-      { icon: "archive", text: "30-day returns on unused items in original packaging." },
-    );
-  }
   return lines;
 });
 
@@ -624,7 +618,7 @@ watch(
               </div>
 
               <!-- Calm Assurance Strip -->
-              <ul class="sf-assurance-list" aria-label="Shipping and return highlights">
+              <ul v-if="assuranceLines.length" class="sf-assurance-list" aria-label="Shipping and return highlights">
                 <li v-for="line in assuranceLines" :key="line.text" class="sf-assurance-item">
                   <FashionStoreIcon :name="line.icon" class="sf-assurance-icon" />
                   <span>{{ line.text }}</span>

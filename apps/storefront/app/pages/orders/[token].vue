@@ -2,7 +2,7 @@
 import { Link2Off, RefreshCw } from "@lucide/vue";
 import type { OrderAccess } from "@shoppp/contracts";
 
-import { orderAccessMessage } from "~/features/checkout/session";
+import { orderAccessMessage, orderStatusFacts } from "~/features/checkout/session";
 import { catalogRelease } from "~/generated/catalog";
 import {
   storefrontPlatformPresentationKey,
@@ -38,6 +38,9 @@ const orderHeading = computed(() => {
 const canCheck = computed(() => error.value === "unavailable" || access.value?.status === "pending");
 const canReturn = computed(
   () => Boolean(error.value) || access.value?.status === "expired" || access.value?.status === "failed",
+);
+const statusFacts = computed(() =>
+  access.value?.status === "paid" ? orderStatusFacts(access.value.order) : null,
 );
 const money = (amount: number, currency: string) => formatCommerceMoney(amount, currency, "en");
 
@@ -111,6 +114,9 @@ onBeforeUnmount(() => {
       <template v-else-if="access?.status === 'paid'">
         <p class="status-reference">Order <span>{{ access.order.publicReference }}</span></p>
         <p class="order-email">{{ access.order.email }}</p>
+        <p v-if="statusFacts" class="order-status-facts">
+          Payment: {{ statusFacts.payment }} · Fulfillment: {{ statusFacts.fulfillment }}
+        </p>
       </template>
     </div>
     <div v-if="canCheck || canReturn" class="status-actions">
@@ -167,7 +173,10 @@ onBeforeUnmount(() => {
         <address>
           {{ access.order.shippingAddress.name }}<br />
           {{ access.order.shippingAddress.line1 }}<br />
-          {{ access.order.shippingAddress.city }}, {{ access.order.shippingAddress.region }}
+          <template v-if="access.order.shippingAddress.line2">
+            {{ access.order.shippingAddress.line2 }}<br />
+          </template>
+          {{ access.order.shippingAddress.city }}<template v-if="access.order.shippingAddress.region">, {{ access.order.shippingAddress.region }}</template>
           {{ access.order.shippingAddress.postalCode }}<br />
           {{ access.order.shippingAddress.countryCode }}
         </address>

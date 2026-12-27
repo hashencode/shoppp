@@ -4,8 +4,10 @@ import { orderAccessSchema } from "@shoppp/contracts";
 import {
   markPaymentReturnVisit,
   orderAccessMessage,
+  orderStatusFacts,
   readOrderAccess,
   resolvePaymentReturnState,
+  shouldRotateCheckoutIdempotencyKey,
   storeOrderAccess,
 } from "../app/features/checkout/session";
 
@@ -155,5 +157,112 @@ describe("secure checkout return state", () => {
     expect(
       resolvePaymentReturnState({ access: { status: "pending" }, duplicateReturn: true }),
     ).toMatchObject({ cartDisposition: "preserve", kind: "duplicate" });
+  });
+
+  test("presents refunded, canceled, and fulfillment states instead of hardcoding Payment confirmed", () => {
+    const baseOrder = {
+      createdAt: "2026-08-14T00:00:00.000Z",
+      currency: "USD",
+      email: "shopper@example.test",
+      fulfillmentStatus: "unfulfilled" as const,
+      lines: [
+        {
+          currency: "USD",
+          discountAmount: 0,
+          lineTotalAmount: 6500,
+          productName: "Relaxed corduroy shirt",
+          quantity: 1,
+          sku: "SHIRT-XL",
+          taxAmount: 0,
+          unitPriceAmount: 6500,
+          variantName: "Green / XL",
+        },
+      ],
+      orderStatus: "confirmed" as const,
+      paymentStatus: "paid" as const,
+      publicReference: "SHOPPP-ABC123",
+      shippingAddress: {
+        city: "Portland",
+        countryCode: "US",
+        line1: "100 Market Street",
+        line2: "Apt 4B",
+        name: "Example Shopper",
+        postalCode: "97205",
+        region: "OR",
+      },
+      totals: {
+        discountTotal: 0,
+        grandTotal: 6500,
+        shippingTotal: 0,
+        subtotal: 6500,
+        taxTotal: 0,
+      },
+    };
+
+    expect(orderAccessMessage(orderAccessSchema.parse({ order: baseOrder, status: "paid" }))).toBe(
+      "Payment confirmed",
+    );
+    expect(
+      orderAccessMessage(
+        orderAccessSchema.parse({
+          order: { ...baseOrder, fulfillmentStatus: "shipped" },
+          status: "paid",
+        }),
+      ),
+    ).toBe("Order shipped");
+    expect(
+      orderAccessMessage(
+        orderAccessSchema.parse({
+          order: { ...baseOrder, paymentStatus: "partially_refunded" },
+          status: "paid",
+        }),
+      ),
+    ).toBe("Order partially refunded");
+    expect(
+      orderAccessMessage(
+        orderAccessSchema.parse({
+          order: { ...baseOrder, paymentStatus: "refunded" },
+          status: "paid",
+        }),
+      ),
+    ).toBe("Order refunded");
+    expect(
+      orderAccessMessage(
+        orderAccessSchema.parse({
+          order: { ...baseOrder, fulfillmentStatus: "canceled", orderStatus: "canceled" },
+          status: "paid",
+        }),
+      ),
+    ).toBe("Order canceled");
+    expect(
+      orderStatusFacts(
+        orderAccessSchema.parse({
+          order: {
+            ...baseOrder,
+            fulfillmentStatus: "shipped",
+            paymentStatus: "partially_refunded",
+          },
+          status: "paid",
+        }).order,
+      ),
+    ).toEqual({ fulfillment: "Shipped", payment: "Partially refunded" });
+  });
+
+  test("rotates checkout idempotency keys on definitive HTTP failures and keeps them on unknown outcomes", () => {
+    expect(shouldRotateCheckoutIdempotencyKey({ statusCode: 503 })).toBe(true);
+    expect(shouldRotateCheckoutIdempotencyKey({ status: 422 })).toBe(true);
+    expect(
+      shouldRotateCheckoutIdempotencyKey({
+        data: { error: { code: "cart_revalidation_required" } },
+        statusCode: 409,
+      }),
+    ).toBe(true);
+    expect(
+      shouldRotateCheckoutIdempotencyKey({
+        data: { error: { code: "idempotency_in_progress" } },
+        statusCode: 409,
+      }),
+    ).toBe(false);
+    expect(shouldRotateCheckoutIdempotencyKey(new Error("Network error"))).toBe(false);
   });
 });

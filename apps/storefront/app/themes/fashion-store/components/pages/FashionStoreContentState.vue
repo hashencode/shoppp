@@ -29,7 +29,7 @@ const defaultFaqItems = [
   },
   {
     title: "What is your return and exchange policy?",
-    body: "Unworn, unwashed items with original tags attached are eligible for return within 30 days of delivery. Contact our support team with your order reference before sending an item back so we can confirm return instructions.",
+    body: "Return and exchange eligibility follows our published return policy. Contact our support team with your order reference before sending an item back so we can confirm return instructions.",
   },
   {
     title: "How do I check sizing and current availability?",
@@ -47,9 +47,6 @@ const showFaqContent = computed(
 
 const displayMessage = computed(() => {
   const raw = properties.presentation.message;
-  if (properties.route === "about" && raw.trim() === "Learn more about this store.") {
-    return "Northline Apparel Studio designs modern wardrobe essentials around natural fabrics, relaxed tailoring, and enduring silhouettes. Every piece—from organic cotton shirts and knitwear to travel-ready layers—is made to pair effortlessly across seasons.";
-  }
   if (properties.route === "faq" && raw.trim() === "Helpful answers from our team.") {
     return "Answers to common questions about shipping, returns, sizing, and orders.";
   }

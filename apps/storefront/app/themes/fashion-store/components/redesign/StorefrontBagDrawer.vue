@@ -14,16 +14,10 @@ import { useFashionStorePreviewCart } from "../../composables/useFashionStorePre
 import { fashionStoreRoutePaths } from "../../page-contracts";
 import FashionStoreIcon from "../shared/FashionStoreIcon.vue";
 
-const props = withDefaults(
-  defineProps<{
-    open: boolean;
-    sourceAsset: (sourcePath: string) => string;
-    freeShippingThresholdCents?: number;
-  }>(),
-  {
-    freeShippingThresholdCents: 15000,
-  },
-);
+const props = defineProps<{
+  open: boolean;
+  sourceAsset: (sourcePath: string) => string;
+}>();
 
 const emit = defineEmits<{
   close: [];
@@ -85,23 +79,22 @@ const itemCount = computed(() => items.value.reduce((acc, item) => acc + item.qu
 
 const currency = computed(() => liveCart.value?.currency ?? "USD");
 
-const subtotalCents = computed(() => {
-  if (liveCommerceMode) return liveCart.value?.totals.subtotal ?? 0;
-  return Math.round(previewCart.subtotal.value * 100);
-});
-
 const subtotalLabel = computed(() =>
   liveCommerceMode
     ? money(liveCart.value?.totals.subtotal ?? 0, currency.value)
     : money(Math.round(previewCart.subtotal.value * 100), currency.value),
 );
 
-const remainingForFreeShipping = computed(() =>
-  Math.max(0, props.freeShippingThresholdCents - subtotalCents.value),
-);
-
-const freeShippingProgress = computed(() =>
-  Math.min(100, Math.round((subtotalCents.value / Math.max(1, props.freeShippingThresholdCents)) * 100)),
+const adjustments = computed(() => (liveCommerceMode ? (liveCart.value?.adjustments ?? []) : []));
+const adjustmentByVariant = computed(() => {
+  const map = new Map<string, string>();
+  for (const adjustment of adjustments.value) {
+    if (adjustment.variantId) map.set(adjustment.variantId, adjustment.message);
+  }
+  return map;
+});
+const hasItemBlockingAdjustment = computed(() =>
+  adjustments.value.some((adjustment) => adjustment.code !== "destination_changed"),
 );
 
 watch(
@@ -213,20 +206,6 @@ async function removeLine(variantId: string): Promise<void> {
             </button>
           </header>
 
-          <div v-if="items.length" class="sf-bag-shipping-bar">
-            <p class="sf-bag-shipping-copy">
-              <template v-if="remainingForFreeShipping === 0">
-                Complimentary standard shipping unlocked.
-              </template>
-              <template v-else>
-                Add {{ money(remainingForFreeShipping, currency) }} more for complimentary shipping.
-              </template>
-            </p>
-            <div class="sf-bag-progress-track" aria-hidden="true">
-              <div class="sf-bag-progress-fill" :style="{ width: `${freeShippingProgress}%` }" />
-            </div>
-          </div>
-
           <p v-if="mutationError" class="sf-bag-error" role="alert">
             {{ mutationError }}
           </p>
@@ -260,6 +239,9 @@ async function removeLine(variantId: string): Promise<void> {
                   </div>
                   <p v-if="item.variantLabel" class="sf-bag-item-variant">
                     {{ item.variantLabel }}
+                  </p>
+                  <p v-if="adjustmentByVariant.get(item.variantId)" class="sf-bag-item-issue" role="alert">
+                    {{ adjustmentByVariant.get(item.variantId) }}
                   </p>
                   <div class="sf-bag-item-actions">
                     <div class="sf-bag-stepper" role="group" :aria-label="`Quantity for ${item.name}`">
@@ -315,7 +297,16 @@ async function removeLine(variantId: string): Promise<void> {
             </div>
             <p class="sf-bag-tax-note">Shipping and taxes calculated at checkout.</p>
             <div class="sf-bag-cta-group">
+              <button
+                v-if="hasItemBlockingAdjustment"
+                type="button"
+                class="sf-bag-primary-btn"
+                disabled
+              >
+                Update unavailable items
+              </button>
               <a
+                v-else
                 :href="fashionStoreRoutePaths.checkout"
                 data-fashion-store-route
                 class="sf-bag-primary-btn"
@@ -396,31 +387,6 @@ async function removeLine(variantId: string): Promise<void> {
   background: var(--sf-bg-subtle, #f5f5f7);
 }
 
-.sf-bag-shipping-bar {
-  padding: 12px 24px 16px;
-  border-bottom: 1px solid var(--sf-border-hairline, rgba(17, 17, 17, 0.1));
-  background: var(--sf-bg-subtle, #f5f5f7);
-}
-
-.sf-bag-shipping-copy {
-  margin: 0 0 8px;
-  font-size: 0.8125rem;
-  color: var(--sf-ink-secondary, #525252);
-}
-
-.sf-bag-progress-track {
-  height: 3px;
-  border-radius: 999px;
-  background: rgba(17, 17, 17, 0.12);
-  overflow: hidden;
-}
-
-.sf-bag-progress-fill {
-  height: 100%;
-  background: var(--sf-ink-primary, #111111);
-  transition: width 260ms var(--sf-ease-drawer, cubic-bezier(0.32, 0.72, 0, 1));
-}
-
 .sf-bag-error {
   margin: 12px 24px 0;
   padding: 10px 12px;
@@ -428,6 +394,17 @@ async function removeLine(variantId: string): Promise<void> {
   background: rgba(180, 35, 24, 0.08);
   color: var(--sf-state-danger, #b42318);
   font-size: 0.8125rem;
+}
+
+.sf-bag-item-issue {
+  margin: 4px 0 0;
+  font-size: 0.8125rem;
+  color: var(--sf-state-danger, #b42318);
+}
+
+.sf-bag-primary-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .sf-bag-body {

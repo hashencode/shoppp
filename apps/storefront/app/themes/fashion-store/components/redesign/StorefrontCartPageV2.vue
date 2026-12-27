@@ -41,7 +41,6 @@ const cartStatus = ref<"loading" | "ready" | "error">(liveMode ? "loading" : "re
 const cartLoadError = ref("");
 const busyVariantId = ref<string | null>(null);
 const mutationError = ref("");
-const freeShippingThresholdCents = 15000;
 
 async function loadCart(): Promise<void> {
   if (!liveMode) {
@@ -130,12 +129,19 @@ const totalLabel = computed(() =>
     : subtotalLabel.value,
 );
 
-const remainingForFreeShipping = computed(() =>
-  Math.max(0, freeShippingThresholdCents - subtotalCents.value),
+const adjustments = computed(() => (liveMode ? (ownerCart.value?.adjustments ?? []) : []));
+const adjustmentByVariant = computed(() => {
+  const map = new Map<string, string>();
+  for (const adjustment of adjustments.value) {
+    if (adjustment.variantId) map.set(adjustment.variantId, adjustment.message);
+  }
+  return map;
+});
+const generalAdjustments = computed(() =>
+  adjustments.value.filter((adjustment) => !adjustment.variantId),
 );
-
-const freeShippingProgress = computed(() =>
-  Math.min(100, Math.round((subtotalCents.value / freeShippingThresholdCents) * 100)),
+const hasItemBlockingAdjustment = computed(() =>
+  adjustments.value.some((adjustment) => adjustment.code !== "destination_changed"),
 );
 
 async function updateQuantity(variantId: string, nextQty: number): Promise<void> {
@@ -216,19 +222,11 @@ async function removeLine(variantId: string): Promise<void> {
         <div v-if="items.length" class="sf-bag-grid">
           <!-- Left: Items List -->
           <section class="sf-bag-items" aria-label="Bag items">
-            <div class="sf-shipping-meter">
-              <p class="sf-shipping-meter-copy">
-                <template v-if="remainingForFreeShipping === 0">
-                  Complimentary standard shipping unlocked.
-                </template>
-                <template v-else>
-                  Add {{ money(remainingForFreeShipping, currency) }} more for complimentary shipping.
-                </template>
-              </p>
-              <div class="sf-shipping-track" aria-hidden="true">
-                <div class="sf-shipping-fill" :style="{ width: `${freeShippingProgress}%` }" />
-              </div>
-            </div>
+            <ul v-if="generalAdjustments.length" class="sf-bag-alert sf-bag-adjustment-list" role="alert">
+              <li v-for="adjustment in generalAdjustments" :key="adjustment.key">
+                {{ adjustment.message }}
+              </li>
+            </ul>
 
             <ul class="sf-line-list">
               <li
@@ -259,6 +257,9 @@ async function removeLine(variantId: string): Promise<void> {
                   </div>
                   <p v-if="item.variantLabel" class="sf-line-variant">{{ item.variantLabel }}</p>
                   <p class="sf-line-unit">{{ item.unitPriceLabel }} each</p>
+                  <p v-if="adjustmentByVariant.get(item.variantId)" class="sf-line-issue" role="alert">
+                    {{ adjustmentByVariant.get(item.variantId) }}
+                  </p>
 
                   <div class="sf-line-controls">
                     <div class="sf-qty-box" role="group" :aria-label="`Quantity for ${item.name}`">
@@ -315,7 +316,16 @@ async function removeLine(variantId: string): Promise<void> {
                   <dd>{{ totalLabel }}</dd>
                 </div>
               </dl>
+              <button
+                v-if="hasItemBlockingAdjustment"
+                type="button"
+                class="sf-checkout-cta"
+                disabled
+              >
+                Update unavailable items to checkout
+              </button>
               <a
+                v-else
                 :href="fashionStoreRoutePaths.checkout"
                 data-fashion-store-route
                 class="sf-checkout-cta"
@@ -403,30 +413,22 @@ async function removeLine(variantId: string): Promise<void> {
   align-items: start;
 }
 
-.sf-shipping-meter {
-  padding: 16px 20px;
-  margin-bottom: 12px;
-  border-radius: var(--sf-radius-media);
-  background: var(--sf-bg-subtle);
+.sf-bag-adjustment-list {
+  padding-left: 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
-.sf-shipping-meter-copy {
-  margin: 0 0 10px;
-  font-size: 0.875rem;
-  color: var(--sf-ink-secondary);
+.sf-line-issue {
+  margin: 6px 0 0;
+  font-size: 0.8125rem;
+  color: var(--sf-state-danger);
 }
 
-.sf-shipping-track {
-  height: 3px;
-  border-radius: 999px;
-  background: rgba(17, 17, 17, 0.12);
-  overflow: hidden;
-}
-
-.sf-shipping-fill {
-  height: 100%;
-  background: var(--sf-ink-primary);
-  transition: width 260ms ease;
+.sf-checkout-cta:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .sf-line-list {

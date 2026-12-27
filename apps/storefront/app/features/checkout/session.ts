@@ -204,10 +204,62 @@ export function resolvePaymentReturnState(
 }
 
 export function orderAccessMessage(access: OrderAccess): string {
-  if (access.status === "paid") return "Payment confirmed";
+  if (access.status === "paid") {
+    const { fulfillmentStatus, orderStatus, paymentStatus } = access.order;
+    if (orderStatus === "canceled" || paymentStatus === "canceled") return "Order canceled";
+    if (paymentStatus === "refunded") return "Order refunded";
+    if (paymentStatus === "partially_refunded") return "Order partially refunded";
+    if (fulfillmentStatus === "delivered") return "Order delivered";
+    if (fulfillmentStatus === "shipped") return "Order shipped";
+    if (fulfillmentStatus === "packed") return "Order packed";
+    if (fulfillmentStatus === "picking") return "Order being prepared";
+    return "Payment confirmed";
+  }
   if (access.status === "failed") return "Payment was not completed";
   if (access.status === "expired") return "Payment session expired";
   return "Payment confirmation is pending";
+}
+
+export function orderStatusFacts(order: Extract<OrderAccess, { status: "paid" }>["order"]): {
+  fulfillment: string;
+  payment: string;
+} {
+  const paymentLabels: Record<typeof order.paymentStatus, string> = {
+    authorized: "Authorized",
+    canceled: "Canceled",
+    failed: "Failed",
+    paid: "Paid",
+    partially_refunded: "Partially refunded",
+    pending: "Pending",
+    refunded: "Refunded",
+  };
+  const fulfillmentLabels: Record<typeof order.fulfillmentStatus, string> = {
+    canceled: "Canceled",
+    delivered: "Delivered",
+    packed: "Packed",
+    picking: "Preparing",
+    shipped: "Shipped",
+    unfulfilled: "Unfulfilled",
+  };
+  return {
+    fulfillment: fulfillmentLabels[order.fulfillmentStatus],
+    payment: paymentLabels[order.paymentStatus],
+  };
+}
+
+export function shouldRotateCheckoutIdempotencyKey(cause: unknown): boolean {
+  if (typeof cause !== "object" || cause === null) return false;
+  const response = cause as {
+    data?: { error?: { code?: string } };
+    status?: number;
+    statusCode?: number;
+  };
+  const status = response.status ?? response.statusCode;
+  if (typeof status !== "number" || status < 400) return false;
+  if (status === 409 && response.data?.error?.code === "idempotency_in_progress") {
+    return false;
+  }
+  return true;
 }
 
 export const checkoutReturnCartRefreshKey = Symbol("checkout-return-cart-refresh") as InjectionKey<
