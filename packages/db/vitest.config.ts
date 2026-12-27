@@ -2,7 +2,13 @@ import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-pool-worker
 import { defineConfig } from "vitest/config";
 
 export default defineConfig(async () => {
-  const migrations = await readD1Migrations(new URL("./migrations", import.meta.url).pathname);
+  const migrations = (
+    await readD1Migrations(new URL("./migrations", import.meta.url).pathname)
+  ).sort((left, right) => {
+    const leftPrefix = Number.parseInt(left.name.split("_")[0] ?? "0", 10);
+    const rightPrefix = Number.parseInt(right.name.split("_")[0] ?? "0", 10);
+    return leftPrefix - rightPrefix || left.name.localeCompare(right.name);
+  });
 
   return {
     plugins: [

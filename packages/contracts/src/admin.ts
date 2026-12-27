@@ -58,8 +58,8 @@ export const ADMIN_PERMISSION_KEYS = [
   "themes.read",
   "themes.write",
   "themes.approve",
-  "themes.publish",
   "themes.preview",
+  "themes.publish",
 ] as const;
 
 export const adminPermissionSchema = z.enum(ADMIN_PERMISSION_KEYS);
@@ -306,15 +306,15 @@ export const ADMIN_PERMISSION_CATALOG = [
   },
   {
     category: "themes",
-    description: "Publish approved storefront snapshots and restore previously activated versions.",
-    key: "themes.publish",
-    label: "Publish storefront",
-  },
-  {
-    category: "themes",
     description: "Create and access private storefront previews.",
     key: "themes.preview",
     label: "Preview themes",
+  },
+  {
+    category: "themes",
+    description: "Publish approved storefront versions and restore previously activated versions.",
+    key: "themes.publish",
+    label: "Publish storefront",
   },
 ] as const satisfies readonly {
   category: z.infer<typeof adminPermissionCategorySchema>;
