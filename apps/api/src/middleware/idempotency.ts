@@ -47,8 +47,9 @@ async function encodeCachedBody(
   body: string,
   secret: string | undefined,
   sensitive: boolean,
-): Promise<string> {
-  if (!sensitive || !secret || secret.length < 32) return body;
+): Promise<string | null> {
+  if (!sensitive) return body;
+  if (!secret || secret.length < 32) return null;
   const key = await deriveAesKey(secret);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const encrypted = await crypto.subtle.encrypt(
@@ -234,7 +235,14 @@ export function idempotency(
     }
 
     const status = context.res.status;
-    if (status === 401 || status === 403 || status === 429 || status === 500) {
+    if (
+      status === 401 ||
+      status === 403 ||
+      status === 429 ||
+      status === 500 ||
+      status === 502 ||
+      status === 504
+    ) {
       await context.env.DB.prepare("DELETE FROM idempotency_claims WHERE id = ?")
         .bind(claimId)
         .run();
@@ -263,6 +271,12 @@ export function idempotency(
       context.env.AUTH_TOKEN_SECRET,
       sensitive,
     );
+    if (storedBody === null) {
+      await context.env.DB.prepare("DELETE FROM idempotency_claims WHERE id = ?")
+        .bind(claimId)
+        .run();
+      return;
+    }
     await context.env.DB.prepare(
       `UPDATE idempotency_claims
          SET response_status = ?, response_body_json = ?, state = 'completed', updated_at = ?

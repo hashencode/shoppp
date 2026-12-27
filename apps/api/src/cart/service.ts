@@ -333,6 +333,14 @@ async function buildCartQuote(
 ): Promise<Cart> {
   const hasLines = rows.length > 0;
   const adjustments: CartAdjustment[] = [];
+  if (hasLines && configuration && !configuration.sellableCurrencies.includes(cart.currency)) {
+    adjustments.push({
+      code: "product_changed",
+      key: "product_changed:currency",
+      message: "This store currency is no longer enabled for checkout.",
+      requiresAcknowledgement: false,
+    });
+  }
   for (const row of rows) {
     if (row.unit_price === null) {
       adjustments.push({
@@ -354,11 +362,30 @@ async function buildCartQuote(
       });
     }
   }
+  const countryEnabled =
+    !cart.shipping_country ||
+    !configuration ||
+    configuration.shippingCountries.includes(cart.shipping_country);
   const { methods, subtotal } = hasLines
-    ? derivedShippingQuote ?? deriveShippingQuoteInputs(cart, rows, shippingMethodRows, configuration)
+    ? countryEnabled
+      ? (derivedShippingQuote ??
+        deriveShippingQuoteInputs(cart, rows, shippingMethodRows, configuration))
+      : {
+          methods: [],
+          subtotal: rows.reduce((sum, row) => sum + (row.unit_price ?? 0) * row.quantity, 0),
+        }
     : { methods: [], subtotal: 0 };
-  const selected = methods.find((method) => method.id === cart.shipping_method_id) ?? null;
-  if (hasLines && cart.shipping_method_id && !selected) {
+  const selected = countryEnabled
+    ? (methods.find((method) => method.id === cart.shipping_method_id) ?? null)
+    : null;
+  if (hasLines && !countryEnabled) {
+    adjustments.push({
+      code: "destination_changed",
+      key: "destination_changed:country",
+      message: "Shipping is no longer enabled for this destination.",
+      requiresAcknowledgement: false,
+    });
+  } else if (hasLines && cart.shipping_method_id && !selected) {
     adjustments.push({
       code: "destination_changed",
       key: "destination_changed:shipping_method",
@@ -417,20 +444,15 @@ export async function quoteCartWithLines(
   cart: CartRow,
   taxMode: ApiEnvironment["Bindings"]["TAX_MODE"],
 ) {
-  const statements = [lineRowsStatement(db, "id", cart.id)];
+  const statements = [lineRowsStatement(db, "id", cart.id), launchConfigurationStatement(db)];
   if (cart.shipping_country) {
-    statements.push(
-      launchConfigurationStatement(db),
-      shippingMethodRowsStatement(db, cart.shipping_country),
-    );
+    statements.push(shippingMethodRowsStatement(db, cart.shipping_country));
   }
   const results = await db.batch(statements);
   const rows = results[0]!.results as unknown as LineRow[];
-  const configuration = cart.shipping_country
-    ? parseLaunchConfiguration(
-        (results[1]!.results as unknown as LaunchConfigurationRow[])[0] ?? null,
-      )
-    : null;
+  const configuration = parseLaunchConfiguration(
+    (results[1]!.results as unknown as LaunchConfigurationRow[])[0] ?? null,
+  );
   const shippingMethodRows = cart.shipping_country
     ? (results[2]!.results as unknown as ShippingMethodRow[])
     : [];
@@ -521,7 +543,13 @@ export async function addCartLine(
     }
   }
   const authority = await authoritativeVariant(context.env.DB, input.variantId, cart.currency);
-  assertQuantity(input.quantity, authority.available_quantity);
+  const existingLine = await context.env.DB.prepare(
+    "SELECT quantity FROM cart_lines WHERE cart_id = ? AND variant_id = ?",
+  )
+    .bind(cart.id, input.variantId)
+    .first<{ quantity: number }>();
+  const nextQuantity = (existingLine?.quantity ?? 0) + input.quantity;
+  assertQuantity(nextQuantity, authority.available_quantity);
   const updatedAt = new Date().toISOString();
   await context.env.DB.batch([
     context.env.DB.prepare(
@@ -529,7 +557,7 @@ export async function addCartLine(
        VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT(cart_id, variant_id)
        DO UPDATE SET quantity = excluded.quantity, updated_at = excluded.updated_at`,
-    ).bind(publicId("line"), cart.id, input.variantId, input.quantity, updatedAt, updatedAt),
+    ).bind(publicId("line"), cart.id, input.variantId, nextQuantity, updatedAt, updatedAt),
     input.releaseId
       ? context.env.DB.prepare(
           "UPDATE carts SET pricing_context_json = ?, updated_at = ? WHERE id = ?",

@@ -749,4 +749,77 @@ describe("hosted checkout and payment convergence", () => {
       result: "denied",
     });
   });
+
+  test("blocks checkout when the merchant disables the shipping country after quoting", async () => {
+    const provider = new FakePaymentProvider();
+    const app = createApp({ paymentProvider: provider });
+    const checkout = await seedCheckout();
+
+    await env.DB.prepare(
+      "INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('launch_configuration', ?, ?)",
+    )
+      .bind(
+        JSON.stringify({
+          defaultCurrency: "USD",
+          legalApproved: true,
+          orderNumberPrefix: "ORD",
+          oversellPolicy: "deny",
+          paymentMode: "test",
+          paymentProvider: "stripe",
+          policies: {
+            contact: "https://shop.example.test/contact",
+            cookies: "https://shop.example.test/cookies",
+            privacy: "https://shop.example.test/privacy",
+            returns: "https://shop.example.test/returns",
+            shipping: "https://shop.example.test/shipping",
+            terms: "https://shop.example.test/terms",
+          },
+          privacyContactEmail: "privacy@example.test",
+          providerConfigured: true,
+          reservationTtlMinutes: 30,
+          sellableCurrencies: ["USD"],
+          shippingCountries: ["CA"],
+          shippingMethodIds: [checkout.body.shippingMethodId],
+          supportEmail: "support@example.test",
+          taxMode: "zero",
+          webhookConfigured: true,
+        }),
+        new Date().toISOString(),
+      )
+      .run();
+
+    try {
+      const response = await app.fetch(checkoutRequest(checkout), env);
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({
+        error: {
+          code: "cart_revalidation_required",
+          details: {
+            adjustments: [expect.objectContaining({ code: "destination_changed" })],
+          },
+        },
+      });
+      expect(provider.createHostedSession).not.toHaveBeenCalled();
+    } finally {
+      await env.DB.prepare("DELETE FROM settings WHERE key = 'launch_configuration'").run();
+    }
+  });
+
+  test("does not cache plaintext sensitive checkout tokens when AUTH_TOKEN_SECRET is missing", async () => {
+    const provider = new FakePaymentProvider();
+    const app = createApp({ paymentProvider: provider });
+    const checkout = await seedCheckout();
+
+    const response = await app.fetch(checkoutRequest(checkout), {
+      ...env,
+      AUTH_TOKEN_SECRET: "",
+    });
+    expect(response.status).toBe(201);
+    const claim = await env.DB.prepare(
+      "SELECT response_body_json FROM idempotency_claims WHERE key = ?",
+    )
+      .bind(checkout.body.idempotencyKey)
+      .first<{ response_body_json: string | null }>();
+    expect(claim).toBeNull();
+  });
 });

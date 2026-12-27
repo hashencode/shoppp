@@ -1076,4 +1076,158 @@ describe("guest cart authority", () => {
       status: "expired",
     });
   });
+
+  test("accumulates quantity when adding the same variant repeatedly and enforces stock limits", async () => {
+    const app = createApp();
+    const created = await app.fetch(
+      cartRequest("/cart", undefined, {
+        body: JSON.stringify({ currency: "USD" }),
+        headers: { "Idempotency-Key": "cart-create-accum-000001" },
+        method: "POST",
+      }),
+      env,
+    );
+    const { data } = await created.json<{ data: { token: string } }>();
+
+    const firstAdd = await app.fetch(
+      cartRequest("/cart/lines", data.token, {
+        body: JSON.stringify({ quantity: 2, variantId: ids.variant }),
+        headers: { "Idempotency-Key": "cart-accum-add-00000001" },
+        method: "POST",
+      }),
+      env,
+    );
+    expect(firstAdd.status).toBe(200);
+    expect(await firstAdd.json()).toMatchObject({
+      data: { lines: [{ quantity: 2, variantId: ids.variant }] },
+    });
+
+    const secondAdd = await app.fetch(
+      cartRequest("/cart/lines", data.token, {
+        body: JSON.stringify({ quantity: 3, variantId: ids.variant }),
+        headers: { "Idempotency-Key": "cart-accum-add-00000002" },
+        method: "POST",
+      }),
+      env,
+    );
+    expect(secondAdd.status).toBe(200);
+    expect(await secondAdd.json()).toMatchObject({
+      data: { lines: [{ quantity: 5, variantId: ids.variant }] },
+    });
+
+    const exceedStock = await app.fetch(
+      cartRequest("/cart/lines", data.token, {
+        body: JSON.stringify({ quantity: 6, variantId: ids.variant }),
+        headers: { "Idempotency-Key": "cart-accum-add-00000003" },
+        method: "POST",
+      }),
+      env,
+    );
+    expect(exceedStock.status).toBe(422);
+  });
+
+  test("blocks an existing quoted cart when the merchant disables its shipping country or currency", async () => {
+    const app = createApp();
+    const created = await app.fetch(
+      cartRequest("/cart", undefined, {
+        body: JSON.stringify({ currency: "USD" }),
+        headers: { "Idempotency-Key": "cart-create-disabled-cfg1" },
+        method: "POST",
+      }),
+      env,
+    );
+    const { data } = await created.json<{ data: { token: string } }>();
+
+    await app.fetch(
+      cartRequest("/cart/lines", data.token, {
+        body: JSON.stringify({ quantity: 1, variantId: ids.variant }),
+        headers: { "Idempotency-Key": "cart-line-disabled-cfg-01" },
+        method: "POST",
+      }),
+      env,
+    );
+    const quoted = await app.fetch(
+      cartRequest("/cart/shipping", data.token, {
+        body: JSON.stringify({
+          shippingAddress: {
+            city: "Portland",
+            countryCode: "US",
+            line1: "100 Market Street",
+            name: "Example Shopper",
+            postalCode: "97205",
+            region: "OR",
+          },
+          shippingMethodId: ids.flat,
+        }),
+        headers: { "Idempotency-Key": "cart-ship-disabled-cfg-01" },
+        method: "PUT",
+      }),
+      env,
+    );
+    expect(quoted.status).toBe(200);
+
+    const launchConfig = {
+      defaultCurrency: "USD",
+      legalApproved: true,
+      orderNumberPrefix: "ORD",
+      oversellPolicy: "deny",
+      paymentMode: "test",
+      paymentProvider: "stripe",
+      policies: {
+        contact: "https://shop.example.test/contact",
+        cookies: "https://shop.example.test/cookies",
+        privacy: "https://shop.example.test/privacy",
+        returns: "https://shop.example.test/returns",
+        shipping: "https://shop.example.test/shipping",
+        terms: "https://shop.example.test/terms",
+      },
+      privacyContactEmail: "privacy@example.test",
+      providerConfigured: true,
+      reservationTtlMinutes: 30,
+      sellableCurrencies: ["USD"],
+      shippingCountries: ["CA"],
+      shippingMethodIds: [ids.flat],
+      supportEmail: "support@example.test",
+      taxMode: "zero",
+      webhookConfigured: true,
+    };
+    await env.DB.prepare(
+      "INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('launch_configuration', ?, ?)",
+    )
+      .bind(JSON.stringify(launchConfig), now)
+      .run();
+
+    const afterCountryDisabled = await app.fetch(cartRequest("/cart", data.token), env);
+    expect(afterCountryDisabled.status).toBe(200);
+    expect(await afterCountryDisabled.json()).toMatchObject({
+      data: {
+        adjustments: [expect.objectContaining({ code: "destination_changed", key: "destination_changed:country" })],
+        canCheckout: false,
+        selectedShippingMethodId: null,
+        shippingMethods: [],
+      },
+    });
+
+    await env.DB.prepare(
+      "UPDATE settings SET value_json = ? WHERE key = 'launch_configuration'",
+    )
+      .bind(
+        JSON.stringify({
+          ...launchConfig,
+          defaultCurrency: "CAD",
+          sellableCurrencies: ["CAD"],
+          shippingCountries: ["US"],
+        }),
+      )
+      .run();
+
+    const afterCurrencyDisabled = await app.fetch(cartRequest("/cart", data.token), env);
+    expect(afterCurrencyDisabled.status).toBe(200);
+    expect(await afterCurrencyDisabled.json()).toMatchObject({
+      data: {
+        adjustments: [expect.objectContaining({ code: "product_changed", key: "product_changed:currency" })],
+        canCheckout: false,
+      },
+    });
+  });
 });
