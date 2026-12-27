@@ -332,7 +332,7 @@ const routeUnavailable = computed(() =>
 const isLegacyMode = computed(
   () => currentRoute.value.query.legacy === "1" || currentRoute.value.query.legacy === "true",
 );
-if (activeExperienceSnapshot && activeThemeId === "fashion-store") {
+if (activeExperienceSnapshot && (activeThemeId as string) === "fashion-store") {
   useHead(() => ({
     bodyAttrs: {
       "data-fashion-store-shell": "true",

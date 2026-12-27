@@ -27,16 +27,16 @@ test("AE5: authorized operator fulfills and partially refunds the staged order",
   );
 
   await expect(page.getByRole("heading", { level: 1, name: reference! })).toBeVisible();
-  await page.getByRole("button", { name: "Mark picking" }).click();
+  await page.getByRole("button", { name: "Start picking" }).click();
   await page.getByRole("textbox", { name: "Reason" }).fill("Staging release fulfillment proof");
   await page.getByRole("button", { name: "Confirm operation" }).click();
-  await expect(page.getByText("Fulfillment · picking")).toBeVisible();
+  await expect(page.getByText("Picking", { exact: true })).toBeVisible();
 
-  await page.getByRole("button", { name: "Refund" }).click();
-  await page.getByRole("spinbutton", { name: /Amount in minor units/ }).fill("1");
+  await page.getByRole("button", { name: "Issue refund" }).click();
+  await page.getByRole("spinbutton", { name: /Refund amount/ }).fill("0.01");
   await page.getByRole("textbox", { name: "Reason" }).fill("Staging release partial refund proof");
   await page.getByRole("button", { name: "Confirm operation" }).click();
-  await expect(page.getByText("Payment · partially_refunded")).toBeVisible();
+  await expect(page.getByText("Partially refunded", { exact: true })).toBeVisible();
   await context.close();
 });
 

@@ -7,7 +7,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { ShippingSettingsPage } from '../pages/settings/shipping-settings-page'
 import { FulfillmentPage } from '../pages/fulfillment/fulfillment-page'
 import { PrivacyPage } from '../pages/privacy/privacy-page'
-import { PoliciesPage } from '../pages/settings/policies-page'
+import { PolicyFormPage } from '../pages/settings/policy-form-page'
 import { UserDetailPage } from '../pages/iam/user-detail-page'
 import { CatalogFormPage } from '../pages/catalog/catalog-form-page'
 import { installBrowserApi, renderI18nBrowser } from './i18n-browser-fixture'
@@ -150,8 +150,8 @@ it.each(['policy', 'user'] as const)(
   'validates and resets the %s form from its fixed toolbar',
   async (kind) => {
     transport = installBrowserApi((request) => {
-      if (request.method === 'get' && request.url === '/admin/settings/policies')
-        return { data: { data: [policy] } }
+      if (request.method === 'get' && request.url === '/admin/settings/policies/policy.returns/review')
+        return { data: { data: { current: policy, history: [] } } }
       if (request.method === 'get' && request.url === '/admin/iam/users/identity_target')
         return { data: { data: user } }
       if (request.method === 'get' && request.url === '/admin/iam/roles')
@@ -159,12 +159,16 @@ it.each(['policy', 'user'] as const)(
       throw new Error(`Unexpected request ${request.method} ${request.url}`)
     })
     renderI18nBrowser(
-      <MemoryRouter initialEntries={['/access/users/identity_target']}>
+      <MemoryRouter
+        initialEntries={[
+          kind === 'policy'
+            ? '/settings/policies/form?mode=modify&id=policy.returns'
+            : '/access/users/identity_target',
+        ]}
+      >
         <Routes>
-          <Route
-            path="/access/users/:id"
-            element={kind === 'policy' ? <PoliciesPage /> : <UserDetailPage />}
-          />
+          <Route path="/settings/policies/form" element={<PolicyFormPage />} />
+          <Route path="/access/users/:id" element={<UserDetailPage />} />
         </Routes>
       </MemoryRouter>,
       ['policies.read', 'policies.write', 'iam.users.read', 'iam.users.write', 'iam.roles.read'],
@@ -179,9 +183,7 @@ it.each(['policy', 'user'] as const)(
     expect(getComputedStyle(toolbar).position).toBe('fixed')
     expect(Math.round(toolbar.getBoundingClientRect().bottom)).toBe(window.innerHeight)
     await page.getByLabel(label, { exact: true }).fill('')
-    await page
-      .getByRole('button', { name: kind === 'policy' ? 'Save draft' : 'Save', exact: true })
-      .click()
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
     await waitFor(() => expect(input.getAttribute('aria-invalid')).toBe('true'))
     await waitFor(() => expect(document.activeElement).toBe(input))
     await page.getByRole('button', { name: 'Reset', exact: true }).click()

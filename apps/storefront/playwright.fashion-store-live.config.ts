@@ -7,7 +7,11 @@ const baseURL = externalBaseURL || `http://127.0.0.1:${port}`;
 export default defineConfig({
   globalTeardown: "./e2e/support/restore-fashion-store-preview.ts",
   testDir: "./e2e",
-  testMatch: ["fashion-store-live-commerce.spec.ts", "fashion-store-live-page-layout.spec.ts"],
+  testMatch: [
+    "fashion-store-live-commerce.spec.ts",
+    "fashion-store-live-page-layout.spec.ts",
+    "fashion-store-v2-acceptance.spec.ts",
+  ],
   outputDir: "test-results/fashion-store-live",
   reporter: "list",
   workers: 1,

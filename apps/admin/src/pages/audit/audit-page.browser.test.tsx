@@ -72,6 +72,7 @@ describe('Audit page in a real browser', () => {
       .getByRole('combobox', {
         name: document.documentElement.lang === 'zh-CN' ? '筛选操作' : 'Filter audit action',
       })
+      .first()
       .fill(document.documentElement.lang === 'zh-CN' ? '取消订单' : 'Cancel orders')
     await page
       .getByText(document.documentElement.lang === 'zh-CN' ? '取消订单' : 'Cancel orders', {
