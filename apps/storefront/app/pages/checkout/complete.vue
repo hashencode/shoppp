@@ -128,7 +128,9 @@ async function checkPaymentStatus(): Promise<void> {
 }
 
 onMounted(async () => {
-  stored.value = readOrderAccess();
+  const querySessionId =
+    typeof route.query.session_id === "string" ? route.query.session_id : undefined;
+  stored.value = readOrderAccess(querySessionId);
   if (stored.value) duplicateReturn.value = markPaymentReturnVisit(stored.value.attemptId);
   await checkPaymentStatus();
 });

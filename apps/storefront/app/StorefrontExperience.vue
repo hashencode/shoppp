@@ -41,6 +41,7 @@ import {
   canonicalUrl,
   productStructuredData,
   resolveReleasedContentSeo,
+  serializeJsonLd,
   storefrontShareImage,
 } from "./utils/seo";
 import { catalogSearchIndexKey } from "./theme-engine/search";
@@ -154,7 +155,11 @@ const storefrontCheckoutAdapter: StorefrontCheckoutAdapter = {
   begin: beginCheckout,
   estimate: estimateGuestShipping,
   complete(session) {
-    storeOrderAccess({ attemptId: session.attemptId, token: session.orderAccessToken });
+    storeOrderAccess({
+      attemptId: session.attemptId,
+      checkoutUrl: session.checkoutUrl,
+      token: session.orderAccessToken,
+    });
     window.location.assign(session.checkoutUrl);
   },
   async configuration() {
@@ -288,7 +293,7 @@ if (activeExperienceSnapshot && liveRelease && !previewOrigin) {
       ? [
           {
             type: "application/ld+json",
-            innerHTML: JSON.stringify(
+            innerHTML: serializeJsonLd(
               productStructuredData(routeSeo.value.product, liveRelease.site.origin),
             ),
           },
@@ -314,7 +319,7 @@ if (activeExperienceSnapshot && previewOrigin) {
       ? [
           {
             type: "application/ld+json",
-            innerHTML: JSON.stringify(productStructuredData(routeSeo.value.product, seoOrigin)),
+            innerHTML: serializeJsonLd(productStructuredData(routeSeo.value.product, seoOrigin)),
           },
         ]
       : [],

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import "./storefront-tokens.css";
 import { storefrontActionAdapterKey } from "../../../../theme-engine/actions";
+import { liveCommerceModeKey } from "../../../../theme-engine/runtime-commerce";
 import type { FashionStoreProductCardPresentation } from "../../contracts/product-card";
 import { useFashionStorePreviewCart } from "../../composables/useFashionStorePreviewCart";
 import { fashionStoreRoutePaths } from "../../page-contracts";
@@ -13,9 +14,11 @@ import StorefrontBagDrawer from "./StorefrontBagDrawer.vue";
 
 const properties = defineProps<FashionStoreHomeSectionProperties>();
 const context = computed(() => resolveFashionStoreHomeSectionContext(properties.viewModel));
+const liveMode = inject(liveCommerceModeKey, false);
 const actionAdapter = inject(storefrontActionAdapterKey, null);
 const previewCart = useFashionStorePreviewCart();
 const bagDrawerOpen = ref(false);
+const addToBagError = ref("");
 
 const variant = computed(() => {
   const declared = properties.instance.settings["product-layout"];
@@ -40,7 +43,12 @@ function sourceAsset(sourcePath: string): string {
 }
 
 async function handleAddToBag(product: FashionStoreProductCardPresentation): Promise<void> {
-  if (actionAdapter && product.commerce?.staticPurchase.kind === "direct-add") {
+  addToBagError.value = "";
+  if (liveMode) {
+    if (!actionAdapter || product.commerce?.staticPurchase.kind !== "direct-add") {
+      addToBagError.value = `Open ${product.name} to select options and add it to your bag.`;
+      return;
+    }
     try {
       await actionAdapter({
         context: "storefront.home-v2.add",
@@ -52,10 +60,10 @@ async function handleAddToBag(product: FashionStoreProductCardPresentation): Pro
         kind: "cart.add",
       });
       bagDrawerOpen.value = true;
-      return;
     } catch {
-      return;
+      addToBagError.value = `Could not add ${product.name} to your bag. Please try again.`;
     }
+    return;
   }
   previewCart.add({
     color: "",
@@ -84,6 +92,8 @@ async function handleAddToBag(product: FashionStoreProductCardPresentation): Pro
           Shop all →
         </a>
       </div>
+
+      <p v-if="addToBagError" class="sf-home-error" role="alert">{{ addToBagError }}</p>
 
       <div class="sf-home-grid">
         <ProductCardV2
@@ -140,6 +150,12 @@ async function handleAddToBag(product: FashionStoreProductCardPresentation): Pro
 
 .sf-home-link:hover {
   color: var(--sf-ink-primary, #111111);
+}
+
+.sf-home-error {
+  margin: 0 0 20px;
+  font-size: 0.875rem;
+  color: var(--sf-state-danger, #b42318);
 }
 
 .sf-home-grid {

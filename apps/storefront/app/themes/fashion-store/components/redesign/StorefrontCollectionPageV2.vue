@@ -4,6 +4,7 @@ import { storefrontActionAdapterKey } from "../../../../theme-engine/actions";
 import type { ThemeAssetResolver } from "../../../../theme-engine/assets";
 import { storefrontEditorPathKey } from "../../../../theme-engine/editor-context";
 import {
+  liveCommerceModeKey,
   runtimeCommercePortKey,
   type RuntimeCatalogVariant,
 } from "../../../../theme-engine/runtime-commerce";
@@ -32,9 +33,11 @@ const properties = defineProps<{
 
 const router = useRouter();
 const editorPath = inject(storefrontEditorPathKey, undefined);
+const liveMode = inject(liveCommerceModeKey, false);
 const commerce = inject(runtimeCommercePortKey, null);
 const actionAdapter = inject(storefrontActionAdapterKey, null);
 const previewCart = useFashionStorePreviewCart();
+const addToBagError = ref("");
 
 const presentation = computed(() =>
   normalizeFashionStoreCatalogPresentation(
@@ -188,7 +191,12 @@ function colorSwatch(label: string): string | undefined {
 }
 
 async function handleAddToBag(product: FashionStoreProductCardPresentation): Promise<void> {
-  if (actionAdapter && product.commerce?.staticPurchase.kind === "direct-add") {
+  addToBagError.value = "";
+  if (liveMode) {
+    if (!actionAdapter || product.commerce?.staticPurchase.kind !== "direct-add") {
+      addToBagError.value = `Open ${product.name} to select options and add it to your bag.`;
+      return;
+    }
     try {
       await actionAdapter({
         context: "storefront.collection-v2.add",
@@ -200,10 +208,10 @@ async function handleAddToBag(product: FashionStoreProductCardPresentation): Pro
         kind: "cart.add",
       });
       bagDrawerOpen.value = true;
-      return;
     } catch {
-      return;
+      addToBagError.value = `Could not add ${product.name} to your bag. Please try again.`;
     }
+    return;
   }
   previewCart.add({
     color: "",
@@ -247,6 +255,7 @@ async function handleAddToBag(product: FashionStoreProductCardPresentation): Pro
             {{ gridPresentation.description }}
           </p>
         </header>
+        <p v-if="addToBagError" class="sf-catalog-error" role="alert">{{ addToBagError }}</p>
       </div>
 
       <!-- Collections Overview (Landing Variant) -->
@@ -536,6 +545,12 @@ async function handleAddToBag(product: FashionStoreProductCardPresentation): Pro
   max-width: 620px;
   font-size: 0.9375rem;
   color: var(--sf-ink-secondary);
+}
+
+.sf-catalog-error {
+  margin: 0 0 20px;
+  font-size: 0.875rem;
+  color: var(--sf-state-danger, #b42318);
 }
 
 /* Collections Overview Grid */

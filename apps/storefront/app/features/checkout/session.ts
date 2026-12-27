@@ -2,7 +2,9 @@ import type { OrderAccess } from "@shoppp/contracts";
 import type { InjectionKey } from "vue";
 
 const ORDER_ACCESS_KEY = "shoppp.current-order-access";
+const ORDER_ACCESS_MAP_KEY = "shoppp.order-access-by-session";
 const ORDER_RETURN_VISIT_PREFIX = "shoppp.order-return-visit.";
+const MAX_STORED_SESSIONS = 10;
 
 export const PAYMENT_RETURN_POLL_DELAYS_MS = [0, 700, 1_500, 3_000, 5_000] as const;
 
@@ -25,36 +27,114 @@ export interface ResolvePaymentReturnStateInput {
 
 export interface StoredOrderAccess {
   readonly attemptId: string;
+  readonly checkoutUrl?: string;
+  readonly providerSessionId?: string;
   readonly token: string;
 }
 
-export function storeOrderAccess(value: StoredOrderAccess): void {
-  sessionStorage.setItem(ORDER_ACCESS_KEY, JSON.stringify(value));
+function extractProviderSessionId(value: StoredOrderAccess): string | undefined {
+  if (value.providerSessionId && /^cs_[A-Za-z0-9_]+$/.test(value.providerSessionId)) {
+    return value.providerSessionId;
+  }
+  if (!value.checkoutUrl) return undefined;
+  const match = value.checkoutUrl.match(/\b(cs_[A-Za-z0-9_]+)\b/);
+  return match?.[1];
 }
 
-export function readOrderAccess(): StoredOrderAccess | null {
-  const value = sessionStorage.getItem(ORDER_ACCESS_KEY);
-  if (!value) return null;
+function isValidStoredEntry(parsed: Partial<StoredOrderAccess> | null): parsed is StoredOrderAccess {
+  return Boolean(
+    parsed &&
+      typeof parsed.attemptId === "string" &&
+      typeof parsed.token === "string" &&
+      /^[A-Za-z0-9_-]{40,160}$/.test(parsed.token),
+  );
+}
+
+function readOrderAccessMap(): Record<string, StoredOrderAccess> {
   try {
-    const parsed = JSON.parse(value) as Partial<StoredOrderAccess>;
-    if (
-      typeof parsed.attemptId !== "string" ||
-      typeof parsed.token !== "string" ||
-      !/^[A-Za-z0-9_-]{40,160}$/.test(parsed.token)
-    ) {
-      return null;
+    const raw = sessionStorage.getItem(ORDER_ACCESS_MAP_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, Partial<StoredOrderAccess>>;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const valid: Record<string, StoredOrderAccess> = {};
+    for (const [key, entry] of Object.entries(parsed)) {
+      if (isValidStoredEntry(entry)) {
+        valid[key] = {
+          attemptId: entry.attemptId,
+          ...(entry.providerSessionId ? { providerSessionId: entry.providerSessionId } : {}),
+          token: entry.token,
+        };
+      }
     }
-    return { attemptId: parsed.attemptId, token: parsed.token };
+    return valid;
+  } catch {
+    return {};
+  }
+}
+
+export function storeOrderAccess(value: StoredOrderAccess): void {
+  const providerSessionId = extractProviderSessionId(value);
+  const record: StoredOrderAccess = {
+    attemptId: value.attemptId,
+    ...(providerSessionId ? { providerSessionId } : {}),
+    token: value.token,
+  };
+  try {
+    sessionStorage.setItem(ORDER_ACCESS_KEY, JSON.stringify(record));
+    if (providerSessionId) {
+      const existing = readOrderAccessMap();
+      delete existing[providerSessionId];
+      existing[providerSessionId] = record;
+      const entries = Object.entries(existing).slice(-MAX_STORED_SESSIONS);
+      sessionStorage.setItem(ORDER_ACCESS_MAP_KEY, JSON.stringify(Object.fromEntries(entries)));
+    }
+  } catch {
+    // Web Storage may be unavailable in strict privacy contexts.
+  }
+}
+
+export function readOrderAccess(sessionId?: string): StoredOrderAccess | null {
+  try {
+    const normalizedSessionId = sessionId?.trim() || undefined;
+    if (normalizedSessionId) {
+      const map = readOrderAccessMap();
+      const matched = map[normalizedSessionId];
+      if (matched) return matched;
+      const currentRaw = sessionStorage.getItem(ORDER_ACCESS_KEY);
+      if (!currentRaw) return null;
+      const current = JSON.parse(currentRaw) as Partial<StoredOrderAccess>;
+      if (!isValidStoredEntry(current)) return null;
+      if (
+        (current.providerSessionId && current.providerSessionId !== normalizedSessionId) ||
+        Object.keys(map).length > 0
+      ) {
+        return null;
+      }
+      return { attemptId: current.attemptId, token: current.token };
+    }
+    const value = sessionStorage.getItem(ORDER_ACCESS_KEY);
+    if (!value) return null;
+    const parsed = JSON.parse(value) as Partial<StoredOrderAccess>;
+    if (!isValidStoredEntry(parsed)) return null;
+    return {
+      attemptId: parsed.attemptId,
+      ...(parsed.providerSessionId ? { providerSessionId: parsed.providerSessionId } : {}),
+      token: parsed.token,
+    };
   } catch {
     return null;
   }
 }
 
 export function markPaymentReturnVisit(attemptId: string): boolean {
-  const key = `${ORDER_RETURN_VISIT_PREFIX}${attemptId}`;
-  const duplicate = sessionStorage.getItem(key) === "1";
-  if (!duplicate) sessionStorage.setItem(key, "1");
-  return duplicate;
+  try {
+    const key = `${ORDER_RETURN_VISIT_PREFIX}${attemptId}`;
+    const duplicate = sessionStorage.getItem(key) === "1";
+    if (!duplicate) sessionStorage.setItem(key, "1");
+    return duplicate;
+  } catch {
+    return false;
+  }
 }
 
 export function resolvePaymentReturnState(

@@ -99,6 +99,10 @@ async function openProduct(page: Page, product: Record<string, unknown>): Promis
   );
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 async function selectConfiguredOptions(page: Page): Promise<void> {
   const values = JSON.parse(requiredEnvironment("FASHION_U12_OPTION_VALUES")) as unknown;
   if (
@@ -108,8 +112,15 @@ async function selectConfiguredOptions(page: Page): Promise<void> {
   ) {
     throw new Error("FASHION_U12_OPTION_VALUES must be a non-empty JSON string array");
   }
-  const product = page.locator("[data-fashion-store-live-product]");
-  for (const value of values) await product.getByRole("radio", { name: value }).check();
+  const product = page.locator("[data-sf-product-v2][data-runtime-status='ready']");
+  await product.waitFor();
+  for (const value of values) {
+    const option = product.getByRole("button", {
+      name: new RegExp(`:\\s*${escapeRegExp(value)}$`),
+    });
+    await option.click();
+    await expect(option).toHaveAttribute("aria-pressed", "true");
+  }
 }
 
 test("Fashion staging completes the no-interception archetype and sandbox purchase journey", async ({
@@ -179,62 +190,74 @@ test("Fashion staging completes the no-interception archetype and sandbox purcha
   expect(productString(single, "name")).toBe(name);
 
   await openProduct(page, multiple);
-  await page.getByRole("button", { name: "Allow cookies" }).click();
+  const cookies = page.getByRole("button", { name: "Allow cookies" });
+  if (await cookies.isVisible()) await cookies.click();
   await selectConfiguredOptions(page);
   await expect(
-    page.locator("[data-fashion-store-live-product]").getByRole("button", {
-      name: "Add to cart",
-    }),
+    page.locator("[data-sf-product-v2][data-runtime-status='ready'] [data-sf-add-to-bag]"),
   ).toBeEnabled();
 
   await openProduct(page, unavailable);
-  const unavailableProduct = page.locator("[data-fashion-store-live-product]");
-  await expect(unavailableProduct.getByRole("button", { name: "Add to cart" })).toBeDisabled();
-  await expect(unavailableProduct.getByRole("status")).toContainText(/currently unavailable\./i);
+  const unavailableProduct = page.locator("[data-sf-product-v2][data-runtime-status='ready']");
+  await unavailableProduct.waitFor();
+  const unavailableAdd = unavailableProduct.locator("[data-sf-add-to-bag]");
+  await expect(unavailableAdd).toBeDisabled();
+  await expect(unavailableAdd).toHaveText("Out of stock");
 
   await openProduct(page, single);
-  const product = page.locator("[data-fashion-store-live-product]");
-  await product.getByRole("button", { name: "Add to cart" }).click();
-  await expect(product.getByRole("status")).toContainText("was added to your cart");
+  const product = page.locator("[data-sf-product-v2][data-runtime-status='ready']");
+  await product.waitFor();
+  await product.locator("[data-sf-add-to-bag]").click();
+  const bagDrawer = page.locator("[data-sf-bag-drawer]");
+  await expect(bagDrawer).toBeVisible();
+  await expect(bagDrawer).toContainText(name);
+  await bagDrawer.getByRole("button", { name: `Remove ${name}`, exact: true }).click();
+  await expect(bagDrawer).toContainText("Your bag is empty.");
+  await bagDrawer.getByRole("button", { name: "Close bag", exact: true }).click();
+  await expect(bagDrawer).toBeHidden();
+  await expect(product.locator("[data-sf-add-to-bag]")).toBeEnabled();
+  await product.locator("[data-sf-add-to-bag]").click();
+  await expect(bagDrawer).toBeVisible();
+  await bagDrawer.getByRole("link", { name: "View bag", exact: true }).click();
 
-  const headerCart = page.locator(".header-cart");
-  await headerCart.hover();
-  await headerCart.getByRole("button", { name: `Remove ${name} from cart` }).click();
-  await expect(product.getByRole("button", { name: "Add to cart" })).toBeEnabled();
-  await product.getByRole("button", { name: "Add to cart" }).click();
-  await headerCart.hover();
-  await headerCart.locator('a[href="/cart"]').click();
-
-  await page.locator("[data-fashion-store-cart][data-runtime-status='ready']").waitFor();
-  await page.getByRole("button", { name: `Increase ${name} quantity` }).click();
-  await expect(page.getByRole("spinbutton", { name: `${name} quantity` })).toHaveValue("2");
-  await page
-    .getByRole("button", { name: `Remove ${name}`, exact: true })
-    .first()
-    .click();
-  await expect(page.getByRole("spinbutton", { name: `${name} quantity` })).toHaveCount(0);
+  const cartPage = page.locator("[data-sf-cart-v2][data-runtime-status='ready']");
+  await cartPage.waitFor();
+  await cartPage.getByRole("button", { name: `Increase ${name} quantity`, exact: true }).click();
+  await expect(
+    cartPage.getByRole("group", { name: `Quantity for ${name}`, exact: true }),
+  ).toContainText("2");
+  await cartPage.getByRole("button", { name: `Remove ${name}`, exact: true }).first().click();
+  await expect(
+    cartPage.getByRole("group", { name: `Quantity for ${name}`, exact: true }),
+  ).toHaveCount(0);
   await page.goto(`/products/${slug}`, { waitUntil: "networkidle" });
-  await page
-    .locator("[data-fashion-store-live-product]")
-    .getByRole("button", { name: "Add to cart" })
-    .click();
-  await page.locator(".header-cart").hover();
-  await page.locator(".header-cart").locator('a[href="/cart"]').click();
-  await page.getByRole("link", { name: "Proceed to checkout" }).click();
+  const reloadedProduct = page.locator("[data-sf-product-v2][data-runtime-status='ready']");
+  await reloadedProduct.waitFor();
+  await reloadedProduct.locator("[data-sf-add-to-bag]").click();
+  await expect(bagDrawer).toBeVisible();
+  await bagDrawer.getByRole("link", { name: "View bag", exact: true }).click();
+  await cartPage.waitFor();
+  await cartPage.getByRole("link", { name: "Checkout", exact: true }).click();
 
-  await page.locator("[data-fashion-store-checkout][data-runtime-status='ready']").waitFor();
-  await page.getByLabel("First name *").fill("Ada");
-  await page.getByLabel("Last name *").fill("Buyer");
-  await page.getByLabel("Street address *").fill("100 Market Street");
-  await page.getByLabel("Town / City *").fill("San Francisco");
-  await page.getByLabel("State *").selectOption("CA");
-  await page.getByLabel("ZIP *").fill("94105");
-  await page.getByLabel("Phone *").fill("5125550100");
-  await page.getByLabel("Email address *").fill("fashion-u12@example.test");
-  await expect(page.getByRole("radio").first()).toBeChecked();
-  await page.locator(".your-order-box .terms-condition-box label").click();
-  await expect(page.getByRole("button", { name: "Place order" })).toBeEnabled({ timeout: 60_000 });
-  await page.getByRole("button", { name: "Place order" }).click();
+  const checkoutPage = page.locator("[data-sf-checkout-v2][data-runtime-status='ready']");
+  await checkoutPage.waitFor();
+  await checkoutPage.getByLabel("Email address", { exact: true }).fill("fashion-u12@example.test");
+  await checkoutPage.getByLabel("Name", { exact: true }).fill("Ada Buyer");
+  await checkoutPage.getByLabel("Address", { exact: true }).fill("100 Market Street");
+  await checkoutPage.getByLabel("City", { exact: true }).fill("San Francisco");
+  await checkoutPage.getByLabel("Country", { exact: true }).selectOption("US");
+  await checkoutPage.getByLabel("State", { exact: true }).fill("CA");
+  await checkoutPage.getByLabel("Postal code", { exact: true }).fill("94105");
+  await expect(checkoutPage.locator('input[name="shipping-method"]').first()).toBeChecked({
+    timeout: 60_000,
+  });
+  await checkoutPage.getByRole("checkbox", { name: /I agree to the terms of service/i }).check();
+  const placeOrder = checkoutPage.getByRole("button", {
+    name: "Continue to payment",
+    exact: true,
+  });
+  await expect(placeOrder).toBeEnabled({ timeout: 60_000 });
+  await placeOrder.click();
 
   const { payload: checkout, status: checkoutStatus } = await checkoutPayloadPromise;
   expect(checkoutStatus).toBe(201);
@@ -305,11 +328,16 @@ test("Fashion staging cleanup leaves a fresh-session sellable postcondition", as
     );
   });
   const slug = requiredEnvironment("FASHION_U12_PRODUCT_SLUG");
+  const name = requiredEnvironment("FASHION_U12_PRODUCT_NAME");
   await page.goto(`/products/${slug}`, { waitUntil: "networkidle" });
-  await page.getByRole("button", { name: "Allow cookies" }).click();
-  const product = page.locator("[data-fashion-store-live-product]");
-  await expect(product.getByRole("button", { name: "Add to cart" })).toBeEnabled();
-  await product.getByRole("button", { name: "Add to cart" }).click();
-  await expect(product.getByRole("status")).toContainText("was added to your cart");
+  const cookies = page.getByRole("button", { name: "Allow cookies" });
+  if (await cookies.isVisible()) await cookies.click();
+  const product = page.locator("[data-sf-product-v2][data-runtime-status='ready']");
+  await product.waitFor();
+  await expect(product.locator("[data-sf-add-to-bag]")).toBeEnabled();
+  await product.locator("[data-sf-add-to-bag]").click();
+  const bagDrawer = page.locator("[data-sf-bag-drawer]");
+  await expect(bagDrawer).toBeVisible();
+  await expect(bagDrawer).toContainText(name);
   await Promise.all(registrations);
 });

@@ -61,8 +61,27 @@ export function useGuestCart() {
   const publicationVersion = useState("guest-cart-publication-version", () => 0);
   const api = useCommerceApi();
 
-  const token = () =>
-    typeof localStorage === "undefined" ? null : localStorage.getItem(TOKEN_KEY);
+  const token = () => {
+    try {
+      return typeof localStorage === "undefined" ? null : localStorage.getItem(TOKEN_KEY);
+    } catch {
+      return null;
+    }
+  };
+  const clearToken = () => {
+    try {
+      if (typeof localStorage !== "undefined") localStorage.removeItem(TOKEN_KEY);
+    } catch {
+      // Storage unavailable
+    }
+  };
+  const persistToken = (value: string) => {
+    try {
+      if (typeof localStorage !== "undefined") localStorage.setItem(TOKEN_KEY, value);
+    } catch {
+      // Storage unavailable
+    }
+  };
   const withCart = async (
     operation: (cartToken: string) => Promise<{ data: Cart }>,
     canPublish: () => boolean = () => true,
@@ -80,7 +99,7 @@ export function useGuestCart() {
     } catch (cause) {
       if (canPublish()) {
         if (isTerminalCartError(cause)) {
-          localStorage.removeItem(TOKEN_KEY);
+          clearToken();
           cart.value = null;
         }
         error.value = guestCartErrorMessage(cause);
@@ -124,7 +143,7 @@ export function useGuestCart() {
           error.value = guestCartErrorMessage(cause);
           throw cause;
         }
-        localStorage.removeItem(TOKEN_KEY);
+        clearToken();
         recoveredTerminalCart = true;
       }
     }
@@ -132,7 +151,7 @@ export function useGuestCart() {
     error.value = null;
     try {
       const response = await api.createCart({ currency });
-      localStorage.setItem(TOKEN_KEY, response.data.token);
+      persistToken(response.data.token);
       cart.value = response.data.cart;
       notice.value = recoveredTerminalCart
         ? "Your previous cart is no longer available. A new cart has been started."
@@ -171,17 +190,37 @@ export function useGuestCart() {
   const shipping = (input: ShippingQuoteRequest) =>
     queueCartOperation((value) => api.quoteShipping(value, input));
   const beginCheckout = async (input: CheckoutRequest, turnstileToken?: string) => {
-    busy.value = true;
-    error.value = null;
+    const operationKey = token() ?? "cart-token-unavailable";
+    const previous = clientCartOperationFlights.get(operationKey) ?? Promise.resolve();
+    const request = previous.then(async () => {
+      busy.value = true;
+      error.value = null;
+      try {
+        const cartToken = token();
+        if (!cartToken) throw new Error("Cart token unavailable");
+        return (await api.createCheckoutSession(cartToken, input, turnstileToken)).data;
+      } catch (cause) {
+        if (isTerminalCartError(cause)) {
+          clearToken();
+          cart.value = null;
+        }
+        error.value = guestCartErrorMessage(cause);
+        throw cause;
+      } finally {
+        busy.value = false;
+      }
+    });
+    const settled = request.then(
+      () => undefined,
+      () => undefined,
+    );
+    clientCartOperationFlights.set(operationKey, settled);
     try {
-      const cartToken = token();
-      if (!cartToken) throw new Error("Cart token unavailable");
-      return (await api.createCheckoutSession(cartToken, input, turnstileToken)).data;
-    } catch (cause) {
-      error.value = guestCartErrorMessage(cause);
-      throw cause;
+      return await request;
     } finally {
-      busy.value = false;
+      if (clientCartOperationFlights.get(operationKey) === settled) {
+        clientCartOperationFlights.delete(operationKey);
+      }
     }
   };
 

@@ -60,19 +60,49 @@ onMounted(async () => {
 });
 
 const refreshQuote = async () => {
-  const quote = await shipping({
-    shippingAddress: address,
-    ...(selectedMethod.value ? { shippingMethodId: selectedMethod.value } : {}),
-  });
-  if (!selectedMethod.value && quote.shippingMethods[0]) {
-    selectedMethod.value = quote.shippingMethods[0].id;
-    await shipping({ shippingAddress: address, shippingMethodId: selectedMethod.value });
+  try {
+    const quote = await shipping({
+      shippingAddress: address,
+      ...(selectedMethod.value ? { shippingMethodId: selectedMethod.value } : {}),
+    });
+    if (!selectedMethod.value && quote.shippingMethods[0]) {
+      selectedMethod.value = quote.shippingMethods[0].id;
+      await shipping({ shippingAddress: address, shippingMethodId: selectedMethod.value });
+    }
+  } catch {
+    // Cart error state is updated by useGuestCart.
   }
 };
 
+let pendingCheckoutFingerprint = "";
+let pendingCheckoutKey = "";
+let submittingCheckout = false;
+
 const continueToPayment = async () => {
-  if (!cart.value?.canCheckout || !selectedMethod.value || !termsAccepted.value) return;
-  const idempotencyKey = `checkout-${crypto.randomUUID()}`;
+  if (
+    submittingCheckout ||
+    busy.value ||
+    securityConfigurationLoading.value ||
+    Boolean(securityConfigurationError.value) ||
+    !cart.value?.canCheckout ||
+    !selectedMethod.value ||
+    !termsAccepted.value ||
+    (turnstileRequired.value && !turnstileToken.value)
+  ) {
+    return;
+  }
+  const fingerprint = JSON.stringify({
+    address,
+    cartId: cart.value.id,
+    currency: cart.value.currency,
+    email: email.value,
+    selectedMethod: selectedMethod.value,
+  });
+  if (fingerprint !== pendingCheckoutFingerprint || !pendingCheckoutKey) {
+    pendingCheckoutFingerprint = fingerprint;
+    pendingCheckoutKey = `checkout-${crypto.randomUUID()}`;
+  }
+  submittingCheckout = true;
   try {
     const session = await beginCheckout(
       {
@@ -81,17 +111,25 @@ const continueToPayment = async () => {
         countryCode: address.countryCode,
         currency: cart.value.currency,
         email: email.value,
-        idempotencyKey,
+        idempotencyKey: pendingCheckoutKey,
         shippingAddress: address,
         shippingMethodId: selectedMethod.value,
       },
       turnstileToken.value || undefined,
     );
-    storeOrderAccess({ attemptId: session.attemptId, token: session.orderAccessToken });
+    pendingCheckoutFingerprint = "";
+    pendingCheckoutKey = "";
+    storeOrderAccess({
+      attemptId: session.attemptId,
+      checkoutUrl: session.checkoutUrl,
+      token: session.orderAccessToken,
+    });
     window.location.assign(session.checkoutUrl);
   } catch {
     turnstileToken.value = "";
     turnstileRenderKey.value += 1;
+  } finally {
+    submittingCheckout = false;
   }
 };
 </script>

@@ -27,8 +27,8 @@ function handleStep(delta: number): void {
 <template>
   <div class="sf-gallery" data-sf-gallery>
     <!-- Viewport-fitted primary stage: fits 100% inside one screen (min 460px, max 740px) -->
-    <div class="sf-gallery-stage">
-      <div v-if="images.length > 1" class="sf-gallery-thumbs" role="list" aria-label="Product views">
+    <div class="sf-gallery-stage" :class="{ 'sf-gallery-stage--single': images.length <= 1 }">
+      <div v-if="images.length > 1" class="sf-gallery-thumbs" role="group" aria-label="Product views">
         <button
           v-for="(image, index) in images"
           :key="`${image.src}-${index}`"
@@ -115,6 +115,10 @@ function handleStep(delta: number): void {
   grid-template-columns: 76px minmax(0, 1fr);
   gap: 16px;
   align-items: start;
+}
+
+.sf-gallery-stage--single {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .sf-gallery-thumbs {

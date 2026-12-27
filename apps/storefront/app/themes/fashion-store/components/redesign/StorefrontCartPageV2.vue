@@ -37,9 +37,37 @@ const initialFixtureData =
     : undefined;
 
 const previewCart = useFashionStorePreviewCart(initialFixtureData?.lines ?? []);
+const cartStatus = ref<"loading" | "ready" | "error">(liveMode ? "loading" : "ready");
+const cartLoadError = ref("");
 const busyVariantId = ref<string | null>(null);
 const mutationError = ref("");
 const freeShippingThresholdCents = 15000;
+
+async function loadCart(): Promise<void> {
+  if (!liveMode) {
+    cartStatus.value = "ready";
+    return;
+  }
+  if (!checkoutAdapter) {
+    cartLoadError.value = "Could not load your bag.";
+    cartStatus.value = "error";
+    return;
+  }
+  cartStatus.value = "loading";
+  cartLoadError.value = "";
+  try {
+    await checkoutAdapter.ensure();
+    cartStatus.value = "ready";
+  } catch {
+    cartLoadError.value =
+      checkoutAdapter.status().error ?? "Could not load your bag. Please try again.";
+    cartStatus.value = "error";
+  }
+}
+
+onMounted(() => {
+  void loadCart();
+});
 
 function sourceAsset(sourcePath: string): string {
   return properties.resolveAsset(fashionStoreAssetId(sourcePath));
@@ -164,7 +192,13 @@ async function removeLine(variantId: string): Promise<void> {
 
 <template>
   <FashionStoreShell :resolve-asset="resolveAsset" :show-sticky-socials="false">
-    <main id="fashion-store-main" data-sf-redesign="v2" data-sf-cart-v2 class="sf-bag-page">
+    <main
+      id="fashion-store-main"
+      data-sf-redesign="v2"
+      data-sf-cart-v2
+      :data-runtime-status="cartStatus"
+      class="sf-bag-page"
+    >
       <div class="sf-bag-container">
         <header class="sf-bag-page-head">
           <h1 class="sf-bag-page-title">
@@ -175,8 +209,8 @@ async function removeLine(variantId: string): Promise<void> {
           </a>
         </header>
 
-        <p v-if="mutationError" class="sf-bag-alert" role="alert">
-          {{ mutationError }}
+        <p v-if="cartLoadError || mutationError" class="sf-bag-alert" role="alert">
+          {{ cartLoadError || mutationError }}
         </p>
 
         <div v-if="items.length" class="sf-bag-grid">
@@ -232,7 +266,7 @@ async function removeLine(variantId: string): Promise<void> {
                         type="button"
                         class="sf-qty-btn"
                         :disabled="busyVariantId === item.variantId"
-                        aria-label="Decrease quantity"
+                        :aria-label="`Decrease ${item.name} quantity`"
                         @click="updateQuantity(item.variantId, item.quantity - 1)"
                       >
                         −
@@ -242,7 +276,7 @@ async function removeLine(variantId: string): Promise<void> {
                         type="button"
                         class="sf-qty-btn"
                         :disabled="busyVariantId === item.variantId"
-                        aria-label="Increase quantity"
+                        :aria-label="`Increase ${item.name} quantity`"
                         @click="updateQuantity(item.variantId, item.quantity + 1)"
                       >
                         +
@@ -252,6 +286,7 @@ async function removeLine(variantId: string): Promise<void> {
                       type="button"
                       class="sf-remove-link"
                       :disabled="busyVariantId === item.variantId"
+                      :aria-label="`Remove ${item.name}`"
                       @click="removeLine(item.variantId)"
                     >
                       Remove
@@ -295,7 +330,7 @@ async function removeLine(variantId: string): Promise<void> {
         </div>
 
         <!-- Empty State -->
-        <section v-else class="sf-bag-empty">
+        <section v-else-if="cartStatus === 'ready'" class="sf-bag-empty">
           <h2>Your bag is empty.</h2>
           <p>Explore our latest pieces and add items to begin checkout.</p>
           <a

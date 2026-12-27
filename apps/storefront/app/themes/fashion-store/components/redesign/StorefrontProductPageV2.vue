@@ -178,6 +178,14 @@ const isOutOfStock = computed(
     selectedVariant.value?.availability === "out-of-stock",
 );
 
+const productRuntimeStatus = computed<"checking" | "error" | "ready">(() => {
+  if (runtimeState.value.kind === "error") return "error";
+  if (actionPort.authoritative && (!hydrated.value || runtimeState.value.kind === "checking")) {
+    return "checking";
+  }
+  return "ready";
+});
+
 const addDisabled = computed(
   () =>
     presentation.value.purchaseStatus === "unverified" ||
@@ -450,6 +458,7 @@ watch(
       id="fashion-store-main"
       data-sf-redesign="v2"
       data-sf-product-v2
+      :data-runtime-status="productRuntimeStatus"
       class="sf-pdp"
     >
       <div class="sf-pdp-container">

@@ -41,10 +41,16 @@ const initialFixtureData =
 
 const previewCart = useFashionStorePreviewCart();
 
+const availableCountries = computed<readonly { code: string; label: string }[]>(() => {
+  const countries =
+    properties.viewModel.kind === "checkout" ? properties.viewModel.shippingCountries : undefined;
+  return countries && countries.length > 0 ? countries : [{ code: "US", label: "United States" }];
+});
+
 const email = ref("");
 const address = reactive<StorefrontShippingQuoteRequest["shippingAddress"]>({
   city: "",
-  countryCode: "US",
+  countryCode: availableCountries.value[0]?.code ?? "US",
   line1: "",
   name: "",
   postalCode: "",
@@ -56,9 +62,18 @@ const turnstileToken = ref("");
 const turnstileRenderKey = ref(0);
 const turnstileRequired = ref(false);
 const turnstileSiteKey = ref("");
+const cartLoading = ref(liveMode);
+const cartLoadError = ref("");
+const securityReady = ref(!liveMode);
+const securityError = ref("");
+const shippingBusy = ref(false);
 const submitting = ref(false);
 const submitError = ref("");
 const previewSubmitted = ref(false);
+let pendingCheckoutFingerprint = "";
+let pendingCheckoutKey = "";
+let shippingTimer: ReturnType<typeof setTimeout> | undefined;
+let shippingSequence = 0;
 
 function sourceAsset(sourcePath: string): string {
   return properties.resolveAsset(fashionStoreAssetId(sourcePath));
@@ -136,44 +151,194 @@ const shippingMethods = computed(() =>
       })),
 );
 
-onMounted(async () => {
+const shippingLabel = computed(() => {
+  if (!liveMode || !ownerCart.value) return null;
+  const methodId = selectedMethod.value || ownerCart.value.selectedShippingMethodId;
+  const method = ownerCart.value.shippingMethods.find((item) => item.id === methodId);
+  if (!method) return null;
+  return money(method.amount, method.currency);
+});
+const taxLabel = computed(() => {
+  if (!liveMode) return null;
+  const total = ownerCart.value?.totals.taxTotal ?? 0;
+  return total > 0 ? money(total, currency.value) : null;
+});
+const checkoutRuntimeStatus = computed<"loading" | "ready" | "error">(() => {
+  if (!liveMode) return "ready";
+  if (cartLoadError.value || securityError.value) return "error";
+  if (cartLoading.value || !securityReady.value) return "loading";
+  return "ready";
+});
+const shippingAddressComplete = computed(() =>
+  Boolean(
+    address.name.trim() &&
+      address.line1.trim() &&
+      address.city.trim() &&
+      availableCountries.value.some((country) => country.code === address.countryCode) &&
+      (!["US", "CA"].includes(address.countryCode) || address.region?.trim()) &&
+      address.postalCode.trim(),
+  ),
+);
+const shippingAddressFingerprint = computed(() => JSON.stringify(address));
+const canSubmitLive = computed(
+  () =>
+    !submitting.value &&
+    !shippingBusy.value &&
+    !cartLoading.value &&
+    !cartLoadError.value &&
+    securityReady.value &&
+    !securityError.value &&
+    Boolean(ownerCart.value?.canCheckout) &&
+    lines.value.length > 0 &&
+    shippingAddressComplete.value &&
+    Boolean(selectedMethod.value) &&
+    termsAccepted.value &&
+    (!turnstileRequired.value || Boolean(turnstileToken.value)),
+);
+
+async function initializeCheckout(): Promise<void> {
   if (!liveMode || !checkoutAdapter) return;
+  cartLoading.value = true;
+  cartLoadError.value = "";
+  securityReady.value = false;
+  securityError.value = "";
   try {
     const cart = await checkoutAdapter.ensure();
-    if (cart?.shippingAddress) Object.assign(address, cart.shippingAddress);
-    if (cart?.selectedShippingMethodId) selectedMethod.value = cart.selectedShippingMethodId;
+    if (cart?.shippingAddress) {
+      Object.assign(address, cart.shippingAddress);
+    }
+    if (!availableCountries.value.some((country) => country.code === address.countryCode)) {
+      address.countryCode = availableCountries.value[0]?.code ?? "US";
+    }
+    if (cart?.selectedShippingMethodId) {
+      selectedMethod.value = cart.selectedShippingMethodId;
+    } else if (cart?.shippingMethods[0]) {
+      selectedMethod.value = cart.shippingMethods[0].id;
+    }
+  } catch {
+    cartLoadError.value =
+      checkoutAdapter.status().error ?? "Could not load your bag. Please try again.";
+  } finally {
+    cartLoading.value = false;
+  }
+  try {
     const config = await checkoutAdapter.configuration();
     turnstileRequired.value = config.turnstile.required;
     turnstileSiteKey.value = config.turnstile.siteKey ?? "";
-  } catch {
-    // Checkout adapter retains error state
-  }
-});
-
-async function refreshShipping(): Promise<void> {
-  if (!liveMode || !checkoutAdapter) return;
-  try {
-    const quote = await checkoutAdapter.shipping({
-      shippingAddress: address,
-      ...(selectedMethod.value ? { shippingMethodId: selectedMethod.value } : {}),
-    });
-    if (!selectedMethod.value && quote.shippingMethods[0]) {
-      selectedMethod.value = quote.shippingMethods[0].id;
+    if (turnstileRequired.value && !turnstileSiteKey.value) {
+      securityError.value = "Checkout verification is temporarily unavailable.";
+    } else {
+      securityReady.value = true;
     }
   } catch {
-    submitError.value = "Could not refresh shipping options. Check your delivery address.";
+    securityError.value = "Checkout verification could not be loaded. Reload and try again.";
   }
 }
 
+onMounted(() => {
+  void initializeCheckout();
+});
+
+onBeforeUnmount(() => {
+  if (shippingTimer) {
+    clearTimeout(shippingTimer);
+    shippingTimer = undefined;
+  }
+});
+
+async function refreshShipping(methodId?: string): Promise<void> {
+  if (!liveMode || !checkoutAdapter || !shippingAddressComplete.value) return;
+  if (shippingTimer) {
+    clearTimeout(shippingTimer);
+    shippingTimer = undefined;
+  }
+  const sequence = ++shippingSequence;
+  shippingBusy.value = true;
+  submitError.value = "";
+  const requestedMethodId = methodId ?? selectedMethod.value;
+  try {
+    const quote = await checkoutAdapter.shipping({
+      shippingAddress: { ...address },
+      ...(requestedMethodId ? { shippingMethodId: requestedMethodId } : {}),
+    });
+    if (sequence !== shippingSequence) return;
+    selectedMethod.value = quote.selectedShippingMethodId ?? quote.shippingMethods[0]?.id ?? "";
+  } catch {
+    if (sequence !== shippingSequence) return;
+    submitError.value = "Could not refresh shipping options. Check your delivery address.";
+  } finally {
+    if (sequence === shippingSequence) {
+      shippingBusy.value = false;
+    }
+  }
+}
+
+watch([shippingAddressFingerprint, checkoutRuntimeStatus, () => lines.value.length], () => {
+  if (!liveMode) return;
+  if (shippingTimer) {
+    clearTimeout(shippingTimer);
+    shippingTimer = undefined;
+  }
+  if (
+    checkoutRuntimeStatus.value !== "ready" ||
+    lines.value.length === 0 ||
+    !shippingAddressComplete.value
+  ) {
+    return;
+  }
+  const savedAddress = ownerCart.value?.shippingAddress;
+  if (
+    savedAddress &&
+    JSON.stringify(savedAddress) === shippingAddressFingerprint.value &&
+    ownerCart.value?.selectedShippingMethodId
+  ) {
+    selectedMethod.value = ownerCart.value.selectedShippingMethodId;
+    return;
+  }
+  shippingTimer = setTimeout(() => {
+    shippingTimer = undefined;
+    void refreshShipping();
+  }, 250);
+});
+
 async function handleSubmit(): Promise<void> {
+  if (submitting.value) return;
   submitError.value = "";
   if (!termsAccepted.value) {
     submitError.value = "Please accept the terms and privacy policy to continue.";
     return;
   }
-  if (!liveMode || !checkoutAdapter || !ownerCart.value) {
+  if (!liveMode) {
     previewSubmitted.value = true;
     return;
+  }
+  if (!checkoutAdapter || cartLoading.value || !ownerCart.value) {
+    submitError.value =
+      cartLoadError.value || "Your bag is still loading. Please try again in a moment.";
+    return;
+  }
+  if (!selectedMethod.value) {
+    submitError.value = "Select a shipping method before continuing to payment.";
+    return;
+  }
+  if (!securityReady.value || securityError.value) {
+    submitError.value = securityError.value || "Checkout verification is not ready yet.";
+    return;
+  }
+  if (turnstileRequired.value && !turnstileToken.value) {
+    submitError.value = "Complete the verification check before continuing.";
+    return;
+  }
+  const fingerprint = JSON.stringify({
+    address,
+    cartId: ownerCart.value.id,
+    currency: ownerCart.value.currency,
+    email: email.value,
+    selectedMethod: selectedMethod.value,
+  });
+  if (fingerprint !== pendingCheckoutFingerprint || !pendingCheckoutKey) {
+    pendingCheckoutFingerprint = fingerprint;
+    pendingCheckoutKey = `checkout-${crypto.randomUUID()}`;
   }
   submitting.value = true;
   try {
@@ -184,12 +349,14 @@ async function handleSubmit(): Promise<void> {
         countryCode: address.countryCode,
         currency: ownerCart.value.currency,
         email: email.value,
-        idempotencyKey: `checkout-${crypto.randomUUID()}`,
+        idempotencyKey: pendingCheckoutKey,
         shippingAddress: address,
         shippingMethodId: selectedMethod.value,
       },
       turnstileToken.value || undefined,
     );
+    pendingCheckoutFingerprint = "";
+    pendingCheckoutKey = "";
     checkoutAdapter.complete(session);
   } catch {
     submitError.value =
@@ -204,7 +371,13 @@ async function handleSubmit(): Promise<void> {
 
 <template>
   <FashionStoreShell :resolve-asset="resolveAsset" :show-sticky-socials="false">
-    <main id="fashion-store-main" data-sf-redesign="v2" data-sf-checkout-v2 class="sf-checkout">
+    <main
+      id="fashion-store-main"
+      data-sf-redesign="v2"
+      data-sf-checkout-v2
+      :data-runtime-status="checkoutRuntimeStatus"
+      class="sf-checkout"
+    >
       <div class="sf-checkout-container">
         <header class="sf-checkout-head">
           <a :href="fashionStoreRoutePaths.cart" data-fashion-store-route class="sf-back-link">
@@ -235,15 +408,15 @@ async function handleSubmit(): Promise<void> {
 
             <section class="sf-form-card">
               <h2 class="sf-step-title">2. Delivery address</h2>
-              <CheckoutAddress v-model="address" />
-              <button
-                v-if="liveMode"
-                type="button"
-                class="sf-refresh-shipping"
-                @click="refreshShipping"
-              >
-                Update delivery options
-              </button>
+              <CheckoutAddress v-model="address" :countries="availableCountries" />
+                <button
+                  v-if="liveMode"
+                  type="button"
+                  class="sf-refresh-shipping"
+                  @click="refreshShipping()"
+                >
+                  Update delivery options
+                </button>
             </section>
 
             <section v-if="shippingMethods.length" class="sf-form-card">
@@ -260,7 +433,7 @@ async function handleSubmit(): Promise<void> {
                     type="radio"
                     name="shipping-method"
                     :value="method.id"
-                    @change="refreshShipping"
+                    @change="refreshShipping(method.id)"
                   />
                   <span class="sf-shipping-label">{{ method.label }}</span>
                   <span class="sf-shipping-price">{{ method.price }}</span>
@@ -283,12 +456,23 @@ async function handleSubmit(): Promise<void> {
                 </span>
               </label>
 
+              <p v-if="cartLoadError" class="sf-error-msg" role="alert">
+                {{ cartLoadError }}
+                <button type="button" class="sf-refresh-shipping" @click="initializeCheckout">
+                  Retry
+                </button>
+              </p>
+              <p v-else-if="securityError" class="sf-error-msg" role="alert">{{ securityError }}</p>
               <p v-if="submitError" class="sf-error-msg" role="alert">{{ submitError }}</p>
               <p v-if="previewSubmitted" class="sf-success-msg" role="status">
                 Preview checkout validated. Live payment opens only in published store mode.
               </p>
 
-              <button type="submit" class="sf-pay-cta" :disabled="submitting">
+              <button
+                type="submit"
+                class="sf-pay-cta"
+                :disabled="liveMode ? !canSubmitLive : submitting"
+              >
                 {{ submitting ? "Preparing secure payment…" : "Continue to payment" }}
               </button>
             </section>
@@ -316,6 +500,14 @@ async function handleSubmit(): Promise<void> {
                 <div class="sf-total-row">
                   <dt>Subtotal</dt>
                   <dd>{{ subtotalLabel }}</dd>
+                </div>
+                <div v-if="shippingLabel" class="sf-total-row">
+                  <dt>Shipping</dt>
+                  <dd>{{ shippingLabel }}</dd>
+                </div>
+                <div v-if="taxLabel" class="sf-total-row">
+                  <dt>Tax</dt>
+                  <dd>{{ taxLabel }}</dd>
                 </div>
                 <div class="sf-total-row sf-total-grand">
                   <dt>Total</dt>

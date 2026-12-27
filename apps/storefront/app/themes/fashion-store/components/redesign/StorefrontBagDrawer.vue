@@ -267,7 +267,7 @@ async function removeLine(variantId: string): Promise<void> {
                         type="button"
                         class="sf-bag-step-btn"
                         :disabled="busyVariantId === item.variantId"
-                        aria-label="Decrease quantity"
+                        :aria-label="`Decrease ${item.name} quantity`"
                         @click="updateQuantity(item.variantId, item.quantity - 1)"
                       >
                         −
@@ -277,7 +277,7 @@ async function removeLine(variantId: string): Promise<void> {
                         type="button"
                         class="sf-bag-step-btn"
                         :disabled="busyVariantId === item.variantId"
-                        aria-label="Increase quantity"
+                        :aria-label="`Increase ${item.name} quantity`"
                         @click="updateQuantity(item.variantId, item.quantity + 1)"
                       >
                         +
@@ -287,6 +287,7 @@ async function removeLine(variantId: string): Promise<void> {
                       type="button"
                       class="sf-bag-remove"
                       :disabled="busyVariantId === item.variantId"
+                      :aria-label="`Remove ${item.name}`"
                       @click="removeLine(item.variantId)"
                     >
                       Remove
