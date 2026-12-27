@@ -182,11 +182,12 @@ describe('Admin local form drawers', () => {
       .getByRole('dialog', { name: 'Product presentation', exact: true })
       .getByRole('button', { name: 'Save', exact: true })
       .click()
-    await expect
-      .element(page.getByRole('dialog', { name: 'Product presentation saved', exact: true }))
-      .toBeVisible()
     await waitFor(() => expect(document.querySelector('.ant-drawer')).toBeNull())
-    await page.getByRole('button', { name: 'Confirm', exact: true }).click()
+    await expect.element(page.getByText('Product presentation saved', { exact: true })).toBeVisible()
+    expect(
+      document.querySelector('.ant-notification-topRight .ant-notification-notice-success')
+    ).toBeTruthy()
+    expect(document.querySelector('.ant-modal-confirm-success')).toBeNull()
     await expect
       .element(page.getByLabel('Name', { exact: true }))
       .toHaveValue('Unsaved product draft')
@@ -236,12 +237,15 @@ describe('Admin local form drawers', () => {
       .getByLabel('Postal address', { exact: true })
       .fill('123 Test Road, Building 2, First Floor, Customer Collection Desk')
     await page.getByRole('button', { name: 'Save', exact: true }).click()
-    await expect
-      .element(page.getByRole('dialog', { name: 'Location added to unsaved changes', exact: true }))
-      .toBeVisible()
     await waitFor(() => expect(document.querySelector('.ant-drawer')).toBeNull())
+    await expect
+      .element(page.getByText('Location added to unsaved changes', { exact: true }))
+      .toBeVisible()
+    expect(
+      document.querySelector('.ant-notification-topRight .ant-notification-notice-success')
+    ).toBeTruthy()
+    expect(document.querySelector('.ant-modal-confirm-success')).toBeNull()
     expect(transport.requests.filter((request) => request.method !== 'get')).toHaveLength(0)
-    await page.getByRole('button', { name: 'Confirm', exact: true }).click()
     await page.getByRole('button', { name: 'Edit location', exact: true }).click()
     await expect.element(page.getByLabel('City', { exact: true })).toHaveValue('Shanghai')
     await page.getByRole('dialog', { name: 'Edit location', exact: true }).press('Escape')

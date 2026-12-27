@@ -107,8 +107,12 @@ describe('Shipping zone desktop Drawer', () => {
     const footer = document.querySelector('.ant-drawer-footer') as HTMLElement
     expect(footer.getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight + 1)
     await page.getByRole('button', { name: 'Save', exact: true }).click()
-    await expect.element(page.getByRole('dialog', { name: 'Shipping zone saved.' })).toBeVisible()
     await waitFor(() => expect(document.querySelector('.ant-drawer')).toBeNull())
+    await expect.element(page.getByText('Shipping zone saved.', { exact: true })).toBeVisible()
+    expect(
+      document.querySelector('.ant-notification-topRight .ant-notification-notice-success')
+    ).toBeTruthy()
+    expect(document.querySelector('.ant-modal-confirm-success')).toBeNull()
     const writes = transport.requests.filter((request) => request.method === 'put')
     expect(writes).toHaveLength(1)
     expect(JSON.parse(writes[0].data as string)).toEqual({
@@ -116,8 +120,6 @@ describe('Shipping zone desktop Drawer', () => {
       reason: 'Reviewed all regional carrier rates',
       zone,
     })
-    expect(transport.requests.filter((request) => request.method === 'get')).toHaveLength(reads + 1)
-    await page.getByRole('button', { name: 'Confirm', exact: true }).click()
     expect(transport.requests.filter((request) => request.method === 'get')).toHaveLength(reads + 1)
   })
 })
