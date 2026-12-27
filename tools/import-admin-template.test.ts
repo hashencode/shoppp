@@ -13,7 +13,7 @@ afterEach(async () => {
   );
 });
 
-async function git(root: string, arguments_: string[]): Promise<void> {
+async function git(root: string, arguments_: string[]): Promise<string> {
   const process = Bun.spawnSync(["git", "--no-pager", ...arguments_], {
     cwd: root,
     env: {
@@ -22,11 +22,12 @@ async function git(root: string, arguments_: string[]): Promise<void> {
       GIT_COMMITTER_DATE: "2026-07-29T23:25:41+08:00",
     },
     stderr: "pipe",
-    stdout: "ignore",
+    stdout: "pipe",
   });
   if (process.exitCode !== 0) {
     throw new Error(process.stderr.toString());
   }
+  return process.stdout.toString();
 }
 
 async function writeFixtureFile(root: string, path: string, contents: string): Promise<void> {
@@ -67,9 +68,7 @@ async function createSourceRepository(): Promise<{
   ]);
   await git(source, ["add", "."]);
   await git(source, ["commit", "--quiet", "-m", "fixture"]);
-  const approvedCommit = (
-    await readFile(join(source, ".git", "refs", "heads", "master"), "utf8")
-  ).trim();
+  const approvedCommit = (await git(source, ["rev-parse", "HEAD"])).trim();
 
   await writeFixtureFile(source, "src/main.tsx", "export const source = 'dirty';\n");
   await writeFixtureFile(source, "src/uncommitted.tsx", "export {};\n");
@@ -99,7 +98,8 @@ describe("importAdminTemplate", () => {
 
     const firstManifest = await importAdminTemplate(options);
     const firstManifestContents = await readFile(fixture.manifestPath, "utf8");
-    const secondManifest = await importAdminTemplate(options);
+    await expect(importAdminTemplate(options)).rejects.toThrow("not empty");
+    const secondManifest = await importAdminTemplate({ ...options, force: true });
 
     expect(secondManifest).toEqual(firstManifest);
     expect(await readFile(fixture.manifestPath, "utf8")).toBe(firstManifestContents);

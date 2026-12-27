@@ -1,6 +1,6 @@
 import { tmpdir } from "node:os";
 import { basename, dirname, join, normalize, resolve, sep } from "node:path";
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 
 const APPROVED_COMMIT = "f2a969877c03be81be3a4791a5708c5bd57016af";
@@ -64,6 +64,7 @@ export interface AdminTemplateManifest {
 export interface ImportAdminTemplateOptions {
   approvedCommit: string;
   destination: string;
+  force?: boolean;
   importedAt: string;
   manifestPath: string;
   ownershipAssertion: string;
@@ -174,6 +175,12 @@ export async function importAdminTemplate(
   if (!options.ownershipAssertion.trim()) {
     throw new Error("An ownership assertion is required before copying the admin template.");
   }
+  const existingEntries = await readdir(options.destination).catch(() => []);
+  if (existingEntries.length > 0 && !options.force) {
+    throw new Error(
+      `Destination ${options.destination} is not empty. Pass --force to replace it.`,
+    );
+  }
 
   const sourceStatusBefore = await runGitText(options.source, ["status", "--porcelain=v1"]);
   const resolvedCommit = await runGitText(options.source, [
@@ -267,9 +274,10 @@ async function main(): Promise<void> {
   const arguments_ = Bun.argv.slice(2);
   const source = argumentValue(arguments_, "--source");
   const ownershipConfirmed = arguments_.includes("--ownership-confirmed");
+  const force = arguments_.includes("--force");
   if (!source || !ownershipConfirmed) {
     throw new Error(
-      "Usage: bun tools/import-admin-template.ts --source=<path> --ownership-confirmed",
+      "Usage: bun tools/import-admin-template.ts --source=<path> --ownership-confirmed [--force]",
     );
   }
 
@@ -285,6 +293,7 @@ async function main(): Promise<void> {
   const manifest = await importAdminTemplate({
     approvedCommit: APPROVED_COMMIT,
     destination: join(root, "apps/admin"),
+    force,
     importedAt,
     manifestPath: join(root, "tools/admin-template-manifest.json"),
     ownershipAssertion:
