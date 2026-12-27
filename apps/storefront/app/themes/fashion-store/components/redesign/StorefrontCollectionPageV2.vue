@@ -54,7 +54,12 @@ const activeFilters = reactive<Partial<Record<FashionStoreShopFilterGroup, strin
 const sort = ref<CatalogSort>("featured");
 const availability = shallowRef<RuntimeCatalogVariant[]>();
 const availabilityStatus = ref<"idle" | "loading" | "failed">("idle");
+const availabilityRetryCount = ref(0);
 const filterDrawerOpen = ref(false);
+const filterTriggerRef = ref<HTMLButtonElement | null>(null);
+const filterDrawerRef = ref<HTMLElement | null>(null);
+const filterCloseRef = ref<HTMLButtonElement | null>(null);
+let previousFilterFocus: HTMLElement | null = null;
 const bagDrawerOpen = ref(false);
 const filterGroups = ["category", "color", "size"] as const;
 
@@ -112,7 +117,7 @@ const needsLiveAvailability = computed(() =>
 );
 
 watch(
-  [needsLiveAvailability, gridPresentation],
+  [needsLiveAvailability, gridPresentation, availabilityRetryCount],
   async ([requested, grid], _, onCleanup) => {
     const controller = new AbortController();
     onCleanup(() => controller.abort());
@@ -149,14 +154,17 @@ const visibleProducts = computed(() => {
   const grid = gridPresentation.value;
   if (!grid) return [];
   if (grid.availableOptions) {
-    if (needsLiveAvailability.value && availability.value && currency.value) {
-      return availableCollectionItems(
-        grid.items,
-        availability.value,
-        activeFilters,
-        sort.value,
-        currency.value,
-      );
+    if (needsLiveAvailability.value) {
+      if (availabilityStatus.value === "failed") return [];
+      if (availability.value && currency.value) {
+        return availableCollectionItems(
+          grid.items,
+          availability.value,
+          activeFilters,
+          sort.value,
+          currency.value,
+        );
+      }
     }
     return grid.items;
   }
@@ -183,6 +191,51 @@ function toggleFilter(group: FashionStoreShopFilterGroup, value: string): void {
 function clearAllFilters(): void {
   for (const key of Object.keys(activeFilters) as FashionStoreShopFilterGroup[]) {
     delete activeFilters[key];
+  }
+  if (availabilityStatus.value === "failed") {
+    availabilityStatus.value = "idle";
+  }
+}
+
+function retryAvailability(): void {
+  availabilityRetryCount.value += 1;
+}
+
+watch(filterDrawerOpen, async (open) => {
+  if (!import.meta.client) return;
+  if (open) {
+    previousFilterFocus =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    await nextTick();
+    filterCloseRef.value?.focus();
+  } else {
+    const target = previousFilterFocus ?? filterTriggerRef.value;
+    previousFilterFocus = null;
+    if (target && target.isConnected) target.focus();
+  }
+});
+
+function handleFilterDrawerKeydown(event: KeyboardEvent): void {
+  if (event.key === "Escape") {
+    event.stopPropagation();
+    filterDrawerOpen.value = false;
+    return;
+  }
+  if (event.key !== "Tab" || !filterDrawerRef.value) return;
+  const focusable = Array.from(
+    filterDrawerRef.value.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    ),
+  );
+  if (!focusable.length) return;
+  const first = focusable[0]!;
+  const last = focusable[focusable.length - 1]!;
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
   }
 }
 
@@ -294,6 +347,7 @@ async function handleAddToBag(product: FashionStoreProductCardPresentation): Pro
               <div class="sf-toolbar-left">
                 <button
                   v-if="hasAnyFilterOptions"
+                  ref="filterTriggerRef"
                   type="button"
                   class="sf-filter-trigger"
                   :class="{ 'sf-filter-trigger--mobile-only': hasSidebar }"
@@ -307,7 +361,10 @@ async function handleAddToBag(product: FashionStoreProductCardPresentation): Pro
                     {{ selectedFilterEntries.length }}
                   </span>
                 </button>
-                <span class="sf-result-count">
+                <span v-if="availabilityStatus === 'loading'" class="sf-result-count">
+                  Updating results…
+                </span>
+                <span v-else-if="availabilityStatus !== 'failed'" class="sf-result-count">
                   {{ visibleProducts.length }} {{ visibleProducts.length === 1 ? "item" : "items" }}
                 </span>
               </div>
@@ -392,6 +449,25 @@ async function handleAddToBag(product: FashionStoreProductCardPresentation): Pro
                 />
               </div>
 
+              <div v-else-if="availabilityStatus === 'failed'" class="sf-empty-state" role="alert">
+                <p class="sf-empty-title">
+                  Could not load live filter availability right now.
+                </p>
+                <div class="sf-empty-actions">
+                  <button type="button" class="sf-empty-btn" @click="retryAvailability">
+                    Try again
+                  </button>
+                  <button
+                    v-if="selectedFilterEntries.length"
+                    type="button"
+                    class="sf-clear-btn"
+                    @click="clearAllFilters"
+                  >
+                    Clear filters
+                  </button>
+                </div>
+              </div>
+
               <div v-else class="sf-empty-state">
                 <p class="sf-empty-title">No items match your current selection.</p>
                 <button
@@ -416,9 +492,10 @@ async function handleAddToBag(product: FashionStoreProductCardPresentation): Pro
             data-sf-redesign="v2"
             class="sf-filter-backdrop"
             @click.self="filterDrawerOpen = false"
-            @keydown.esc="filterDrawerOpen = false"
+            @keydown="handleFilterDrawerKeydown"
           >
             <aside
+              ref="filterDrawerRef"
               class="sf-filter-drawer"
               role="dialog"
               aria-modal="true"
@@ -427,6 +504,7 @@ async function handleAddToBag(product: FashionStoreProductCardPresentation): Pro
               <header class="sf-filter-drawer-head">
                 <h2>Filters</h2>
                 <button
+                  ref="filterCloseRef"
                   type="button"
                   class="sf-filter-close"
                   aria-label="Close filters"

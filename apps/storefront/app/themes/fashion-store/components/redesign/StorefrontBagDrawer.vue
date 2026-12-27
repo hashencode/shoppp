@@ -32,6 +32,7 @@ const previewCart = useFashionStorePreviewCart(liveCommerceMode ? [] : undefined
 
 const drawerRef = ref<HTMLElement | null>(null);
 const closeButtonRef = ref<HTMLButtonElement | null>(null);
+let previouslyFocused: HTMLElement | null = null;
 const busyVariantId = ref<string | null>(null);
 const mutationError = ref("");
 
@@ -103,9 +104,15 @@ watch(
     if (!import.meta.client) return;
     document.body.style.overflow = isOpen ? "hidden" : "";
     if (isOpen) {
+      previouslyFocused =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
       mutationError.value = "";
       await nextTick();
       closeButtonRef.value?.focus();
+    } else if (previouslyFocused) {
+      const target = previouslyFocused;
+      previouslyFocused = null;
+      if (target.isConnected) target.focus();
     }
   },
 );
@@ -118,6 +125,23 @@ function handleKeydown(event: KeyboardEvent): void {
   if (event.key === "Escape") {
     event.stopPropagation();
     emit("close");
+    return;
+  }
+  if (event.key !== "Tab" || !drawerRef.value) return;
+  const focusable = Array.from(
+    drawerRef.value.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    ),
+  );
+  if (!focusable.length) return;
+  const first = focusable[0]!;
+  const last = focusable[focusable.length - 1]!;
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
   }
 }
 

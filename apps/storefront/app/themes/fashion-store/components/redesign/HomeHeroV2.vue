@@ -88,6 +88,7 @@ const activeSlide = computed(() => {
               v-for="(slide, idx) in slides"
               :key="slide.id"
               type="button"
+              role="tab"
               class="sf-hero-dot"
               :class="{ 'is-active': slide.id === activeSlide.id }"
               :aria-label="`Show slide ${idx + 1}`"

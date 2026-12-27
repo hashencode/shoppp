@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import "~/themes/fashion-store/components/redesign/storefront-tokens.css";
 import { Check } from "@lucide/vue";
 import type { OrderAccess } from "@shoppp/contracts";
 
@@ -12,10 +13,12 @@ import {
   type StoredOrderAccess,
 } from "~/features/checkout/session";
 import { catalogRelease } from "~/generated/catalog";
+import { storefrontPresentationShellKey } from "~/theme-engine/presentation-context";
 import { canonicalUrl } from "~/utils/seo";
 
 const api = useCommerceApi();
 const route = useRoute();
+const shell = inject(storefrontPresentationShellKey, undefined);
 // Keep the payment provider's return query when hydrating this prerendered page.
 if (import.meta.server) delete useNuxtApp().payload.path;
 const returnIntent = computed(() => (route.query.return === "canceled" ? "canceled" : "success"));
@@ -143,11 +146,13 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main
+  <component
+    :is="shell ? 'main' : 'section'"
     id="storefront-checkout-status-main"
-    class="commerce-shell status-page transaction-result transaction-result--notice"
+    data-sf-redesign="v2"
+    class="commerce-shell status-page transaction-result transaction-result--notice sf-transaction-page"
   >
-    <section class="status-message" role="status" aria-live="polite" aria-atomic="true">
+    <section class="status-message sf-transaction-card" role="status" aria-live="polite" aria-atomic="true">
       <span
         v-if="!loading && access?.status === 'paid'"
         class="status-symbol status-symbol--success"
@@ -170,7 +175,7 @@ onBeforeUnmount(() => {
     <div v-if="!loading" class="status-actions">
       <NuxtLink
         v-if="stored && access?.status === 'paid'"
-        class="status-action"
+        class="status-action sf-transaction-primary"
         :to="`/orders/${stored.token}`"
       >
         View order
@@ -182,14 +187,82 @@ onBeforeUnmount(() => {
           (paymentState?.kind === 'duplicate' && access?.status === 'pending')
         "
         type="button"
-        class="status-action"
+        class="status-action sf-transaction-primary"
         @click="checkPaymentStatus"
       >
         Retry status check
       </button>
-      <NuxtLink v-if="access?.status !== 'paid'" class="status-action" to="/cart">
+      <NuxtLink v-if="access?.status !== 'paid'" class="status-action sf-transaction-secondary" to="/cart">
         Return to bag
       </NuxtLink>
     </div>
-  </main>
+  </component>
 </template>
+
+<style scoped>
+.sf-transaction-page {
+  max-width: 680px;
+  margin: 0 auto;
+  padding: clamp(96px, 12vw, 140px) var(--sf-container-gutter, clamp(20px, 4vw, 48px)) 96px;
+  text-align: center;
+}
+
+.sf-transaction-card {
+  padding: clamp(28px, 5vw, 48px);
+  border: 1px solid var(--sf-border-hairline);
+  border-radius: var(--sf-radius-media);
+  background: var(--sf-bg-subtle);
+}
+
+.sf-transaction-card h1 {
+  margin: 12px 0 8px;
+  font-size: clamp(1.5rem, 2.6vw, 2rem);
+  font-weight: 500;
+  letter-spacing: -0.025em;
+  color: var(--sf-ink-primary);
+}
+
+.sf-transaction-card p {
+  margin: 6px 0 0;
+  color: var(--sf-ink-secondary);
+}
+
+.status-actions {
+  margin-top: 24px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+
+.sf-transaction-primary,
+.sf-transaction-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 46px;
+  padding: 0 24px;
+  border-radius: var(--sf-radius-control);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.sf-transaction-primary {
+  border: 0;
+  background: var(--sf-action-primary-bg);
+  color: var(--sf-action-primary-fg);
+}
+
+.sf-transaction-primary:hover {
+  background: var(--sf-action-primary-hover);
+  color: var(--sf-action-primary-fg);
+}
+
+.sf-transaction-secondary {
+  border: 1px solid var(--sf-border-strong);
+  background: var(--sf-bg-canvas);
+  color: var(--sf-ink-primary);
+}
+</style>

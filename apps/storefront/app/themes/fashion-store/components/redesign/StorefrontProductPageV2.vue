@@ -186,18 +186,24 @@ const productRuntimeStatus = computed<"checking" | "error" | "ready">(() => {
   return "ready";
 });
 
+const isVariantUnavailable = computed(
+  () => displayedOptionGroups.value.length > 0 && !selectedVariant.value,
+);
+
 const addDisabled = computed(
   () =>
     presentation.value.purchaseStatus === "unverified" ||
     (actionPort.authoritative && !hydrated.value) ||
     (runtimeState.value.kind === "checking" && !pendingCartAdd.value) ||
     isOutOfStock.value ||
+    isVariantUnavailable.value ||
     pendingCartAdd.value,
 );
 
 const primaryCtaLabel = computed(() => {
   if (pendingCartAdd.value) return "Adding…";
   if (isOutOfStock.value) return "Out of stock";
+  if (isVariantUnavailable.value) return "Unavailable";
   if (runtimeState.value.kind === "checking" && actionPort.authoritative) {
     return "Checking availability…";
   }
@@ -269,7 +275,14 @@ function optionSwatchColor(groupName: string, value: string): string | undefined
 function isOptionValueAvailable(groupName: string, value: string): boolean {
   return displayedVariants.value.some(
     (variant) =>
-      variant.optionValues[groupName] === value && variant.availability !== "out-of-stock",
+      variant.availability !== "out-of-stock" &&
+      variant.optionValues[groupName] === value &&
+      displayedOptionGroups.value.every(
+        ({ name }) =>
+          name === groupName ||
+          !selectedOptions.value[name] ||
+          variant.optionValues[name] === selectedOptions.value[name],
+      ),
   );
 }
 
@@ -352,6 +365,9 @@ async function addRelatedToBag(
   }
 }
 
+let shareResetTimer: ReturnType<typeof setTimeout> | undefined;
+let reviewSubmissionFingerprint = "";
+
 async function shareProduct(): Promise<void> {
   if (!import.meta.client) return;
   const url = window.location.href;
@@ -362,8 +378,10 @@ async function shareProduct(): Promise<void> {
     }
     await navigator.clipboard.writeText(url);
     shareCopied.value = true;
-    window.setTimeout(() => {
+    if (shareResetTimer) clearTimeout(shareResetTimer);
+    shareResetTimer = setTimeout(() => {
       shareCopied.value = false;
+      shareResetTimer = undefined;
     }, 2200);
   } catch {
     // Ignore user cancellation
@@ -383,20 +401,23 @@ async function submitReview(): Promise<void> {
   if (!actionPort.submitReview) return;
 
   if (!reviewConsentAccepted.value) return;
+  const payload = {
+    body: reviewBody.value.trim(),
+    consentAccepted: true as const,
+    displayName: reviewName.value.trim(),
+    email: reviewEmail.value.trim(),
+    rating: reviewRating.value,
+  };
+  const fingerprint = JSON.stringify(payload);
+  if (!reviewSubmissionKey || fingerprint !== reviewSubmissionFingerprint) {
+    reviewSubmissionFingerprint = fingerprint;
+    reviewSubmissionKey = `review-${crypto.randomUUID()}`;
+  }
   reviewFormState.value = { kind: "saving", message: "" };
-  reviewSubmissionKey ??= `review-${crypto.randomUUID()}`;
   try {
-    const result = await actionPort.submitReview(
-      {
-        body: reviewBody.value.trim(),
-        consentAccepted: true,
-        displayName: reviewName.value.trim(),
-        email: reviewEmail.value.trim(),
-        rating: reviewRating.value,
-      },
-      reviewSubmissionKey,
-    );
+    const result = await actionPort.submitReview(payload, reviewSubmissionKey);
     reviewSubmissionKey = null;
+    reviewSubmissionFingerprint = "";
     reviewFormState.value = { kind: "success", message: result.message };
     reviewRating.value = 0;
     reviewName.value = "";
@@ -429,6 +450,10 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   ctaObserver?.disconnect();
+  if (shareResetTimer) {
+    clearTimeout(shareResetTimer);
+    shareResetTimer = undefined;
+  }
 });
 
 watch(

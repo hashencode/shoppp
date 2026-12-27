@@ -73,6 +73,8 @@ const quotedAddressFingerprint = ref("");
 const submitting = ref(false);
 const submitError = ref("");
 const previewSubmitted = ref(false);
+const mobileSummaryOpen = ref(false);
+const itemCount = computed(() => lines.value.reduce((sum, line) => sum + line.quantity, 0));
 let pendingCheckoutFingerprint = "";
 let pendingCheckoutKey = "";
 let shippingTimer: ReturnType<typeof setTimeout> | undefined;
@@ -528,15 +530,32 @@ async function handleSubmit(): Promise<void> {
                 class="sf-pay-cta"
                 :disabled="liveMode ? !canSubmitLive : submitting"
               >
-                {{ submitting ? "Preparing secure payment…" : "Continue to payment" }}
+                <template v-if="submitting">Preparing secure payment…</template>
+                <template v-else>
+                  Continue to payment<span v-if="lines.length"> · {{ totalLabel }}</span>
+                </template>
               </button>
             </section>
           </form>
 
           <!-- Right: Sticky Order Summary -->
           <aside class="sf-checkout-summary" aria-label="Order summary">
-            <div class="sf-summary-box">
-              <h2 class="sf-summary-heading">In your bag</h2>
+            <div class="sf-summary-box" :class="{ 'is-mobile-open': mobileSummaryOpen }">
+              <div class="sf-summary-head-row">
+                <h2 class="sf-summary-heading">In your bag</h2>
+                <button
+                  type="button"
+                  class="sf-summary-toggle"
+                  :aria-expanded="mobileSummaryOpen"
+                  @click="mobileSummaryOpen = !mobileSummaryOpen"
+                >
+                  <span>{{ itemCount }} {{ itemCount === 1 ? "item" : "items" }} · {{ totalLabel }}</span>
+                  <span class="sf-summary-toggle-label">
+                    {{ mobileSummaryOpen ? "Hide details" : "Show details" }}
+                  </span>
+                </button>
+              </div>
+              <div class="sf-summary-details">
               <ul v-if="lines.length" class="sf-summary-list">
                 <li v-for="line in lines" :key="line.id" class="sf-summary-item">
                   <div v-if="line.image" class="sf-summary-thumb">
@@ -569,6 +588,7 @@ async function handleSubmit(): Promise<void> {
                   <dd>{{ totalLabel }}</dd>
                 </div>
               </dl>
+              </div>
             </div>
           </aside>
         </div>
@@ -799,6 +819,50 @@ async function handleSubmit(): Promise<void> {
   margin: 0 0 18px;
   font-size: 1rem;
   font-weight: 600;
+}
+
+.sf-summary-toggle {
+  display: none;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--sf-ink-primary);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sf-summary-toggle-label {
+  font-size: 0.8125rem;
+  color: var(--sf-ink-secondary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 960px) {
+  .sf-summary-heading {
+    display: none;
+  }
+
+  .sf-summary-toggle {
+    display: flex;
+  }
+
+  .sf-summary-details {
+    display: none;
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--sf-border-hairline);
+  }
+
+  .sf-summary-box.is-mobile-open .sf-summary-details {
+    display: block;
+  }
 }
 
 .sf-summary-list {

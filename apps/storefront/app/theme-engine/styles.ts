@@ -11,9 +11,25 @@ export function themeStyleCss(input: PageTemplate["styles"]): string {
   ]
     .filter(Boolean)
     .join(";");
+  const v2Declarations = [
+    styles.accent &&
+      `--sf-action-primary-bg:${styles.accent};--sf-action-primary-hover:${styles.accent};--sf-accent-link:${styles.accent}`,
+    styles.background && `--sf-bg-canvas:${styles.background}`,
+    styles.text && `--sf-ink-primary:${styles.text}`,
+    styles.font && `--sf-font-sans:${fonts[styles.font]}`,
+    styles.buttonRadius !== undefined && `--sf-radius-control:${styles.buttonRadius}px`,
+  ]
+    .filter(Boolean)
+    .join(";");
   const prefix = "html[data-shoppp-theme-styles]";
   return (
     `${prefix}{${declarations}}` +
+    (v2Declarations
+      ? `${prefix} [data-sf-redesign="v2"],${prefix} body[data-sf-redesign-shell="v2"]{${v2Declarations}}`
+      : "") +
+    (styles.background
+      ? `${prefix} body[data-sf-redesign-shell="v2"]{background-color:${styles.background}!important;background:${styles.background}!important}`
+      : "") +
     `${prefix} body{${styles.background ? `background-color:${styles.background};` : ""}${styles.text ? `color:${styles.text};` : ""}${styles.font ? `font-family:${fonts[styles.font]};` : ""}}` +
     (styles.font
       ? [

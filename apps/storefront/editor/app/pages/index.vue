@@ -21,6 +21,7 @@ import { resolveThemeRoute } from "~/theme-engine/routes";
 import { storefrontPresentationShellKey } from "~/theme-engine/presentation-context";
 import { liveCommerceModeKey } from "~/theme-engine/runtime-commerce";
 import { createThemeAssetResolver } from "~/theme-engine/assets";
+import { resolveStorefrontRedesignRegistry } from "~/themes/fashion-store/redesign-registry";
 import { themeRegistry, themeRoutes, themeAssets } from "~/themes/fashion-store/successor/registry";
 import type { PresentationProvider } from "~/theme-engine/providers";
 
@@ -47,6 +48,7 @@ provide(storefrontEditorSelectionKey, selectedForEditing);
 let initialization = 0;
 let previousSelection: string | undefined;
 const resolveAsset = createThemeAssetResolver("fashion-store", themeAssets);
+const effectiveThemeRegistry = resolveStorefrontRedesignRegistry(themeRegistry, {});
 const provider = computed<PresentationProvider>(() => ({
   resolve: ({ instanceId }) => {
     const result = composition.value?.viewModels[instanceId];
@@ -245,6 +247,9 @@ function preventSubmit(event: Event) {
 }
 let timer: ReturnType<typeof setInterval>;
 onMounted(() => {
+  document.documentElement.dataset.fashionStoreDocument = "true";
+  document.body.dataset.fashionStoreShell = "true";
+  document.body.dataset.sfRedesignShell = "v2";
   window.addEventListener("message", receive);
   document.addEventListener("click", click, true);
   document.addEventListener("submit", preventSubmit, true);
@@ -255,7 +260,7 @@ onMounted(() => {
     let failure = "Store data could not be read.";
     try {
       const response = await fetch(
-        `/api/admin/storefront-editor/sessions/${identity.id}${identity.dataSource === "store" ? "?check=1" : ""}`,
+        `/api/admin/storefront-editor/sessions/${encodeURIComponent(identity.id)}${identity.dataSource === "store" ? "?check=1" : ""}`,
         {
           credentials: "same-origin",
           cache: "no-store",
@@ -278,6 +283,9 @@ onMounted(() => {
   }, 30_000);
 });
 onBeforeUnmount(() => {
+  delete document.documentElement.dataset.fashionStoreDocument;
+  delete document.body.dataset.fashionStoreShell;
+  delete document.body.dataset.sfRedesignShell;
   initialization++;
   clearInterval(timer);
   window.removeEventListener("message", receive);
@@ -292,7 +300,7 @@ onBeforeUnmount(() => {
       :key="context?.id"
       :store-editor="context?.dataSource === 'store' ? storeEditor : undefined"
       :template="template"
-      :registry="themeRegistry"
+      :registry="effectiveThemeRegistry"
       :provider="provider"
       :resolve-asset="resolveAsset"
       editor

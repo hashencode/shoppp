@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ArticleMarkdown } from "../../../../theme-engine/article-markdown";
 import type { ThemeAssetResolver } from "../../../../theme-engine/assets";
 import { defaultContactMessage, type PresentationViewModel } from "../../../../theme-engine/view-models";
 import { resolveFashionStoreEditorMedia } from "../../resources";
@@ -127,6 +128,7 @@ const hasGeneralDetails = computed(() =>
             <h2 v-if="section.kind === 'heading' && section.level === 2">{{ section.text }}</h2>
             <h3 v-else-if="section.kind === 'heading'">{{ section.text }}</h3>
             <p v-else-if="section.kind === 'paragraph'">{{ section.text }}</p>
+            <ArticleMarkdown v-else-if="section.kind === 'markdown'" :text="section.text" />
             <figure v-else-if="section.kind === 'image'">
               <img
                 :alt="section.alt"

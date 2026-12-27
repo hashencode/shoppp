@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import "~/themes/fashion-store/components/redesign/storefront-tokens.css";
 import { Link2Off, RefreshCw } from "@lucide/vue";
 import type { OrderAccess } from "@shoppp/contracts";
 
@@ -95,9 +96,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main
+  <component
+    :is="shell ? 'main' : 'section'"
     id="storefront-order-main"
-    class="commerce-shell order-page transaction-result"
+    data-sf-redesign="v2"
+    class="commerce-shell order-page transaction-result sf-order-page"
     :class="{ 'transaction-result--notice': canCheck || canReturn }"
     aria-live="polite"
   >
@@ -205,5 +208,137 @@ onBeforeUnmount(() => {
         >{{ presentation.policyLink.label }}</a
       >
     </p>
-  </main>
+  </component>
 </template>
+
+<style scoped>
+.sf-order-page {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: clamp(96px, 12vw, 136px) var(--sf-container-gutter, clamp(20px, 4vw, 48px)) 96px;
+}
+
+.sf-order-page .status-message {
+  padding-bottom: 24px;
+  border-bottom: 1px solid var(--sf-border-hairline);
+}
+
+.sf-order-page h1 {
+  margin: 0 0 8px;
+  font-size: clamp(1.5rem, 2.6vw, 2rem);
+  font-weight: 500;
+  letter-spacing: -0.025em;
+  color: var(--sf-ink-primary);
+}
+
+.sf-order-page .status-reference,
+.sf-order-page .order-email,
+.sf-order-page .order-status-facts {
+  margin: 4px 0 0;
+  color: var(--sf-ink-secondary);
+  font-size: 0.9375rem;
+}
+
+.sf-order-page .order-status-facts {
+  color: var(--sf-ink-primary);
+  font-weight: 500;
+}
+
+.sf-order-page .order-lines {
+  list-style: none;
+  margin: 24px 0;
+  padding: 0;
+  border-bottom: 1px solid var(--sf-border-hairline);
+}
+
+.sf-order-page .order-lines li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 0;
+  border-top: 1px solid var(--sf-border-hairline);
+  font-variant-numeric: tabular-nums;
+}
+
+.sf-order-page .order-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sf-order-page .order-item small {
+  color: var(--sf-ink-muted);
+  font-size: 0.8125rem;
+}
+
+.sf-order-page .totals {
+  margin: 0 0 28px;
+  padding: 20px 24px;
+  border: 1px solid var(--sf-border-hairline);
+  border-radius: var(--sf-radius-media);
+  background: var(--sf-bg-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sf-order-page .totals > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 0.9375rem;
+}
+
+.sf-order-page .totals > div.total {
+  padding-top: 10px;
+  border-top: 1px solid var(--sf-border-hairline);
+  font-weight: 600;
+  color: var(--sf-ink-primary);
+}
+
+.sf-order-page .totals dt,
+.sf-order-page .totals dd {
+  margin: 0;
+}
+
+.sf-order-page .order-shipping {
+  padding-top: 20px;
+  border-top: 1px solid var(--sf-border-hairline);
+}
+
+.sf-order-page .order-shipping h2 {
+  margin: 0 0 8px;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.sf-order-page .order-shipping address {
+  font-style: normal;
+  color: var(--sf-ink-secondary);
+  line-height: 1.6;
+}
+
+.sf-order-page .status-actions {
+  margin-top: 24px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.sf-order-page .status-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 20px;
+  border-radius: var(--sf-radius-control);
+  border: 1px solid var(--sf-border-strong);
+  background: var(--sf-bg-canvas);
+  color: var(--sf-ink-primary);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+}
+</style>

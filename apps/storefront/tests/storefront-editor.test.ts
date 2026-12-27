@@ -202,6 +202,9 @@ describe("transient visual editor composition", () => {
     expect(themeStyleCss(undefined)).toBe("");
     const css = themeStyleCss({ accent: "#123456", font: "outfit", spacing: 24, buttonRadius: 12 });
     expect(css).toContain("--base-color:#123456");
+    expect(css).toContain("--sf-action-primary-bg:#123456");
+    expect(css).toContain('--sf-font-sans:"Outfit", sans-serif');
+    expect(css).toContain("--sf-radius-control:12px");
     expect(css).toContain(".site-shell>*+*{margin-top:24px");
     expect(css).toContain("border-radius:12px");
     expect(css).toContain('h1{font-family:"Outfit", sans-serif!important}');
