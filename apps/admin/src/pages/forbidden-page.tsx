@@ -15,8 +15,8 @@ export const ForbiddenPage = () => {
       title={t('Access denied')}
       subTitle={t('Your administrator account does not have permission for this operation.')}
       extra={
-        <Button type="primary" onClick={() => navigate('/catalog/products', { replace: true })}>
-          {t('Return to catalog')}
+        <Button type="primary" onClick={() => navigate('/dashboard', { replace: true })}>
+          {t('Return to dashboard')}
         </Button>
       }
     />

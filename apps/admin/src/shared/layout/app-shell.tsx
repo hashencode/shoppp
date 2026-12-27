@@ -254,8 +254,12 @@ export const AppShell = ({ routes = [], headerExtra }: AppShellProps) => {
     [collapsed, token.colorBgLayout]
   )
 
-  const handleLogout = () => {
-    logout()
+  const handleLogout = async () => {
+    try {
+      await logout()
+    } catch {
+      void message.error(translateNow('Sign-out could not be confirmed. Try again.'))
+    }
   }
 
   const copyAccount = async () => {
@@ -459,12 +463,16 @@ export const AppShell = ({ routes = [], headerExtra }: AppShellProps) => {
               placement="bottomRight"
               trigger={['click']}
             >
-              <div className="flex max-w-[220px] cursor-pointer items-center gap-2">
+              <button
+                type="button"
+                aria-label={t('Account menu')}
+                className="flex max-w-[220px] cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-left"
+              >
                 <Avatar size={36}>{avatarText}</Avatar>
                 <Typography.Text className="min-w-0" ellipsis style={{ color: token.colorText }}>
                   {accountDisplayName}
                 </Typography.Text>
-              </div>
+              </button>
             </Dropdown>
           </div>
         </Header>
@@ -507,8 +515,11 @@ export const AppShell = ({ routes = [], headerExtra }: AppShellProps) => {
                 ...groupedMenuItems,
               ]}
             />
-            <div
-              className="sticky bottom-0 z-[2] flex h-11 cursor-pointer items-center justify-center hover:opacity-90"
+            <button
+              type="button"
+              aria-label={t(collapsed ? 'Expand navigation' : 'Collapse navigation')}
+              aria-expanded={!collapsed}
+              className="sticky bottom-0 z-[2] flex h-11 w-full cursor-pointer items-center justify-center border-0 hover:opacity-90"
               style={{
                 background: token.colorBgContainer,
                 borderTop: `1px solid ${token.colorBorderSecondary}`,
@@ -517,7 +528,7 @@ export const AppShell = ({ routes = [], headerExtra }: AppShellProps) => {
               onClick={() => setCollapsed((value) => !value)}
             >
               {collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
-            </div>
+            </button>
           </Sider>
 
           <Content

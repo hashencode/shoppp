@@ -169,16 +169,21 @@ export const normalizeApiError = (error: unknown): ApiError => {
       return toApiError({ message, code: 'QUERY_TIMEOUT', status, details, cause: error })
     }
 
+    const errorCode =
+      parseApiErrorCode(responseData?.errorCode) ?? parseApiErrorCode(nestedError?.code)
+
     if (status === 404) {
-      return toApiError({ message, code: 'RESOURCE_NOT_FOUND', status, details, cause: error })
+      const code =
+        errorCode === 'collection_not_found' || errorCode === 'storefront_editor_session_unavailable'
+          ? errorCode
+          : 'RESOURCE_NOT_FOUND'
+      return toApiError({ message, code, status, details, cause: error })
     }
 
     if (status && status >= 500) {
-      return toApiError({ message, code: 'QUERY_SERVER_ERROR', status, details, cause: error })
+      const code = errorCode === 'admin_auth_not_configured' ? errorCode : 'QUERY_SERVER_ERROR'
+      return toApiError({ message, code, status, details, cause: error })
     }
-
-    const errorCode =
-      parseApiErrorCode(responseData?.errorCode) ?? parseApiErrorCode(nestedError?.code)
 
     if (errorCode) {
       return toApiError({ message, code: errorCode, status, details, cause: error })
@@ -208,7 +213,10 @@ export const apiClient = axios.create({
 })
 
 apiClient.interceptors.request.use((config) => {
-  if (typeof FormData !== 'undefined' && config.data instanceof FormData) {
+  if (
+    (typeof FormData !== 'undefined' && config.data instanceof FormData) ||
+    (typeof Blob !== 'undefined' && config.data instanceof Blob)
+  ) {
     config.timeout = UPLOAD_REQUEST_TIMEOUT_MS
   }
 
@@ -218,6 +226,9 @@ apiClient.interceptors.request.use((config) => {
 apiClient.interceptors.response.use(
   (response) => response,
   (error) => {
+    if (axios.isCancel(error)) {
+      return Promise.reject(error)
+    }
     return Promise.reject(normalizeApiError(error))
   }
 )

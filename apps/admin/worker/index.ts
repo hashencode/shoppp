@@ -17,7 +17,8 @@ export function upstreamApiRequest(request: Request): Request {
 export default {
   fetch(request: Request, environment: Environment): Promise<Response> {
     const path = new URL(request.url).pathname;
-    if (path.startsWith("/theme-editor/")) return editorEntry(request, environment);
+    if (path === "/theme-editor" || path.startsWith("/theme-editor/"))
+      return editorEntry(request, environment);
     return path === "/api" || path.startsWith("/api/")
       ? environment.API.fetch(upstreamApiRequest(request))
       : environment.ASSETS.fetch(request);
@@ -26,9 +27,19 @@ export default {
 
 async function editorEntry(request: Request, environment: Environment): Promise<Response> {
   const sessionUrl = new URL("/admin/session", request.url);
-  const session = await environment.API.fetch(new Request(sessionUrl, { headers: request.headers }));
+  const sessionHeaders = new Headers();
+  for (const name of ["cookie", "origin", "sec-fetch-site"] as const) {
+    const value = request.headers.get(name);
+    if (value) sessionHeaders.set(name, value);
+  }
+  const session = await environment.API.fetch(new Request(sessionUrl, { headers: sessionHeaders }));
   if (!session.ok) return new Response(null, { status: session.status, headers: { "Cache-Control": "no-store" } });
-  const body = await session.json() as { data?: { permissions?: string[] } };
+  let body: { data?: { permissions?: string[] } };
+  try {
+    body = (await session.json()) as { data?: { permissions?: string[] } };
+  } catch {
+    return new Response(null, { status: 502, headers: { "Cache-Control": "no-store" } });
+  }
   if (!body.data?.permissions?.includes("themes.read"))
     return new Response(null, { status: 403, headers: { "Cache-Control": "no-store" } });
   const response = await environment.ASSETS.fetch(request);
@@ -38,8 +49,13 @@ async function editorEntry(request: Request, environment: Environment): Promise<
   headers.set("X-Frame-Options", "SAMEORIGIN");
   headers.set("X-Robots-Tag", "noindex, nofollow");
   headers.set("Content-Security-Policy", `default-src 'self'; script-src 'self' 'nonce-${nonce}'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'self'; form-action 'none'; base-uri 'self'`);
-  const content = headers.get("Content-Type")?.includes("text/html")
-    ? (await response.text()).replaceAll(/<script(?=\s|>)/g, `<script nonce="${nonce}"`)
+  const isHtml = headers.get("Content-Type")?.includes("text/html") ?? false;
+  if (isHtml) {
+    headers.delete("Content-Length");
+    headers.delete("ETag");
+  }
+  const content = isHtml
+    ? (await response.text()).replaceAll(/<script(?=\s|>)/gi, `<script nonce="${nonce}"`)
     : response.body;
   return new Response(content, { status: response.status, headers });
 }

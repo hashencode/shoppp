@@ -66,6 +66,7 @@ export default defineConfig(({ command, envMode }) => {
     },
     output: {
       legalComments: 'none',
+      sourceMap: command === 'build' ? false : undefined,
       assetPrefix: `${appBasePath}/`,
       copy: [{ from: pdfCmaps, to: 'static/pdf-cmaps' }],
     },

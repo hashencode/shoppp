@@ -46,13 +46,17 @@ export const RequireAuth = ({ children }: PropsWithChildren) => {
 
 export const RedirectIfAuthenticated = ({ children }: PropsWithChildren) => {
   const { isAuthenticated, isLoading } = useAuth()
+  const location = useLocation()
 
   if (isLoading) {
     return <DelayedAuthSpinner />
   }
 
   if (isAuthenticated) {
-    return <Navigate to="/" replace />
+    const requestedFrom = (location.state as { from?: unknown } | null)?.from
+    const target =
+      typeof requestedFrom === 'string' ? resolveInternalReturnPath(requestedFrom) : '/'
+    return <Navigate to={target === '/login' ? '/' : target} replace />
   }
 
   return children

@@ -109,11 +109,15 @@ export const AuthProvider = ({ children }: PropsWithChildren) => {
     sessionRequest.current += 1
     try {
       await logoutAdmin()
-    } finally {
-      setSession(null)
-      setStatus('login-required')
-      setSessionError(null)
+    } catch (error) {
+      const failure = error as ErrorShape
+      if (failure.status !== 401) {
+        throw error
+      }
     }
+    setSession(null)
+    setStatus('login-required')
+    setSessionError(null)
   }, [])
 
   const value = useMemo<AuthContextValue>(
