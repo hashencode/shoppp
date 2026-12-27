@@ -126,6 +126,7 @@ describe('CrudFormDrawerRecipe', () => {
     fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }))
     await waitFor(() => expect(attempts).toBe(1))
     expect(document.querySelector('.ant-alert-error')).toBeNull()
+    expect(document.querySelector('.ant-modal-confirm-error')).toBeNull()
     expect((screen.getByLabelText('名称') as HTMLInputElement).value).toBe('现有记录')
     expect(screen.queryByText('记录创建成功')).toBeNull()
     expect([refreshes, closes]).toEqual([0, 0])
@@ -146,16 +147,21 @@ describe('CrudFormDrawerRecipe', () => {
     expect(screen.getByRole('button', { name: '继续编辑' })).toBeTruthy()
   })
 
-  it('translates a retained ApiError after locale changes without repeating the write', async () => {
+  it('translates an open error modal after locale changes without repeating the write', async () => {
     const onSubmit = rs.fn(async () => ({
       success: false as const,
       error: normalizeApiError(new Error('untrusted server message')),
     }))
     renderInLocale(<><LocaleSwitch /><Harness onSubmit={onSubmit} hydrate /></>, 'en-US')
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findAllByText('Save failed')).not.toHaveLength(0)
     expect(await screen.findByText('Request failed. Please try again later.')).toBeTruthy()
+    expect(document.querySelectorAll('.ant-modal-confirm-error')).toHaveLength(1)
+    expect(document.querySelector('.ant-drawer .ant-alert-error')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Switch locale' }))
+    expect(await screen.findAllByText('保存失败')).not.toHaveLength(0)
     expect(await screen.findByText('请求失败，请稍后重试。')).toBeTruthy()
+    expect(screen.getByRole('button', { name: /确\s*认/ })).toBeTruthy()
     expect((screen.getByLabelText('名称') as HTMLInputElement).value).toBe('回填值')
     expect(screen.queryByText('untrusted server message')).toBeNull()
     expect(onSubmit).toHaveBeenCalledTimes(1)
@@ -260,6 +266,7 @@ describe('CrudFormDrawerRecipe', () => {
     expect(onSaved).toHaveBeenCalledTimes(1)
     expect(onClose).not.toHaveBeenCalled()
     expect(document.querySelector('.ant-modal-confirm-success')).toBeNull()
+    expect(document.querySelector('.ant-notification-notice-success')).toBeNull()
     await waitFor(() => expect(wrapper.className).toContain('leave-active'))
     fireEvent.transitionEnd(wrapper)
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
@@ -441,7 +448,7 @@ describe('CrudFormDrawerRecipe', () => {
     expect(onSubmit).not.toHaveBeenCalled()
   })
 
-  it('locks duplicate submissions and close, then completes before acknowledging the success Modal', async () => {
+  it('locks duplicate submissions and close, then shows a non-blocking success notification', async () => {
     const pending = deferred<{ success: true }>()
     const onSubmit = rs.fn(() => pending.promise)
     const onClose = rs.fn()
@@ -460,32 +467,75 @@ describe('CrudFormDrawerRecipe', () => {
     await waitFor(() => {
       expect(onClose).toHaveBeenCalledTimes(1)
       expect(onSaved).toHaveBeenCalledTimes(1)
-      expect(document.querySelector('.ant-modal-confirm-success')).toBeTruthy()
+      expect(document.querySelector('.ant-notification-notice-success')).toBeTruthy()
     })
-    const successModal = document.querySelector('.ant-modal-confirm-success') as HTMLElement
-    expect(within(successModal).getAllByText('记录创建成功').length).toBeGreaterThan(0)
-    expect(document.querySelector('.ant-notification')).toBeNull()
-    fireEvent.click(within(successModal).getByRole('button', { name: /确\s*认/ }))
+    const successNotice = document.querySelector('.ant-notification-notice-success') as HTMLElement
+    expect(within(successNotice).getAllByText('记录创建成功').length).toBeGreaterThan(0)
+    expect(document.querySelector('.ant-modal-confirm-success')).toBeNull()
+    const closeNotice = successNotice.querySelector('.ant-notification-notice-close') as HTMLElement | null
+    if (closeNotice) fireEvent.click(closeNotice)
     expect(onClose).toHaveBeenCalledTimes(1)
     expect(onSaved).toHaveBeenCalledTimes(1)
   })
 
-  it('keeps input and drawer on a failed write and allows retry', async () => {
+  it('reuses a single notification key across consecutive saves to avoid stacking', async () => {
+    const view = renderDrawer({ hydrate: true, onSubmit: async () => ({ success: true }) })
+    fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }))
+    await waitFor(() => {
+      expect(document.querySelectorAll('.ant-notification-notice-success')).toHaveLength(1)
+    })
+    view.rerender(
+      <App>
+        <Harness key="second" hydrate onSubmit={async () => ({ success: true })} />
+      </App>
+    )
+    fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }))
+    await waitFor(() => {
+      expect(document.querySelectorAll('.ant-notification-notice-success')).toHaveLength(1)
+    })
+  })
+
+  it('keeps input and drawer on a failed write via a centered error modal, blocks premature close, and cleans up on unmount', async () => {
     const onClose = rs.fn()
     const onSaved = rs.fn(async () => undefined)
     const onSubmit = rs.fn(async () => ({
       success: false as const,
       error: normalizeApiError(new Error('server text must not leak')),
     }))
-    renderDrawer({ onClose, onSaved, onSubmit })
+    const view = renderDrawer({ onClose, onSaved, onSubmit })
     fireEvent.change(screen.getByLabelText('名称'), { target: { value: '保留输入' } })
     fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }))
+    expect(await screen.findAllByText('保存失败')).not.toHaveLength(0)
     expect(await screen.findByText('请求失败，请稍后重试。')).toBeTruthy()
+    const errorModal = document.querySelector('.ant-modal-confirm-error') as HTMLElement | null
+    expect(errorModal).toBeTruthy()
+    expect(document.querySelector('.ant-modal-centered')).toBeTruthy()
+    expect(document.querySelector('.ant-drawer .ant-alert-error')).toBeNull()
     expect((screen.getByLabelText('名称') as HTMLInputElement).value).toBe('保留输入')
     expect(onClose).not.toHaveBeenCalled()
     expect(onSaved).not.toHaveBeenCalled()
+    expect((screen.getByRole('button', { name: /保\s*存/ }) as HTMLButtonElement).disabled).toBe(true)
+    closeRequests.header()
+    closeRequests.mask()
+    expect(onClose).not.toHaveBeenCalled()
+
+    fireEvent.click(within(errorModal!).getByRole('button', { name: /确\s*认/ }))
+    await waitFor(() => {
+      const leaving = document.querySelector('.ant-modal-confirm-error') as HTMLElement | null
+      if (leaving) {
+        fireEvent.animationEnd(leaving)
+        fireEvent.transitionEnd(leaving)
+      }
+      expect(document.querySelector('.ant-modal-confirm-error')).toBeNull()
+    })
+    await waitFor(() =>
+      expect((screen.getByRole('button', { name: /保\s*存/ }) as HTMLButtonElement).disabled).toBe(false)
+    )
     fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }))
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(document.querySelector('.ant-modal-confirm-error')).toBeTruthy())
+    view.unmount()
+    await waitFor(() => expect(document.querySelector('.ant-modal-confirm-error')).toBeNull())
   })
 
   it('blocks programmatic readonly writes even with valid values and no pending action', async () => {
@@ -565,6 +615,7 @@ describe('CrudFormDrawerRecipe', () => {
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
     expect(screen.queryByText('保存失败')).toBeNull()
     expect(document.querySelector('.ant-modal-confirm-success')).toBeNull()
+    expect(document.querySelector('.ant-notification-notice-success')).toBeNull()
   })
 
   it('ignores synchronous close callbacks once completion starts exiting', async () => {

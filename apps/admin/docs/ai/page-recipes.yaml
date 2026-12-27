@@ -142,7 +142,7 @@ recipes:
       - 右 Drawer 固定 720px；字段空间读取 drawer-form-layout-rules.md
       - 父页固定本次目标，关闭动画结束才卸载，期间拒绝新打开
       - 上传与附加写入接 actionBusy，内层 Modal 接 nestedModalOpen
-      - 普通成功立即关闭和一次 onSaved 刷新，确认只关闭结果 Modal；父内容持有读取错误与重试
+      - 普通成功立即关闭、默认 topRight 非阻塞成功 Notification（固定 key 防堆叠）和一次 onSaved 刷新，写失败保留输入并弹出居中错误 Modal；父内容持有非阻塞读取错误 Alert 与重试
       - 原独立 URL 保持可达，路由包装与 Drawer 共享业务字段、转换和校验
       - 验证 dirty 关闭、readonly、同步锁、退出/迟到回调及写成功后读取失败
 

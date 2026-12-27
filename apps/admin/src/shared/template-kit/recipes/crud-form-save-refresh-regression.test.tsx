@@ -213,7 +213,7 @@ const openFilteredThirdPage = async () => {
 }
 
 describe('Drawer save and current list refresh through the network boundary', () => {
-  it('sends all registered fields and refreshes the submitted filter and third page once before confirmation', async () => {
+  it('sends all registered fields and refreshes the submitted filter and third page once with a non-blocking notification', async () => {
     const { drawer, initialReads } = await openFilteredThirdPage()
     fireEvent.click(within(drawer).getByRole('button', { name: /保\s*存/ }))
     await waitFor(() => expect(screen.getByTestId('row-name').textContent).toBe('保存后记录'), {
@@ -225,11 +225,14 @@ describe('Drawer save and current list refresh through the network boundary', ()
     expect((screen.getByPlaceholderText('列表筛选') as HTMLInputElement).value).toBe(
       '尚未查询的草稿'
     )
-    const success = await screen.findByRole('dialog', { name: '回归保存成功' })
-    fireEvent.click(within(success).getByRole('button', { name: /确\s*认/ }))
-    await waitFor(() => expect(success.className).toContain('leave-active'))
-    fireEvent.transitionEnd(success)
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => {
+      const notice = document.querySelector('.ant-notification-notice-success') as HTMLElement | null
+      expect(notice).toBeTruthy()
+      expect(within(notice!).getByText('回归保存成功')).toBeTruthy()
+    })
+    expect(document.querySelector('.ant-modal-confirm-success')).toBeNull()
+    const closeNotice = document.querySelector('.ant-notification-notice-close') as HTMLElement | null
+    if (closeNotice) fireEvent.click(closeNotice)
     expect(reads).toHaveLength(initialReads + 1)
     expect(writes).toHaveLength(1)
   }, 20000)
@@ -243,11 +246,10 @@ describe('Drawer save and current list refresh through the network boundary', ()
     expect(writes).toHaveLength(1)
     expect(reads).toHaveLength(initialReads + 1)
     expect(screen.queryByText('保存失败')).toBeNull()
-    const success = await screen.findByRole('dialog', { name: '回归保存成功' })
-    fireEvent.click(within(success).getByRole('button', { name: /确\s*认/ }))
-    await waitFor(() => expect(success.className).toContain('leave-active'))
-    fireEvent.transitionEnd(success)
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => {
+      expect(document.querySelector('.ant-notification-notice-success')).toBeTruthy()
+    })
+    expect(document.querySelector('.ant-modal-confirm-success')).toBeNull()
     failRead = false
     fireEvent.click(screen.getByRole('button', { name: '重新加载' }))
     await waitFor(() => expect(screen.getByTestId('row-name').textContent).toBe('保存后记录'))
@@ -263,12 +265,26 @@ describe('Drawer save and current list refresh through the network boundary', ()
     const { drawer, initialReads } = await openFilteredThirdPage()
     failWrite = true
     fireEvent.click(within(drawer).getByRole('button', { name: /保\s*存/ }))
-    expect(await screen.findByText('保存失败')).toBeTruthy()
+    expect(await screen.findAllByText('保存失败')).not.toHaveLength(0)
+    const errorModal = document.querySelector('.ant-modal-confirm-error') as HTMLElement | null
+    expect(errorModal).toBeTruthy()
+    expect(document.querySelector('.ant-drawer .ant-alert-error')).toBeNull()
     expect((within(drawer).getByLabelText('记录名称') as HTMLInputElement).value).toBe('保存后记录')
     expect(writes).toHaveLength(1)
     expect(reads).toHaveLength(initialReads)
+    fireEvent.click(within(errorModal!).getByRole('button', { name: /确\s*认/ }))
+    await waitFor(() => {
+      const leaving = document.querySelector('.ant-modal-confirm-error') as HTMLElement | null
+      if (leaving) {
+        fireEvent.animationEnd(leaving)
+        fireEvent.transitionEnd(leaving)
+      }
+      expect(document.querySelector('.ant-modal-confirm-error')).toBeNull()
+    })
     failWrite = false
-    fireEvent.click(within(drawer).getByRole('button', { name: /保\s*存/ }))
+    const saveButton = within(drawer).getByRole('button', { name: /保\s*存/ }) as HTMLButtonElement
+    await waitFor(() => expect(saveButton.disabled).toBe(false))
+    fireEvent.click(saveButton)
     await waitFor(() => expect(screen.getByTestId('row-name').textContent).toBe('保存后记录'))
     expect(writes).toEqual([
       { id: 7, name: '保存后记录', note: '隐藏字段原值' },

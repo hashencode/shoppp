@@ -395,7 +395,7 @@ componentCatalog:
     responsibilities:
       - 720px 右 Drawer 三态字段壳、dirty 关闭与同步普通提交锁
       - actionBusy/nestedModalOpen、最新回调、退出动画清理
-      - 普通成功立即关闭和一次 onSaved，业务结果由 complete 承接原反馈
+      - 普通成功立即关闭、非阻塞成功 Notification（默认 topRight、固定 key 防堆叠）和一次 onSaved，写失败弹出居中错误 Modal 并隔离外层抽屉 Esc/遮罩与焦点；业务结果由 complete 承接原反馈
     useWhen:
       - 已按 development-rules.md 第 3.1 节选择普通单对象维护 Drawer
     avoidWhen:

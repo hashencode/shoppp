@@ -173,8 +173,8 @@ const openPresentation = async () => {
   return screen.findByRole('dialog', { name: '商品展示' })
 }
 const confirmSaveResult = async () => {
-  const success = document.querySelector('.ant-modal-confirm-success') as HTMLElement
-  fireEvent.click(within(success).getByRole('button', { name: /^确\s*认$/ }))
+  await waitFor(() => expect(document.querySelector('.ant-notification-notice-success')).toBeTruthy())
+  expect(document.querySelector('.ant-modal-confirm-success')).toBeNull()
   await waitFor(() => expect(document.querySelector('.ant-drawer')).toBeNull())
 }
 
@@ -220,9 +220,23 @@ describe('CatalogFormPage', () => {
     const swatch = within(drawer).getByLabelText('color Black 色样') as HTMLInputElement
     fireEvent.change(swatch, { target: { value: '#225588' } })
     fireEvent.click(within(drawer).getByRole('button', { name: /^保\s*存$/ }))
-    await within(drawer).findByText('Unable to save these color swatches')
+    await screen.findByText('Unable to save these color swatches')
+    const errorModal = document.querySelector('.ant-modal-confirm-error') as HTMLElement
+    expect(errorModal).toBeTruthy()
+    expect(drawer.querySelector('.ant-alert-error')).toBeNull()
     expect(swatch.value).toBe('#225588')
-    fireEvent.click(within(drawer).getByRole('button', { name: /^重\s*置$/ }))
+    fireEvent.click(within(errorModal).getByRole('button', { name: /确\s*认/ }))
+    await waitFor(() => {
+      const leaving = document.querySelector('.ant-modal-confirm-error') as HTMLElement | null
+      if (leaving) {
+        fireEvent.animationEnd(leaving)
+        fireEvent.transitionEnd(leaving)
+      }
+      expect(document.querySelector('.ant-modal-confirm-error')).toBeNull()
+    })
+    const resetButton = within(drawer).getByRole('button', { name: /^重\s*置$/ }) as HTMLButtonElement
+    await waitFor(() => expect(resetButton.disabled).toBe(false))
+    fireEvent.click(resetButton)
     fireEvent.click(await screen.findByRole('button', { name: /^确\s*认$/ }))
     await waitFor(() => expect(swatch.value).toBe('#111111'))
     expect(writes).toBe(1)

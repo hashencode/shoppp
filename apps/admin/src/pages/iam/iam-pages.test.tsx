@@ -640,11 +640,27 @@ describe('IAM management pages', () => {
     expect(
       await screen.findByText('A pending invitation for this email already uses a different role.')
     ).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Send invitation' }))
+    const errorModal = document.querySelector('.ant-modal-confirm-error') as HTMLElement
+    expect(errorModal).toBeTruthy()
+    fireEvent.click(within(errorModal).getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => {
+      const leaving = document.querySelector('.ant-modal-confirm-error') as HTMLElement | null
+      if (leaving) {
+        fireEvent.animationEnd(leaving)
+        fireEvent.transitionEnd(leaving)
+      }
+      expect(document.querySelector('.ant-modal-confirm-error')).toBeNull()
+    })
+    const sendButton = screen.getByRole('button', { name: 'Send invitation' }) as HTMLButtonElement
+    await waitFor(() => expect(sendButton.disabled).toBe(false))
+    fireEvent.click(sendButton)
     await waitFor(() => expect(inviteAttempts).toBe(2))
-    expect(
-      await screen.findByText('Invitation created.', { selector: '.ant-modal-confirm-title' })
-    ).toBeTruthy()
+    await waitFor(() => {
+      expect(document.querySelector('.ant-notification-notice-success')?.textContent).toContain(
+        'Invitation created.'
+      )
+    })
+    expect(document.querySelector('.ant-modal-confirm-success')).toBeNull()
     expect(inviteBodies).toEqual([
       {
         displayName: 'New User',
@@ -978,7 +994,8 @@ describe('IAM management pages', () => {
     })
     await waitFor(() => expect(roleLoads).toBe(2))
     expect(screen.queryByRole('dialog', { name: 'Support' })).toBeNull()
-    fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(document.querySelector('.ant-notification-notice-success')).toBeTruthy())
+    expect(document.querySelector('.ant-modal-confirm-success')).toBeNull()
     expect(roleLoads).toBe(2)
     expect(writes).toBe(1)
   })
@@ -1151,9 +1168,22 @@ describe('IAM management pages', () => {
       })
     )
 
-    await screen.findByText('Save failed')
+    expect(await screen.findAllByText('Save failed')).not.toHaveLength(0)
+    const errorModal = document.querySelector('.ant-modal-confirm-error') as HTMLElement
+    expect(errorModal).toBeTruthy()
     expect(attempts).toHaveLength(1)
-    fireEvent.click(within(drawer).getByRole('button', { name: 'Save' }))
+    fireEvent.click(within(errorModal).getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => {
+      const leaving = document.querySelector('.ant-modal-confirm-error') as HTMLElement | null
+      if (leaving) {
+        fireEvent.animationEnd(leaving)
+        fireEvent.transitionEnd(leaving)
+      }
+      expect(document.querySelector('.ant-modal-confirm-error')).toBeNull()
+    })
+    const saveButton = within(drawer).getByRole('button', { name: 'Save' }) as HTMLButtonElement
+    await waitFor(() => expect(saveButton.disabled).toBe(false))
+    fireEvent.click(saveButton)
     await waitFor(() => expect(roleCreateBody).toBeTruthy())
     expect(roleCreateBody).toEqual({
       description: null,
@@ -1196,8 +1226,21 @@ describe('IAM management pages', () => {
     const drawer = field.closest('.ant-drawer') as HTMLElement
     fireEvent.change(field, { target: { value: '周末客服' } })
     fireEvent.click(within(drawer).getByRole('button', { name: 'Save' }))
-    await screen.findByText('Save failed')
-    fireEvent.click(within(drawer).getByRole('button', { name: 'Save' }))
+    expect(await screen.findAllByText('Save failed')).not.toHaveLength(0)
+    const errorModal = document.querySelector('.ant-modal-confirm-error') as HTMLElement
+    expect(errorModal).toBeTruthy()
+    fireEvent.click(within(errorModal).getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => {
+      const leaving = document.querySelector('.ant-modal-confirm-error') as HTMLElement | null
+      if (leaving) {
+        fireEvent.animationEnd(leaving)
+        fireEvent.transitionEnd(leaving)
+      }
+      expect(document.querySelector('.ant-modal-confirm-error')).toBeNull()
+    })
+    const saveButton = within(drawer).getByRole('button', { name: 'Save' }) as HTMLButtonElement
+    await waitFor(() => expect(saveButton.disabled).toBe(false))
+    fireEvent.click(saveButton)
     await screen.findByRole('button', { name: '周末客服' })
     expect(writes).toBe(2)
     expect(reads).toBe(1)
@@ -1262,7 +1305,10 @@ describe('IAM management pages', () => {
     fireEvent.transitionEnd(wrapper)
     await waitFor(() => expect(document.querySelector('.ant-drawer')).toBeNull())
     expect((await screen.findAllByText('User access updated.')).length).toBeGreaterThan(0)
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    expect(document.querySelector('.ant-notification-notice-success')?.textContent).toContain(
+      'User access updated.'
+    )
+    expect(document.querySelector('.ant-modal-confirm-success')).toBeNull()
     expect(userLoads).toBe(2)
     expect(writes).toBe(1)
   })
@@ -1736,5 +1782,41 @@ describe('IAM management pages', () => {
     )
     await waitFor(() => expect(roleLoads).toBe(2))
     expect(roleDetailLoads).toBe(1)
+  })
+
+  it('shows a centered error modal for ordinary role Drawer write failures without inline alert', async () => {
+    let attempts = 0
+    server.use(
+      http.patch('*/admin/iam/roles/role_support', () => {
+        attempts += 1
+        return HttpResponse.json(
+          { error: { code: 'unavailable', message: 'Unavailable' } },
+          { status: 503 }
+        )
+      })
+    )
+    renderPage(<RolesPage />, { path: '/access/roles' })
+    const row = (await screen.findByText('Support')).closest('tr')!
+    fireEvent.click(within(row).getByRole('button', { name: 'Inspect' }))
+    const name = await screen.findByDisplayValue('Support')
+    const drawer = name.closest('.ant-drawer') as HTMLElement
+    fireEvent.change(name, { target: { value: 'Support Desk' } })
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Save' }))
+    expect(await screen.findAllByText('Save failed')).not.toHaveLength(0)
+    const errorModal = document.querySelector('.ant-modal-confirm-error') as HTMLElement
+    expect(errorModal).toBeTruthy()
+    expect(drawer.querySelector('.ant-alert-error')).toBeNull()
+    expect((name as HTMLInputElement).value).toBe('Support Desk')
+    expect(attempts).toBe(1)
+    fireEvent.click(within(errorModal).getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => {
+      const leaving = document.querySelector('.ant-modal-confirm-error') as HTMLElement | null
+      if (leaving) {
+        fireEvent.animationEnd(leaving)
+        fireEvent.transitionEnd(leaving)
+      }
+      expect(document.querySelector('.ant-modal-confirm-error')).toBeNull()
+    })
+    expect((name as HTMLInputElement).value).toBe('Support Desk')
   })
 })

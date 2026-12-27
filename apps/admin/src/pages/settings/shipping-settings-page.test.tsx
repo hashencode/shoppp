@@ -276,9 +276,10 @@ describe('ShippingSettingsPage', () => {
     await waitFor(() => expect(wrapper.className).toContain('leave-active'))
     fireEvent.transitionEnd(wrapper)
     await waitFor(() => expect(document.querySelector('.ant-drawer')).toBeNull())
-    const success = document.querySelector('.ant-modal-confirm-success') as HTMLElement
-    expect(within(success).getAllByText('Shipping zone saved.').length).toBeGreaterThan(0)
-    fireEvent.click(within(success).getByRole('button', { name: 'Confirm' }))
+    expect(document.querySelector('.ant-notification-notice-success')?.textContent).toContain(
+      'Shipping zone saved.'
+    )
+    expect(document.querySelector('.ant-modal-confirm-success')).toBeNull()
     expect(reads).toBe(2)
     failRead = false
     fireEvent.click(screen.getByRole('button', { name: 'Reload' }))

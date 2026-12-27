@@ -107,8 +107,10 @@ const confirmLocationDraft = async () => {
   fireEvent.click(within(drawer).getByRole('button', { name: 'Save' }))
   await screen.findAllByText('Location added to unsaved changes')
   await waitFor(() => expect(document.querySelector('.ant-drawer')).toBeNull())
-  const success = document.querySelector('.ant-modal-confirm-success') as HTMLElement
-  fireEvent.click(within(success).getByRole('button', { name: 'Confirm' }))
+  expect(document.querySelector('.ant-notification-notice-success')?.textContent).toContain(
+    'Location added to unsaved changes'
+  )
+  expect(document.querySelector('.ant-modal-confirm-success')).toBeNull()
 }
 const addLocationDraft = async (name: string) => {
   fireEvent.click(screen.getByRole('button', { name: 'Add location' }))

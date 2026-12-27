@@ -6,6 +6,7 @@ import { page } from '@rstest/browser'
 import { afterEach, describe, expect, it } from '@rstest/core'
 import { CrudFormDrawerRecipe } from './crud-form-drawer-recipe'
 import { renderInLocale } from '../../../test/render-in-locale'
+import { normalizeApiError } from '../../../infrastructure/http/api-client'
 
 void React
 
@@ -14,9 +15,11 @@ afterEach(cleanup)
 const Harness = ({
   longForm = false,
   initialName = '',
+  failWrite = false,
 }: {
   longForm?: boolean
   initialName?: string
+  failWrite?: boolean
 }) => {
   const [form] = Form.useForm<{ name: string }>()
   const [closed, setClosed] = useState(false)
@@ -45,7 +48,9 @@ const Harness = ({
             hasUnsavedChanges: () => form.getFieldValue('name') !== initialName,
             onSubmit: async () => {
               setWrites((value) => value + 1)
-              return { success: true }
+              return failWrite
+                ? { success: false, error: normalizeApiError(new Error('write failed')) }
+                : { success: true }
             },
             onClose: () => setClosed(true),
             onSaved: async () => undefined,
@@ -123,5 +128,43 @@ describe('CrudFormDrawerRecipe browser behavior', () => {
     expect(document.body.textContent).not.toContain('抽屉已关闭')
     await expect.element(page.getByText('抽屉已关闭')).toBeVisible()
     expect(wrapper.isConnected).toBe(false)
+  })
+
+  it('shows a centered error modal on write failure without discarding input or closing the drawer', async () => {
+    renderInLocale(<Harness longForm failWrite />, 'zh-CN')
+    await expect.element(page.getByRole('dialog', { name: '浏览器表单' })).toBeVisible()
+    const body = document.querySelector('.ant-drawer-body') as HTMLElement
+    body.scrollTop = body.scrollHeight
+    expect(body.scrollTop).toBeGreaterThan(1000)
+    await page.getByRole('textbox', { name: '底部必填项' }).fill('长表单输入')
+    await page.getByRole('button', { name: /保\s*存/ }).click()
+    const errorDialog = page.getByRole('dialog', { name: '保存失败' })
+    await expect.element(errorDialog).toBeVisible()
+    await waitFor(() => {
+      const modal = document.querySelector('.ant-modal-confirm-error') as HTMLElement | null
+      expect(modal).toBeTruthy()
+      const rect = modal!.getBoundingClientRect()
+      expect(Math.abs(rect.left + rect.width / 2 - window.innerWidth / 2)).toBeLessThanOrEqual(4)
+      expect(Math.abs(rect.top + rect.height / 2 - window.innerHeight / 2)).toBeLessThanOrEqual(4)
+    })
+    expect(document.querySelector('.ant-drawer .ant-alert-error')).toBeNull()
+    await errorDialog.press('Escape')
+    await expect.element(errorDialog).not.toBeVisible()
+    await expect.element(page.getByRole('dialog', { name: '浏览器表单' })).toBeVisible()
+    expect((document.querySelector('input') as HTMLInputElement).value).toBe('长表单输入')
+    expect(document.querySelector('output')?.textContent).toBe('请求次数：1')
+  })
+
+  it('shows a non-blocking top-right notification on save without a blocking modal', async () => {
+    renderInLocale(<Harness />, 'zh-CN')
+    await expect.element(page.getByRole('dialog', { name: '浏览器表单' })).toBeVisible()
+    await page.getByRole('textbox', { name: '底部必填项' }).fill('保存值')
+    await page.getByRole('button', { name: /保\s*存/ }).click()
+    await expect.element(page.getByText('抽屉已关闭')).toBeVisible()
+    await expect.element(page.getByText('保存成功')).toBeVisible()
+    expect(
+      document.querySelector('.ant-notification-topRight .ant-notification-notice-success')
+    ).toBeTruthy()
+    expect(document.querySelector('.ant-modal-confirm-success')).toBeNull()
   })
 })

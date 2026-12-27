@@ -130,8 +130,16 @@ export const RoleDetailPage = ({
       })
       return { success: true as const }
     } catch (cause) {
-      await explainError(cause)
-      return { cancelled: true as const }
+      const apiError = normalizeApiError(cause)
+      if (
+        !onClose ||
+        apiError.code === 'stale_role_version' ||
+        apiError.code === 'self_role_edit_denied'
+      ) {
+        await explainError(cause)
+        return { cancelled: true as const }
+      }
+      return { success: false as const, error: apiError }
     } finally {
       saveLock.current = false
       if (alive.current) setSaving(false)

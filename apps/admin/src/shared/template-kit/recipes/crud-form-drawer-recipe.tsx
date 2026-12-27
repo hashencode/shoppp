@@ -1,5 +1,5 @@
 // Shoppp: Localize typed API errors and confirmation dialogs without discarding form edits.
-import { Alert, App, Button, Drawer, Form } from 'antd'
+import { App, Button, Drawer, Form } from 'antd'
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { FormSubmitActions } from '../../components/form-submit-toolbar'
 import { QueryStateBlock } from '../../components/query-state-block'
@@ -17,12 +17,14 @@ export const CrudFormDrawerRecipe = <TValues extends object>({
   spec: CrudFormDrawerSpec<TValues>
 }) => {
   const formName = useId()
-  const { modal } = App.useApp()
+  const { modal, notification } = App.useApp()
   const { t } = useI18n()
   const currentTranslate = useCurrentTranslate()
   const [open, setOpen] = useState(true)
   const [submitting, setSubmitting] = useState(false)
-  const [submitError, setSubmitError] = useState<ApiError | null>(null)
+  const [errorOpen, setErrorOpen] = useState(false)
+  const errorModal = useRef<ReturnType<typeof modal.error> | null>(null)
+  const errorPayload = useRef<ApiError | null>(null)
   const submitLock = useRef(false)
   const alive = useRef(true)
   const exiting = useRef(false)
@@ -33,6 +35,9 @@ export const CrudFormDrawerRecipe = <TValues extends object>({
     return () => {
       alive.current = false
       discardModal.current?.destroy()
+      errorModal.current?.destroy()
+      errorModal.current = null
+      errorPayload.current = null
     }
   }, [])
   useEffect(() => {
@@ -42,8 +47,15 @@ export const CrudFormDrawerRecipe = <TValues extends object>({
       okText: t('Discard changes and close'),
       cancelText: t('Continue editing'),
     })
+    if (errorModal.current && errorPayload.current) {
+      errorModal.current.update({
+        title: t('Save failed'),
+        content: localizeApiError(errorPayload.current, t),
+        okText: t('Confirm'),
+      })
+    }
   }, [t])
-  const busy = !open || submitting || spec.saveLoading || spec.actionBusy
+  const busy = !open || submitting || spec.saveLoading || spec.actionBusy || errorOpen
   const ready =
     spec.parsedMode.ok && !spec.permissionDenied && !spec.detailLoading && !spec.detailError
   const showActions =
@@ -81,7 +93,8 @@ export const CrudFormDrawerRecipe = <TValues extends object>({
       submitLock.current ||
       current.busy ||
       current.spec.nestedModalOpen ||
-      discardModal.current
+      discardModal.current ||
+      errorModal.current
     )
       return
     if (!current.ready || current.spec.isReadonly || !current.spec.hasUnsavedChanges()) {
@@ -107,7 +120,6 @@ export const CrudFormDrawerRecipe = <TValues extends object>({
       return
     submitLock.current = true
     setSubmitting(true)
-    setSubmitError(null)
     let result: Awaited<ReturnType<typeof spec.onSubmit>>
     try {
       result = await spec.onSubmit(values)
@@ -124,13 +136,29 @@ export const CrudFormDrawerRecipe = <TValues extends object>({
     if (!alive.current || exiting.current) return
     if ('cancelled' in result) return
     if (!result.success) {
-      setSubmitError(result.error)
+      if (!errorModal.current) {
+        errorPayload.current = result.error
+        setErrorOpen(true)
+        errorModal.current = modal.error({
+          centered: true,
+          title: currentTranslate('Save failed'),
+          content: localizeApiError(result.error, currentTranslate),
+          okText: currentTranslate('Confirm'),
+          afterClose: () => {
+            errorModal.current = null
+            errorPayload.current = null
+            if (alive.current) setErrorOpen(false)
+          },
+        })
+      }
       return
     }
     complete()
-    modal.success({
+    notification.success({
+      key: 'crud-form-drawer-save-success',
       title: closeState.current.spec.successTitle,
-      okText: currentTranslate('Confirm'),
+      duration: 3,
+      role: 'status',
     })
   }
 
@@ -183,20 +211,19 @@ export const CrudFormDrawerRecipe = <TValues extends object>({
       keyboard={busy || spec.nestedModalOpen ? false : undefined}
       mask={busy || spec.nestedModalOpen ? { closable: false } : undefined}
       // 确认弹窗开启时由 Modal 约束焦点，避免两个浮层互相抢焦点。
-      focusable={discardOpen || spec.nestedModalOpen ? { trap: false } : undefined}
+      focusable={discardOpen || errorOpen || spec.nestedModalOpen ? { trap: false } : undefined}
       onClose={requestClose}
       footer={
         ready && showActions ? (
           <FormSubmitActions
             submitLabel={spec.submitLabel}
-            submitLoading={busy}
+            submitLoading={!open || submitting || Boolean(spec.saveLoading) || Boolean(spec.actionBusy)}
             submitDisabled={busy}
             resetDisabled={busy}
             onSubmit={() => spec.form.submit()}
             onReset={() => {
               if (submitLock.current || busy) return
               spec.onResetAll()
-              setSubmitError(null)
             }}
           />
         ) : (
@@ -206,15 +233,6 @@ export const CrudFormDrawerRecipe = <TValues extends object>({
     >
       {state ?? (
         <>
-          {submitError ? (
-            <Alert
-              type="error"
-              showIcon
-              title={t('Save failed')}
-              description={localizeApiError(submitError, t)}
-              className="mb-4"
-            />
-          ) : null}
           <Form<TValues>
             name={formName}
             form={spec.form}
