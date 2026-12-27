@@ -135,6 +135,18 @@
   color: var(--ant-color-text-secondary);
   pointer-events: none;
 }
+.theme-editor-preview-width {
+  position: absolute;
+  inset-block-end: 8px;
+  inset-inline-end: 8px;
+  padding: 2px 8px;
+  font-size: 12px;
+  border-radius: var(--ant-border-radius);
+  border: 1px solid var(--ant-color-border-secondary);
+  background: var(--ant-color-bg-elevated);
+  color: var(--ant-color-text-secondary);
+  pointer-events: none;
+}
 .theme-editor-device iframe {
   display: block;
   border: 0;

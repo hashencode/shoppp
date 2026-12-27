@@ -224,6 +224,34 @@ describe('CatalogListPage', () => {
     expect(screen.queryByText('Publish')).toBeNull()
     expect(screen.getByText('View')).toBeTruthy()
   })
+
+  it('hides publish action for archived products while retaining view and edit', async () => {
+    server.use(
+      http.get('*/admin/catalog/products', () =>
+        HttpResponse.json({
+          data: [
+            {
+              id: 'product-archived',
+              name: 'Archived coat',
+              slug: 'archived-coat',
+              status: 'archived',
+              build_status: null,
+              build_correlation_id: null,
+              updated_at: '2026-10-01T00:00:00Z',
+              version: 2,
+              primary_media: null,
+            },
+          ],
+          meta: { page: 1, pageSize: 20, total: 1 },
+        })
+      )
+    )
+    renderPage(['catalog.read', 'catalog.write', 'catalog.publish'])
+    await waitFor(() => expect(screen.getByText('Archived coat')).toBeTruthy())
+    expect(screen.queryByRole('button', { name: 'Publish' })).toBeNull()
+    expect(screen.getByText('View')).toBeTruthy()
+    expect(screen.getByText('Edit')).toBeTruthy()
+  })
 })
 
 const NavigationProbe = () => {

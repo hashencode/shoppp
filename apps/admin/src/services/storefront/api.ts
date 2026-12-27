@@ -414,7 +414,8 @@ export const createStorefrontExperienceDraft = async (
   theme: AdminStorefrontTheme,
   presetId: string,
   reason: string,
-  name?: string
+  name?: string,
+  operationKey?: string
 ): Promise<StorefrontExperienceDraft> => {
   const response = await apiClient.post<{ data: StorefrontExperienceDraft }>(
     '/admin/storefront-experiences/drafts',
@@ -430,19 +431,20 @@ export const createStorefrontExperienceDraft = async (
       },
       reason,
     },
-    { headers: { 'Idempotency-Key': idempotencyKey('theme-draft-create') } }
+    { headers: { 'Idempotency-Key': operationKey ?? idempotencyKey('theme-draft-create') } }
   )
   return response.data.data
 }
 
 export const applyStorefrontDraftLibraryAction = async (
   id: string,
-  input: StorefrontDraftLibraryAction
+  input: StorefrontDraftLibraryAction,
+  operationKey?: string
 ): Promise<StorefrontExperienceDraft | { id: string; removedAt: string }> => {
   const response = await apiClient.post<{
     data: StorefrontExperienceDraft | { id: string; removedAt: string }
   }>(`/admin/storefront-experiences/drafts/${id}/library-actions`, input, {
-    headers: { 'Idempotency-Key': idempotencyKey(`theme-draft-${input.kind}`) },
+    headers: { 'Idempotency-Key': operationKey ?? idempotencyKey(`theme-draft-${input.kind}`) },
   })
   return response.data.data
 }

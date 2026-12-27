@@ -13,9 +13,11 @@ export const fetchShippingZones = async (): Promise<ShippingZoneConfiguration[]>
 }
 
 export const saveShippingZone = async (
-  input: UpsertShippingZoneRequest
+  input: UpsertShippingZoneRequest,
+  operationKey?: string
 ): Promise<ShippingZoneConfiguration> => {
-  const idempotencyKey = `shipping-zone-${input.zone.id ?? 'create'}-${crypto.randomUUID()}`
+  const idempotencyKey =
+    operationKey ?? `shipping-zone-${input.zone.id ?? 'create'}-${crypto.randomUUID()}`
   const response = input.zone.id
     ? await apiClient.put<{ data: ShippingZoneConfiguration }>(
         `/admin/settings/shipping/zones/${encodeURIComponent(input.zone.id)}`,

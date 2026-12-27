@@ -1,5 +1,5 @@
 import { localizeThemeError } from '../theme-feedback'
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Alert, App, Button, Form, Input, Modal, Popconfirm, Select, Space } from 'antd'
 import {
@@ -41,10 +41,19 @@ export const DraftLibraryActions = ({
   const [failure, setFailure] = useState<unknown>(null)
   const [stale, setStale] = useState(false)
   const [copyResult, setCopyResult] = useState<StorefrontExperienceDraft | null>(null)
+  const pendingActionRef = useRef<{ fingerprint: string; key: string } | null>(null)
   const [form] = Form.useForm<Values>()
-  const dialog = useFormDialog({ open: target !== null, form, onClose: () => setTarget(null) })
+  const dialog = useFormDialog({
+    open: target !== null,
+    form,
+    onClose: () => {
+      pendingActionRef.current = null
+      setTarget(null)
+    },
+  })
   const name = libraryName ?? draft.name ?? draft.experienceId
   const open = (kind: 'rename' | 'copy') => {
+    pendingActionRef.current = null
     setTarget({ draft, kind })
     setFailure(null)
     setStale(false)
@@ -164,11 +173,24 @@ export const DraftLibraryActions = ({
                     ? await saveFirst?.()
                     : target.draft
                 if (!source || !dialog.isCurrent()) return
-                const result = await applyStorefrontDraftLibraryAction(source.id, {
+                const payload = {
                   kind: target.kind,
                   expectedVersion: source.version,
                   name: values.name.trim(),
-                })
+                } as const
+                const fingerprint = JSON.stringify({ id: source.id, ...payload })
+                if (pendingActionRef.current?.fingerprint !== fingerprint) {
+                  pendingActionRef.current = {
+                    fingerprint,
+                    key: `theme-draft-${target.kind}-${crypto.randomUUID()}`,
+                  }
+                }
+                const result = await applyStorefrontDraftLibraryAction(
+                  source.id,
+                  payload,
+                  pendingActionRef.current.key
+                )
+                pendingActionRef.current = null
                 if (!dialog.isCurrent()) return
                 dialog.complete()
                 void message.success(t(target.kind === 'copy' ? 'Draft copied' : 'Draft renamed'))

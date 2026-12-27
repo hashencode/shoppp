@@ -401,7 +401,9 @@ export const ContactSettingsPage = () => {
                                   name={[field.name, 'endDay']}
                                   className="!mb-0"
                                   label={t('End weekday')}
-                                  dependencies={[[field.name, 'startDay']]}
+                                  dependencies={[
+                                    ['profile', 'serviceHours', 'ranges', field.name, 'startDay'],
+                                  ]}
                                   rules={[
                                     { required: true },
                                     ({ getFieldValue }) => ({
@@ -446,7 +448,9 @@ export const ContactSettingsPage = () => {
                                   name={[field.name, 'endTime']}
                                   className="!mb-0"
                                   label={t('End time')}
-                                  dependencies={[[field.name, 'startTime']]}
+                                  dependencies={[
+                                    ['profile', 'serviceHours', 'ranges', field.name, 'startTime'],
+                                  ]}
                                   rules={[
                                     { required: true },
                                     ({ getFieldValue }) => ({

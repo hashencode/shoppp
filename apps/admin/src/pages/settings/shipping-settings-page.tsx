@@ -11,7 +11,7 @@ import {
   Tag,
   Typography,
 } from 'antd'
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
 
 import { hasPermission } from '../../infrastructure/auth/permissions'
 import { useAuth } from '../../infrastructure/auth/use-auth'
@@ -88,9 +88,11 @@ export const ShippingSettingsPage = () => {
     values: ShippingFormValues
     reload: () => Promise<void>
   } | null>(null)
+  const pendingSaveRef = useRef<{ fingerprint: string; key: string } | null>(null)
   const [form] = Form.useForm<ShippingFormValues>()
   const openEditor = (reload: () => Promise<void>, zone?: ShippingZoneConfiguration) => {
     if (!canWrite || editor) return
+    pendingSaveRef.current = null
     const values: ShippingFormValues = zone
       ? {
           countries: zone.countries,
@@ -273,6 +275,7 @@ export const ShippingSettingsPage = () => {
               JSON.stringify(toRequest(form.getFieldsValue(true))) !==
               JSON.stringify(toRequest(editor.values)),
             onClose: () => {
+              pendingSaveRef.current = null
               setEditor(null)
             },
             onSaved: editor.reload,
@@ -282,8 +285,17 @@ export const ShippingSettingsPage = () => {
                   success: false,
                   error: normalizeApiError(new Error('Shipping settings are read-only.')),
                 }
+              const request = toRequest(values)
+              const fingerprint = JSON.stringify(request)
+              if (pendingSaveRef.current?.fingerprint !== fingerprint) {
+                pendingSaveRef.current = {
+                  fingerprint,
+                  key: `shipping-zone-${request.zone.id ?? 'create'}-${crypto.randomUUID()}`,
+                }
+              }
               try {
-                await saveShippingZone(toRequest(values))
+                await saveShippingZone(request, pendingSaveRef.current.key)
+                pendingSaveRef.current = null
                 return { success: true }
               } catch (error) {
                 return { success: false, error: normalizeApiError(error) }

@@ -210,10 +210,38 @@ export const EditorPreviewPane = (props: Props) => {
     props.selectedId,
     send,
   ])
+  const deviceRef = useRef<HTMLDivElement>(null)
+  const [renderedWidth, setRenderedWidth] = useState<number | null>(null)
+  useEffect(() => {
+    const node = deviceRef.current
+    if (!node || typeof props.width !== 'number') {
+      setRenderedWidth(null)
+      return
+    }
+    const update = () => setRenderedWidth(Math.round(node.getBoundingClientRect().width))
+    update()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(update)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [props.width])
+  const widthConstrained =
+    typeof props.width === 'number' &&
+    renderedWidth !== null &&
+    renderedWidth > 0 &&
+    renderedWidth < props.width - 1
   return (
     <section className="theme-editor-preview-panel" aria-label={t('Design preview')}>
       <div className="theme-editor-canvas">
-        <div className="theme-editor-device" style={{ width: props.width }}>
+        <div ref={deviceRef} className="theme-editor-device" style={{ width: props.width }}>
+          {widthConstrained && (
+            <span className="theme-editor-preview-width" role="status">
+              {t('Viewport width {actual}px / {target}px', {
+                actual: renderedWidth,
+                target: props.width,
+              })}
+            </span>
+          )}
           {hasPreview && applied !== props.revision && (
             <span className="theme-editor-preview-pending">{t('Preview not updated')}</span>
           )}

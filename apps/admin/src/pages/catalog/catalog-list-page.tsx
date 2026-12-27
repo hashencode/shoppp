@@ -308,7 +308,8 @@ export const CatalogListPage = () => {
                     key: 'publish',
                     label: t('Publish'),
                     contentWidth: ACTION_CONTENT_WIDTHS.publish,
-                    visible: canPublish && record.status !== 'published',
+                    visible:
+                      canPublish && (record.status === 'draft' || record.status === 'scheduled'),
                     render: (
                       <PublishAction
                         product={record}

@@ -68,12 +68,16 @@ export const ThemesPage = () => {
   const [online, setOnline] = useState<StorefrontLibraryHistory | null>(null)
   const [onlineError, setOnlineError] = useState(false)
   const loadId = useRef<symbol | null>(null)
+  const pendingCreateRef = useRef<{ fingerprint: string; key: string } | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
   const [form] = Form.useForm<CreateValues>()
   const createDialog = useFormDialog({
     open: createOpen,
     form,
-    onClose: () => setCreateOpen(false),
+    onClose: () => {
+      pendingCreateRef.current = null
+      setCreateOpen(false)
+    },
   })
   const selectedThemeKey = Form.useWatch('themeKey', form)
   const selectedTheme = useMemo(
@@ -367,12 +371,27 @@ export const ThemesPage = () => {
                 if (!theme) return
 
                 try {
+                  const payload = {
+                    themeId: theme.id,
+                    themeVersion: theme.themeVersion,
+                    presetId: values.presetId,
+                    name: values.name,
+                  }
+                  const fingerprint = JSON.stringify(payload)
+                  if (pendingCreateRef.current?.fingerprint !== fingerprint) {
+                    pendingCreateRef.current = {
+                      fingerprint,
+                      key: `theme-draft-create-${crypto.randomUUID()}`,
+                    }
+                  }
                   const draft = await createStorefrontExperienceDraft(
                     theme,
                     values.presetId,
                     '',
-                    values.name
+                    values.name,
+                    pendingCreateRef.current.key
                   )
+                  pendingCreateRef.current = null
                   if (!createDialog.isCurrent()) return
                   void message.success(t('Design created'))
                   createDialog.complete()

@@ -541,6 +541,8 @@ export const zhCNMessages: Record<string, string> = {
   'My store design': '我的商店装修',
   'Preview updated': '预览已更新',
   'Preview not updated': '预览未更新',
+  'Hidden in the current storefront layout. Existing items are preserved.': '当前店面版式不展示此模块，已有内容会继续保留。',
+  'Viewport width {actual}px / {target}px': '当前画布宽度 {actual}px / 目标 {target}px',
   'No verified online version': '暂无线版本验证记录',
   'Rename draft': '重命名方案',
   'Duplicate saved draft': '复制装修方案',

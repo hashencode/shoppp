@@ -1,5 +1,5 @@
 import React, { useId } from 'react'
-import { Form, Input, InputNumber, Select, Space, Switch } from 'antd'
+import { Alert, Form, Input, InputNumber, Select, Space, Switch } from 'antd'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../../../infrastructure/auth/use-auth'
 import { hasPermission } from '../../../infrastructure/auth/permissions'
@@ -145,8 +145,19 @@ export const SettingsInspector = (props: Props) => {
       ? 'order'
       : path.slice(1).replaceAll('/', '.')
 
+  const isHiddenInV2 = region === 'marquee' || region === 'marquee-item'
+
   return (
     <Form layout="vertical" component="div">
+      {isHiddenInV2 && (
+        <Form.Item>
+          <Alert
+            type="info"
+            showIcon
+            title={t('Hidden in the current storefront layout. Existing items are preserved.')}
+          />
+        </Form.Item>
+      )}
       {editableProduct && (
         <Form.Item>
           <Link to={`/catalog/products/form?mode=modify&id=${encodeURIComponent(editableProduct.id)}`}
